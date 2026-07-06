@@ -3,6 +3,9 @@ Compatibility shim for emergentintegrations.llm.chat.
 Wraps the openai SDK to provide the same LlmChat / UserMessage interface.
 
 Supported providers (set via with_model):
+  "groq"    — Groq (free tier, OpenAI-compatible).
+               Uses GROQ_API_KEY env var.
+               Base URL: https://api.groq.com/openai/v1
   "google"  — Google Gemini via its OpenAI-compatible endpoint.
                Uses GOOGLE_AI_API_KEY env var.
                Base URL: https://generativelanguage.googleapis.com/v1beta/openai/
@@ -17,7 +20,8 @@ try:
 except ImportError:
     AsyncOpenAI = None  # type: ignore
 
-# Google's OpenAI-compatible base URL for Gemini models
+# Provider base URLs (all OpenAI-compatible)
+_GROQ_BASE_URL   = "https://api.groq.com/openai/v1"
 _GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
@@ -48,7 +52,10 @@ class LlmChat:
                 "openai package is not installed. Run: pip install openai"
             )
 
-        if self._provider == "google":
+        if self._provider == "groq":
+            api_key = self._api_key or os.environ.get("GROQ_API_KEY", "")
+            base_url = _GROQ_BASE_URL
+        elif self._provider == "google":
             api_key = self._api_key or os.environ.get("GOOGLE_AI_API_KEY", "")
             base_url = _GOOGLE_BASE_URL
         else:

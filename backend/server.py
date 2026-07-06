@@ -120,10 +120,10 @@ async def classify_job(request: Request):
             )
 
         chat = LlmChat(
-            api_key=os.environ.get("GOOGLE_AI_API_KEY", ""),
+            api_key=os.environ.get("GROQ_API_KEY", ""),
             session_id=str(uuid.uuid4()),
             system_message=SYSTEM_PROMPT,
-        ).with_model("google", "models/gemini-2.0-flash-lite")
+        ).with_model("groq", "llama-3.1-8b-instant")
 
         raw = await chat.send_message(UserMessage(text=description))
         result = parse_llm_response(raw, fallback_description=description)
