@@ -1,6 +1,12 @@
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error(
+    'JWT_SECRET environment variable is not set. ' +
+    'Set a strong random secret (e.g. openssl rand -hex 32) before starting the server.'
+  );
+}
 const JWT_ALGORITHM = 'HS256';
 const ACCESS_TOKEN_EXPIRES = '7d';
 const REFRESH_TOKEN_EXPIRES = '30d';
@@ -55,15 +61,17 @@ export async function getUserFromRequest(req, db) {
 export function buildAuthCookies(accessToken, refreshToken) {
   const accessMaxAge = 7 * 24 * 60 * 60; // 7 days
   const refreshMaxAge = 30 * 24 * 60 * 60; // 30 days
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   return [
-    `pl_access_token=${accessToken}; HttpOnly; Path=/; Max-Age=${accessMaxAge}; SameSite=Lax`,
-    `pl_refresh_token=${refreshToken}; HttpOnly; Path=/; Max-Age=${refreshMaxAge}; SameSite=Lax`,
+    `pl_access_token=${accessToken}; HttpOnly; Path=/; Max-Age=${accessMaxAge}; SameSite=Lax${secure}`,
+    `pl_refresh_token=${refreshToken}; HttpOnly; Path=/; Max-Age=${refreshMaxAge}; SameSite=Lax${secure}`,
   ];
 }
 
 export function clearAuthCookies() {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   return [
-    'pl_access_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax',
-    'pl_refresh_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax',
+    `pl_access_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure}`,
+    `pl_refresh_token=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure}`,
   ];
 }
