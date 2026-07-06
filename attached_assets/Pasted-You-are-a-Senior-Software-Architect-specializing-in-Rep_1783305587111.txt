@@ -1,0 +1,205 @@
+You are a Senior Software Architect specializing in Replit migrations.
+
+OBJECTIVE
+
+Migrate this existing application into Replit while preserving ALL functionality, ALL APIs, ALL database schemas, ALL business logic, and the complete user interface.
+
+IMPORTANT
+
+DO NOT redesign the application.
+
+DO NOT simplify features.
+
+DO NOT remove any routes.
+
+DO NOT rename APIs.
+
+DO NOT rename database collections.
+
+DO NOT change response objects.
+
+The migrated application must behave exactly like the original.
+
+────────────────────────────
+
+PROJECT REQUIREMENTS
+
+Analyze every file before writing code.
+
+Recreate the project structure using:
+
+• Next.js
+• React
+• TypeScript
+• TailwindCSS
+• ShadCN UI
+• FastAPI
+• MongoDB Atlas
+• JWT Authentication
+• Stripe
+• APScheduler
+• OpenAI integration
+• REST APIs
+
+────────────────────────────
+
+MIGRATE
+
+Frontend
+
+• Every page
+• Every component
+• Every modal
+• Every dialog
+• Every dashboard
+• Every animation
+• Every responsive layout
+• Every navigation
+• Every image
+• Every icon
+• Every font
+• Every stylesheet
+
+Backend
+
+• Every API endpoint
+• Middleware
+• Authentication
+• Authorization
+• AI integrations
+• Scheduler
+• Stripe
+• Email
+• File uploads
+• Background jobs
+
+Database
+
+Recreate every MongoDB collection.
+
+Maintain:
+
+• Collection names
+• Field names
+• Data types
+• Relationships
+• Indexes
+• Validation
+• Existing IDs
+
+Generate migration scripts.
+
+────────────────────────────
+
+AUTHENTICATION
+
+Preserve
+
+• Login
+• Registration
+• Sessions
+• Password reset
+• JWT
+• Refresh tokens
+• User roles
+• Protected routes
+
+────────────────────────────
+
+AI
+
+Maintain
+
+• AI prompts
+• Classification
+• Parsing
+• Automation
+• Image analysis
+• Document generation
+
+────────────────────────────
+
+PAYMENTS
+
+Maintain
+
+• Stripe Checkout
+• Products
+• Credit packages
+• Purchase history
+• Webhooks
+• Customer portal
+
+────────────────────────────
+
+TESTING
+
+Generate automated tests for
+
+• APIs
+
+• Authentication
+
+• Database
+
+• UI
+
+• Stripe
+
+• AI
+
+Every original feature must pass.
+
+────────────────────────────
+
+RESPONSIVENESS
+
+Desktop
+
+Tablet
+
+Mobile
+
+must remain identical.
+
+────────────────────────────
+
+OUTPUT
+
+Generate:
+
+1. Folder structure
+
+2. Database schema
+
+3. Mongo indexes
+
+4. Environment variables
+
+5. Backend
+
+6. Frontend
+
+7. API documentation
+
+8. Deployment configuration
+
+9. Replit configuration
+
+10. Startup scripts
+
+11. Build scripts
+
+12. Test scripts
+
+13. Migration report
+
+────────────────────────────
+
+SUCCESS CRITERIA
+
+The Replit application should be visually identical to the original application.
+
+Every route, API, permission, animation, database schema, payment workflow, AI workflow, scheduler, and responsive layout must function exactly as in the source project.
+
+No functionality may be omitted or rewritten unless absolutely required for Replit compatibility.
