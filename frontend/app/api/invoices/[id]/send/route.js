@@ -1,0 +1,90 @@
+/**
+ * POST /api/invoices/[id]/send
+ *
+ * Three-way delivery for invoices:
+ *   { channel: 'email', to, subject?, message? }  → Resend (mock fallback)
+ *   { channel: 'sms',   to, message? }            → Twilio (mock when no FROM)
+ *   { channel: 'link',  to? }                     → returns shareUrl + (optional) email/sms a short notice
+ *
+ * Appends history[] entry of type 'sent' so it shows in the audit trail.
+ */
+import { db, json } from '@/lib/api-helpers';
+import { sendEmail } from '@/lib/email';
+import { sendSms } from '@/lib/sms';
+import { v4 as uuidv4 } from 'uuid';
+
+function shareUrlFor(kind, id, req) {
+  const proto = req.headers.get('x-forwarded-proto') || 'https';
+  const host  = req.headers.get('x-forwarded-host')  || req.headers.get('host');
+  return `${proto}://${host}/share/${kind}/${id}`;
+}
+
+export async function POST(req, { params }) {
+  try {
+    const { id } = await params;
+    const body = await req.json().catch(() => ({}));
+    const channel = body.channel || 'email';
+    const to = (body.to || '').trim();
+
+    const D = await db();
+    const inv = await D.collection('invoices').findOne({ id });
+    if (!inv) return json({ error: 'not found' }, 404);
+
+    const pro = await D.collection('pro_profiles').findOne({ id: inv.proId });
+    const idShort = String(inv.id).slice(0, 8).toUpperCase();
+    const shareUrl = shareUrlFor('invoice', inv.id, req);
+    const bizName = pro?.businessName || 'Punchlistings';
+    const total = `$${Number(inv.total || 0).toFixed(2)}`;
+
+    let result;
+    if (channel === 'email') {
+      if (!to) return json({ error: 'recipient email required' }, 400);
+      const subject = body.subject || `Invoice #${idShort} from ${bizName}`;
+      const intro = body.message
+        ? `<p style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body.message)}</p>`
+        : `<p style="font-family:system-ui">Hi ${escapeHtml(inv.clientName || 'there')},</p>
+           <p style="font-family:system-ui">Please find your invoice from <strong>${escapeHtml(bizName)}</strong> below.</p>`;
+      const html = `${intro}
+        <p style="font-family:system-ui;font-size:18px"><strong>Invoice #${idShort} — Total ${total}</strong></p>
+        <p style="font-family:system-ui">
+          <a href="${shareUrl}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">View & download invoice</a>
+        </p>
+        <p style="font-family:system-ui;color:#6b7280;font-size:12px">Or open this link: ${shareUrl}</p>`;
+      result = await sendEmail({ to, subject, html, body: `${subject}\n\n${shareUrl}` });
+    } else if (channel === 'sms') {
+      if (!to) return json({ error: 'recipient phone required' }, 400);
+      const text = body.message
+        || `${bizName}: Invoice #${idShort} for ${total} is ready. View it here: ${shareUrl}`;
+      result = await sendSms({ to, body: text });
+    } else if (channel === 'link') {
+      result = { shareUrl, mock: false };
+    } else {
+      return json({ error: `unknown channel '${channel}'` }, 400);
+    }
+
+    // Audit trail
+    const historyEntry = {
+      id: uuidv4(),
+      type: 'sent',
+      at: new Date(),
+      channel,
+      to: to || null,
+      actorRole: body.actorRole || 'pro',
+      actorId: body.actorId || null,
+      provider: result?.mock ? 'mock' : (channel === 'sms' ? 'twilio' : channel === 'email' ? 'resend' : 'link'),
+      messageId: result?.msgId || result?.sid || null,
+    };
+    await D.collection('invoices').updateOne(
+      { id },
+      { $set: { lastSentAt: new Date(), lastSentChannel: channel }, $push: { history: historyEntry } }
+    );
+
+    return json({ ok: true, channel, shareUrl, result });
+  } catch (err) {
+    return json({ error: err.message }, 500);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}

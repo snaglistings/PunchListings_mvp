@@ -1,0 +1,548 @@
+/**
+ * POST /api/migrate
+ *
+ * Idempotent migration runner following project convention
+ * (same pattern as /api/seed — trigger via HTTP, tracked in DB).
+ *
+ * Applied migrations are recorded in the `migrations` collection so
+ * each migration runs exactly once even across multiple POST calls.
+ *
+ * Migrations:
+ *   001_categories_skills — seed categories, skills; backfill pro categoryId/skillIds
+ */
+
+import { db, json } from '@/lib/api-helpers';
+import { v4 as uuidv4 } from 'uuid';
+import {
+  CATEGORIES,
+  SKILLS,
+  SERVICE_TO_CATEGORY_SLUG,
+  SERVICE_SKILLS,
+  LEGACY_CATEGORY_SLUG_MAP,
+  LEGACY_SKILL_SLUG_MAP,
+} from '@/lib/categories-data';
+
+const MIGRATIONS = [
+  {
+    name: '001_categories_skills',
+    async up(D) {
+      // ── 1. Insert categories (skip existing by slug) ──────────────────
+      const existingCats = await D.collection('categories').find({}).toArray();
+      const existingSlugs = new Set(existingCats.map((c) => c.slug));
+
+      const newCats = CATEGORIES
+        .filter((c) => !existingSlugs.has(c.slug))
+        .map((c) => ({ id: uuidv4(), ...c, createdAt: new Date() }));
+      if (newCats.length) await D.collection('categories').insertMany(newCats);
+
+      // Build slug → doc map (covers both old and newly inserted)
+      const allCats = [...existingCats, ...newCats];
+      const catBySlug = Object.fromEntries(allCats.map((c) => [c.slug, c]));
+
+      // ── 2. Insert skills (skip existing by slug) ──────────────────────
+      const existingSkills = await D.collection('skills').find({}).toArray();
+      const existingSkillSlugs = new Set(existingSkills.map((s) => s.slug));
+
+      const newSkills = SKILLS
+        .filter((s) => !existingSkillSlugs.has(s.slug))
+        .map((s) => {
+          const cat = catBySlug[s.categorySlug];
+          return { id: uuidv4(), ...s, categoryId: cat?.id ?? null, createdAt: new Date() };
+        });
+      if (newSkills.length) await D.collection('skills').insertMany(newSkills);
+
+      // Full skill-slug → doc map
+      const allSkills = [...existingSkills, ...newSkills];
+      const skillBySlug = Object.fromEntries(allSkills.map((s) => [s.slug, s]));
+
+      // ── 3. Backfill categoryId + skillIds on existing pro_profiles ────
+      //   Only touches pros that have no categoryId yet (idempotent).
+      const pros = await D.collection('pro_profiles')
+        .find({ categoryId: { $exists: false } })
+        .toArray();
+
+      for (const pro of pros) {
+        const services = Array.isArray(pro.services) ? pro.services : [];
+
+        // Primary category — derived from first recognised service slug
+        const primarySlug = services.find((s) => SERVICE_TO_CATEGORY_SLUG[s]);
+        const catSlug = primarySlug ? SERVICE_TO_CATEGORY_SLUG[primarySlug] : null;
+        const categoryId = catSlug ? (catBySlug[catSlug]?.id ?? null) : null;
+
+        // Skill IDs — union of skills across all pro services
+        const skillSlugs = [
+          ...new Set(services.flatMap((svc) => SERVICE_SKILLS[svc] ?? [])),
+        ];
+        const skillIds = skillSlugs
+          .map((slug) => skillBySlug[slug]?.id)
+          .filter(Boolean);
+
+        await D.collection('pro_profiles').updateOne(
+          { id: pro.id },
+          { $set: { categoryId, skillIds } }
+        );
+
+        // ── 4. Rebuild pro_skills join collection for this pro ──────────
+        // Remove stale entries then re-insert (safe to re-run)
+        await D.collection('pro_skills').deleteMany({ proId: pro.id });
+        if (skillIds.length) {
+          await D.collection('pro_skills').insertMany(
+            skillIds.map((skillId) => ({
+              id: uuidv4(),
+              proId: pro.id,
+              skillId,
+              createdAt: new Date(),
+            }))
+          );
+        }
+      }
+
+      // ── 5. Ensure DB indexes ──────────────────────────────────────────
+      await D.collection('categories').createIndex({ slug: 1 }, { unique: true, background: true }).catch(() => {});
+      await D.collection('skills').createIndex({ slug: 1 }, { unique: true, background: true }).catch(() => {});
+      await D.collection('skills').createIndex({ categoryId: 1 }, { background: true }).catch(() => {});
+      await D.collection('pro_skills').createIndex({ proId: 1 }, { background: true }).catch(() => {});
+      await D.collection('pro_skills').createIndex({ skillId: 1 }, { background: true }).catch(() => {});
+      await D.collection('pro_skills').createIndex({ proId: 1, skillId: 1 }, { unique: true, background: true }).catch(() => {});
+
+      return {
+        categories: newCats.length,
+        skills: newSkills.length,
+        prosBackfilled: pros.length,
+      };
+    },
+  },
+
+  /**
+   * 002_official_seed_v2 — Replace legacy category/skill seed with the
+   * official 14-category / 132-skill taxonomy. Remaps existing pro
+   * categoryId + skillIds via LEGACY_* slug maps so prior assignments
+   * survive wherever they map cleanly; anything that doesn't map is
+   * dropped and back-filled from `services[]`.
+   * Idempotent: re-runs are no-ops because the row in `migrations`
+   * blocks repeats.
+   */
+  {
+    name: '002_official_seed_v2',
+    async up(D) {
+      // ── 1. Snapshot the pre-v2 state so we can remap ───────────────────
+      const oldCats   = await D.collection('categories').find({}).toArray();
+      const oldSkills = await D.collection('skills').find({}).toArray();
+      const oldCatSlugById   = new Map(oldCats.map(c => [c.id, c.slug]));
+      const oldSkillSlugById = new Map(oldSkills.map(s => [s.id, s.slug]));
+
+      // Slugs that are part of the new official seed — anything else is legacy.
+      const officialCatSlugs   = new Set(CATEGORIES.map(c => c.slug));
+      const officialSkillSlugs = new Set(SKILLS.map(s => s.slug));
+
+      // ── 2. Drop legacy category/skill docs ─────────────────────────────
+      const legacyCatSlugs = oldCats
+        .filter(c => !officialCatSlugs.has(c.slug))
+        .map(c => c.slug);
+      if (legacyCatSlugs.length) {
+        await D.collection('categories').deleteMany({ slug: { $in: legacyCatSlugs } });
+      }
+      const legacySkillSlugs = oldSkills
+        .filter(s => !officialSkillSlugs.has(s.slug))
+        .map(s => s.slug);
+      if (legacySkillSlugs.length) {
+        await D.collection('skills').deleteMany({ slug: { $in: legacySkillSlugs } });
+      }
+
+      // ── 3. Insert official categories (idempotent by slug) ─────────────
+      const remainingCats = await D.collection('categories').find({}).toArray();
+      const remainingCatSlugs = new Set(remainingCats.map(c => c.slug));
+      const newCats = CATEGORIES
+        .filter(c => !remainingCatSlugs.has(c.slug))
+        .map(c => ({ id: uuidv4(), ...c, createdAt: new Date() }));
+      if (newCats.length) await D.collection('categories').insertMany(newCats);
+
+      const allCats = [...remainingCats, ...newCats];
+      const catBySlug = new Map(allCats.map(c => [c.slug, c]));
+
+      // ── 4. Insert official skills (idempotent by slug) ─────────────────
+      const remainingSkills = await D.collection('skills').find({}).toArray();
+      const remainingSkillSlugs = new Set(remainingSkills.map(s => s.slug));
+      const newSkills = SKILLS
+        .filter(s => !remainingSkillSlugs.has(s.slug))
+        .map(s => {
+          const cat = catBySlug.get(s.categorySlug);
+          return { id: uuidv4(), ...s, categoryId: cat?.id ?? null, createdAt: new Date() };
+        });
+      if (newSkills.length) await D.collection('skills').insertMany(newSkills);
+
+      const allSkills = [...remainingSkills, ...newSkills];
+      const skillBySlug = new Map(allSkills.map(s => [s.slug, s]));
+
+      // Ensure carryover skills point at the correct categoryId AND categorySlug
+      // (in case the same slug existed pre-v2 under a different category).
+      for (const s of remainingSkills) {
+        if (officialSkillSlugs.has(s.slug)) {
+          const official = SKILLS.find(o => o.slug === s.slug);
+          const correctCatId = catBySlug.get(official.categorySlug)?.id ?? null;
+          if (s.categoryId !== correctCatId || s.categorySlug !== official.categorySlug) {
+            await D.collection('skills').updateOne(
+              { id: s.id },
+              { $set: { categoryId: correctCatId, categorySlug: official.categorySlug, name: official.name } }
+            );
+          }
+        }
+      }
+
+      // ── 5. Remap pros' categoryId + skillIds ───────────────────────────
+      const remapCat = (oldId) => {
+        if (!oldId) return null;
+        const oldSlug = oldCatSlugById.get(oldId);
+        if (!oldSlug) return null;
+        if (officialCatSlugs.has(oldSlug)) return catBySlug.get(oldSlug)?.id ?? null;
+        const newSlug = LEGACY_CATEGORY_SLUG_MAP[oldSlug];
+        return newSlug ? (catBySlug.get(newSlug)?.id ?? null) : null;
+      };
+      const remapSkill = (oldId) => {
+        if (!oldId) return null;
+        const oldSlug = oldSkillSlugById.get(oldId);
+        if (!oldSlug) return null;
+        if (officialSkillSlugs.has(oldSlug)) return skillBySlug.get(oldSlug)?.id ?? null;
+        const newSlug = LEGACY_SKILL_SLUG_MAP[oldSlug];
+        return newSlug ? (skillBySlug.get(newSlug)?.id ?? null) : null;
+      };
+
+      const pros = await D.collection('pro_profiles').find({}).toArray();
+      let prosRemapped = 0;
+      for (const pro of pros) {
+        let newCatId = remapCat(pro.categoryId);
+
+        const remapped = Array.isArray(pro.skillIds) ? pro.skillIds.map(remapSkill).filter(Boolean) : [];
+        // Dedupe (a legacy → official mapping can collapse multiple old ids)
+        let newSkillIds = [...new Set(remapped)];
+
+        // If category/skills missing, derive from legacy services[] as a fallback
+        if (!newCatId || newSkillIds.length === 0) {
+          const services = Array.isArray(pro.services) ? pro.services : [];
+          if (!newCatId) {
+            const primarySvc = services.find(s => SERVICE_TO_CATEGORY_SLUG[s]);
+            const fallbackCatSlug = primarySvc ? SERVICE_TO_CATEGORY_SLUG[primarySvc] : null;
+            newCatId = fallbackCatSlug ? (catBySlug.get(fallbackCatSlug)?.id ?? null) : null;
+          }
+          if (newSkillIds.length === 0) {
+            const slugs = [...new Set(services.flatMap(svc => SERVICE_SKILLS[svc] ?? []))];
+            newSkillIds = slugs.map(slug => skillBySlug.get(slug)?.id).filter(Boolean);
+          }
+        }
+
+        await D.collection('pro_profiles').updateOne(
+          { id: pro.id },
+          { $set: { categoryId: newCatId, skillIds: newSkillIds, updatedAt: new Date() } }
+        );
+
+        // Rebuild pro_skills join collection
+        await D.collection('pro_skills').deleteMany({ proId: pro.id });
+        if (newSkillIds.length) {
+          await D.collection('pro_skills').insertMany(
+            newSkillIds.map(skillId => ({
+              id: uuidv4(),
+              proId: pro.id,
+              skillId,
+              createdAt: new Date(),
+            }))
+          );
+        }
+        prosRemapped++;
+      }
+
+      // ── 6. Re-assert indexes (safe to re-run) ──────────────────────────
+      await D.collection('categories').createIndex({ slug: 1 }, { unique: true, background: true }).catch(() => {});
+      await D.collection('skills').createIndex({ slug: 1 }, { unique: true, background: true }).catch(() => {});
+      await D.collection('skills').createIndex({ categoryId: 1 }, { background: true }).catch(() => {});
+      await D.collection('pro_skills').createIndex({ proId: 1 }, { background: true }).catch(() => {});
+      await D.collection('pro_skills').createIndex({ skillId: 1 }, { background: true }).catch(() => {});
+      await D.collection('pro_skills').createIndex({ proId: 1, skillId: 1 }, { unique: true, background: true }).catch(() => {});
+      await D.collection('pro_profiles').createIndex({ categoryId: 1 }, { background: true }).catch(() => {});
+
+      return {
+        categoriesAdded:   newCats.length,
+        skillsAdded:       newSkills.length,
+        legacyCatsRemoved: legacyCatSlugs.length,
+        legacySkillsRemoved: legacySkillSlugs.length,
+        prosRemapped,
+      };
+    },
+  },
+
+  /**
+   * 004_dedupe_categories_skills — Hard cleanup of duplicate `categories`
+   * and `skills` rows that accumulated when the seed ran multiple times
+   * before the unique index existed. Idempotent: dedupes by slug, keeps
+   * the EARLIEST row (oldest createdAt; ties broken by id), remaps every
+   * pro_profile.categoryId / skillIds / pro_skills.skillId that pointed
+   * at a deleted duplicate to the surviving row, then re-asserts unique
+   * indexes (which will now succeed).
+   *
+   * MUST run before 003 (which assumes one row per slug). Migrations run
+   * in array order, so this is placed BEFORE 003_normalize_carryover_skills.
+   */
+  {
+    name: '004_dedupe_categories_skills',
+    async up(D) {
+      const remapCat = {};   // duplicateId → keptId
+      const remapSkill = {}; // duplicateId → keptId
+      let categoriesDeleted = 0;
+      let skillsDeleted = 0;
+
+      // ── Categories ─────────────────────────────────────────────────────
+      const catGroups = await D.collection('categories').aggregate([
+        { $group: { _id: '$slug', ids: { $push: { id: '$id', createdAt: '$createdAt' } }, count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } },
+      ]).toArray();
+      for (const g of catGroups) {
+        // Oldest first; fall back to id sort for deterministic tie-break
+        g.ids.sort((a, b) => {
+          const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+          if (ta !== tb) return ta - tb;
+          return (a.id || '').localeCompare(b.id || '');
+        });
+        const keptId = g.ids[0].id;
+        const dupIds = g.ids.slice(1).map(x => x.id);
+        for (const d of dupIds) remapCat[d] = keptId;
+        await D.collection('categories').deleteMany({ id: { $in: dupIds } });
+        categoriesDeleted += dupIds.length;
+      }
+
+      // ── Skills ─────────────────────────────────────────────────────────
+      const skillGroups = await D.collection('skills').aggregate([
+        { $group: { _id: '$slug', ids: { $push: { id: '$id', createdAt: '$createdAt' } }, count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } },
+      ]).toArray();
+      for (const g of skillGroups) {
+        g.ids.sort((a, b) => {
+          const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+          const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+          if (ta !== tb) return ta - tb;
+          return (a.id || '').localeCompare(b.id || '');
+        });
+        const keptId = g.ids[0].id;
+        const dupIds = g.ids.slice(1).map(x => x.id);
+        for (const d of dupIds) remapSkill[d] = keptId;
+        await D.collection('skills').deleteMany({ id: { $in: dupIds } });
+        skillsDeleted += dupIds.length;
+      }
+
+      // ── Remap pro_profiles.categoryId + skillIds ───────────────────────
+      let prosUpdated = 0;
+      if (Object.keys(remapCat).length || Object.keys(remapSkill).length) {
+        const pros = await D.collection('pro_profiles').find({}).toArray();
+        for (const pro of pros) {
+          const newCatId = pro.categoryId && remapCat[pro.categoryId] ? remapCat[pro.categoryId] : pro.categoryId;
+          const oldSkillIds = Array.isArray(pro.skillIds) ? pro.skillIds : [];
+          const newSkillIds = [...new Set(oldSkillIds.map(id => remapSkill[id] || id))];
+          const catChanged = newCatId !== pro.categoryId;
+          const skillsChanged =
+            oldSkillIds.length !== newSkillIds.length ||
+            oldSkillIds.some((id, i) => id !== newSkillIds[i]);
+          if (catChanged || skillsChanged) {
+            await D.collection('pro_profiles').updateOne(
+              { id: pro.id },
+              { $set: { categoryId: newCatId, skillIds: newSkillIds, updatedAt: new Date() } }
+            );
+            prosUpdated++;
+          }
+        }
+      }
+
+      // ── Remap pro_skills.skillId, then drop duplicates ─────────────────
+      let proSkillsRemapped = 0;
+      if (Object.keys(remapSkill).length) {
+        for (const [dup, kept] of Object.entries(remapSkill)) {
+          const r = await D.collection('pro_skills').updateMany(
+            { skillId: dup },
+            { $set: { skillId: kept } }
+          );
+          proSkillsRemapped += r.modifiedCount || 0;
+        }
+      }
+      // Drop any (proId, skillId) duplicates that resulted from remap
+      const psGroups = await D.collection('pro_skills').aggregate([
+        { $group: { _id: { proId: '$proId', skillId: '$skillId' }, ids: { $push: '$id' }, count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } },
+      ]).toArray();
+      let proSkillsDeduped = 0;
+      for (const g of psGroups) {
+        const drop = g.ids.slice(1);
+        await D.collection('pro_skills').deleteMany({ id: { $in: drop } });
+        proSkillsDeduped += drop.length;
+      }
+
+      // ── Re-assert unique indexes (now safe) ────────────────────────────
+      await D.collection('categories').createIndex({ slug: 1 }, { unique: true, background: true }).catch(() => {});
+      await D.collection('skills').createIndex({ slug: 1 }, { unique: true, background: true }).catch(() => {});
+      await D.collection('pro_skills').createIndex({ proId: 1, skillId: 1 }, { unique: true, background: true }).catch(() => {});
+
+      return {
+        categoriesDeleted,
+        skillsDeleted,
+        prosUpdated,
+        proSkillsRemapped,
+        proSkillsDeduped,
+      };
+    },
+  },
+
+  /**
+   * 005_geo_and_perf_indexes — Additive, backward-compatible indexes for
+   * scalability: 2dsphere on pro_profiles + leads + jobs for geo queries,
+   * plus hot-path single-field indexes used by lead listing / chat / forum.
+   * Existing `{lat,lng}` numeric fields stay as-is — the 2dsphere index uses
+   * a parallel `location` GeoJSON-Point field which we backfill here.
+   * Safe to re-run: collMod-style, swallows duplicate-key index errors.
+   */
+  {
+    name: '005_geo_and_perf_indexes',
+    async up(D) {
+      // Backfill GeoJSON `location` for documents that have lat/lng but no
+      // `location.coordinates` yet. Pure additive.
+      const ensureLocation = async (collName) => {
+        const c = D.collection(collName);
+        const docs = await c.find({ lat: { $exists: true }, lng: { $exists: true }, 'location.coordinates': { $exists: false } })
+          .project({ _id: 0, id: 1, lat: 1, lng: 1 }).toArray();
+        for (const d of docs) {
+          if (typeof d.lat === 'number' && typeof d.lng === 'number') {
+            await c.updateOne({ id: d.id }, { $set: { location: { type: 'Point', coordinates: [d.lng, d.lat] } } });
+          }
+        }
+        return docs.length;
+      };
+      const proFilled  = await ensureLocation('pro_profiles');
+      const leadFilled = await ensureLocation('leads');
+      const jobFilled  = await ensureLocation('jobs');
+
+      // 2dsphere indexes (geo)
+      await D.collection('pro_profiles').createIndex({ location: '2dsphere' }, { background: true }).catch(() => {});
+      await D.collection('leads').createIndex({ location: '2dsphere' }, { background: true }).catch(() => {});
+      await D.collection('jobs').createIndex({ location: '2dsphere' }, { background: true }).catch(() => {});
+
+      // Hot-path indexes
+      await D.collection('leads').createIndex({ status: 1, createdAt: -1 }, { background: true }).catch(() => {});
+      await D.collection('leads').createIndex({ serviceSlug: 1, status: 1 }, { background: true }).catch(() => {});
+      await D.collection('chat_messages').createIndex({ roomId: 1, createdAt: 1 }, { background: true }).catch(() => {});
+      await D.collection('chat_rooms').createIndex({ participants: 1, lastMessageAt: -1 }, { background: true }).catch(() => {});
+      await D.collection('notifications').createIndex({ userId: 1, read: 1, createdAt: -1 }, { background: true }).catch(() => {});
+      await D.collection('forum_posts').createIndex({ category: 1, isPinned: -1, createdAt: -1 }, { background: true }).catch(() => {});
+      await D.collection('credits_transactions').createIndex({ proId: 1, createdAt: -1 }, { background: true }).catch(() => {});
+
+      return { proFilled, leadFilled, jobFilled };
+    },
+  },
+
+  /**
+   * 006_rename_automatch_skills_to_services — Renames the long-standing
+   * `pro_profiles.autoMatch.skills` field to `pro_profiles.autoMatch.services`
+   * across every pro document. The field has always stored service slugs
+   * (not granular skill ids) — this rename aligns it with the rest of the
+   * codebase where "skills" was retired in favor of one global "services"
+   * vocabulary. Idempotent: skips pros that already have `autoMatch.services`.
+   */
+  {
+    name: '006_rename_automatch_skills_to_services',
+    async up(D) {
+      const pros = await D.collection('pro_profiles').find({
+        'autoMatch.skills': { $exists: true },
+      }).toArray();
+
+      let renamed = 0;
+      for (const pro of pros) {
+        const am = pro.autoMatch || {};
+        const next = { ...am };
+        if (!Array.isArray(am.services) || am.services.length === 0) {
+          next.services = Array.isArray(am.skills) ? am.skills : [];
+        }
+        delete next.skills;
+        // Single $set replaces the entire autoMatch sub-document, which both
+        // adds `services` and removes `skills` atomically without conflicts.
+        await D.collection('pro_profiles').updateOne(
+          { id: pro.id },
+          { $set: { autoMatch: next } }
+        );
+        renamed++;
+      }
+      return { prosRenamed: renamed };
+    },
+  },
+
+  /**
+   * 003_normalize_carryover_skills — Fix any pre-v2 skills whose `slug`
+   * happens to match an official slug but whose `categorySlug` / `name`
+   * still point at the old taxonomy. Pure cleanup, idempotent.
+   */
+  {
+    name: '003_normalize_carryover_skills',
+    async up(D) {
+      const cats = await D.collection('categories').find({}).toArray();
+      const catIdBySlug = new Map(cats.map(c => [c.slug, c.id]));
+
+      let fixed = 0;
+      for (const official of SKILLS) {
+        const dbSkill = await D.collection('skills').findOne({ slug: official.slug });
+        if (!dbSkill) continue;
+        const correctCatId = catIdBySlug.get(official.categorySlug) ?? null;
+        const needs =
+          dbSkill.categorySlug !== official.categorySlug ||
+          dbSkill.categoryId   !== correctCatId ||
+          dbSkill.name         !== official.name;
+        if (needs) {
+          await D.collection('skills').updateOne(
+            { id: dbSkill.id },
+            { $set: {
+              categorySlug: official.categorySlug,
+              categoryId:   correctCatId,
+              name:         official.name,
+            } }
+          );
+          fixed++;
+        }
+      }
+      return { skillsNormalized: fixed };
+    },
+  },
+];
+
+export async function POST() {
+  try {
+    const D = await db();
+    const results = [];
+
+    for (const migration of MIGRATIONS) {
+      const already = await D.collection('migrations').findOne({ name: migration.name });
+      if (already) {
+        results.push({ name: migration.name, status: 'skipped' });
+        continue;
+      }
+      const detail = await migration.up(D);
+      await D.collection('migrations').insertOne({
+        id: uuidv4(),
+        name: migration.name,
+        appliedAt: new Date(),
+      });
+      results.push({ name: migration.name, status: 'applied', detail });
+    }
+
+    return json({ ok: true, results });
+  } catch (err) {
+    return json({ error: err.message }, 500);
+  }
+}
+
+/** GET — inspect which migrations have been applied */
+export async function GET() {
+  try {
+    const D = await db();
+    const applied = await D.collection('migrations').find({}).sort({ appliedAt: 1 }).toArray();
+    const pending = MIGRATIONS.filter((m) => !applied.find((a) => a.name === m.name)).map((m) => m.name);
+    return json({
+      applied: applied.map(({ _id, ...m }) => m),
+      pending,
+    });
+  } catch (err) {
+    return json({ error: err.message }, 500);
+  }
+}
