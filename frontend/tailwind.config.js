@@ -10,8 +10,8 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        outfit: ['Outfit', 'sans-serif'],
-        'ibm-plex': ['IBM Plex Sans', 'sans-serif'],
+        outfit: ['var(--font-outfit)', 'sans-serif'],
+        'ibm-plex': ['var(--font-ibm-plex)', 'sans-serif'],
       },
       colors: {
         border: 'hsl(var(--border))',

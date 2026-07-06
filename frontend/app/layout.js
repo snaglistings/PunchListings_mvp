@@ -3,6 +3,21 @@ import { headers } from 'next/headers';
 import { Toaster } from '@/components/ui/sonner';
 import ThemeProvider from '@/components/ThemeProvider';
 import ServiceWorkerRegistrar from '@/components/ServiceWorkerRegistrar';
+import { Outfit, IBM_Plex_Sans } from 'next/font/google';
+
+const outfit = Outfit({
+  subsets: ['latin'],
+  weight: ['300', '400', '500', '600', '700', '900'],
+  variable: '--font-outfit',
+  display: 'swap',
+});
+
+const ibmPlexSans = IBM_Plex_Sans({
+  subsets: ['latin'],
+  weight: ['300', '400', '500', '600', '700'],
+  variable: '--font-ibm-plex',
+  display: 'swap',
+});
 
 export const metadata = {
   title: 'Punchlistings — Hire trusted local pros nationwide',
@@ -54,7 +69,7 @@ export default async function RootLayout({ children }) {
   const nonce = (await headers()).get('x-nonce') || undefined;
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={`${outfit.variable} ${ibmPlexSans.variable}`}>
       <head>
         {/* MUST be first so the shim below can read it synchronously. */}
         {nonce && <meta name="csp-nonce" content={nonce} suppressHydrationWarning />}
@@ -64,9 +79,6 @@ export default async function RootLayout({ children }) {
           // eslint-disable-next-line react/no-danger
           <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: STYLE_NONCE_SHIM }} />
         )}
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;900&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
