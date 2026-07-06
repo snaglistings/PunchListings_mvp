@@ -21,7 +21,7 @@ const CATEGORIES = [
   { id: 'tips', label: 'Tips & Tricks' },
   { id: 'pricing', label: 'Pricing Help' },
   { id: 'showcase', label: 'Showcase' },
-  { id: 'disputes', label: 'Disputes' }
+  { id: 'help', label: 'Help' }
 ];
 
 const CAT_COLORS = {
@@ -29,7 +29,7 @@ const CAT_COLORS = {
   tips: 'bg-green-100 text-green-700',
   pricing: 'bg-yellow-100 text-yellow-700',
   showcase: 'bg-purple-100 text-purple-700',
-  disputes: 'bg-red-100 text-red-700'
+  help: 'bg-amber-100 text-amber-700'
 };
 
 export default function ForumPage() {

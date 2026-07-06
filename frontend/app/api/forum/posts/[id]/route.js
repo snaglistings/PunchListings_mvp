@@ -1,8 +1,10 @@
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { logAudit, ipFromReq } from '@/lib/audit';
 import { getUserFromRequest } from '@/lib/jwt';
+import { requireModerator } from '@/lib/rbac';
 
-async function requireAdmin(req, D) {
+/** Preserves existing moderation privilege model: admin role OR isModerator flag. */
+async function requireAdminOrModerator(req, D) {
   const user = await getUserFromRequest(req, D);
   if (user && (user.role === 'admin' || user.isModerator)) return user;
   return null;
@@ -12,11 +14,15 @@ export async function GET(req, { params }) {
   try {
     const { id } = await params;
     const { searchParams } = new URL(req.url);
-    const includeRemoved = searchParams.get('includeRemoved') === '1';
     const D = await db();
-    const post = await D.collection('forum_posts').findOne({ id });
+    const moderator = await requireModerator(req, D);
+    // Only admins/subAdmins/moderators (per RBAC forum.moderate) may see removed posts.
+    const includeRemoved = !!moderator && searchParams.get('includeRemoved') === '1';
+    let post = await D.collection('forum_posts').findOne({ id });
     if (!post) return json({ error: 'not found' }, 404);
     if (post.isRemoved && !includeRemoved) return json({ error: 'not found' }, 404);
+    // The deprecated 'disputes' forum category is normalized to 'help' on read.
+    if (post.category === 'disputes') post = { ...post, category: 'help' };
     const comments = await D.collection('forum_comments').find({ postId: id }).sort({ createdAt: 1 }).toArray();
     return json({ ...stripPwd(post), comments: comments.map(stripPwd), likeCount: (post.likes || []).length, reportCount: (post.reports || []).length });
   } catch (err) {
@@ -32,7 +38,7 @@ export async function PATCH(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
-    const admin = await requireAdmin(req, D);
+    const admin = await requireAdminOrModerator(req, D);
     if (!admin) return json({ error: 'admin only' }, 403);
 
     const body = await req.json().catch(() => ({}));
@@ -107,7 +113,7 @@ export async function DELETE(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
-    const admin = await requireAdmin(req, D);
+    const admin = await requireAdminOrModerator(req, D);
     if (!admin) return json({ error: 'admin only' }, 403);
 
     const post = await D.collection('forum_posts').findOne({ id });

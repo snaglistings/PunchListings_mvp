@@ -43,7 +43,7 @@ export default function ModerationTab({ adminId }) {
 
   // ── Reported posts ──────────────────────────────────────────────────
   const [reported, setReported] = useState([]);
-  const [forumDisputes, setForumDisputes] = useState([]);
+  const [forumHelp, setForumHelp] = useState([]);
   const [removeDialog, setRemoveDialog] = useState(null);   // {postId, title}
   const [removeReason, setRemoveReason] = useState('');
 
@@ -54,12 +54,12 @@ export default function ModerationTab({ adminId }) {
     try {
       const [d, r, f] = await Promise.all([
         fetch('/api/disputes').then(x => x.json()),
-        fetch('/api/forum/posts?reportedOnly=1&includeDisputes=1&includeRemoved=1', { headers }).then(x => x.json()),
-        fetch('/api/forum/posts?category=disputes&includeRemoved=1', { headers }).then(x => x.json()),
+        fetch('/api/forum/posts?reportedOnly=1&includeRemoved=1', { headers }).then(x => x.json()),
+        fetch('/api/forum/posts?category=help&includeRemoved=1', { headers }).then(x => x.json()),
       ]);
       setDisputes(Array.isArray(d) ? d : []);
       setReported(Array.isArray(r) ? r : []);
-      setForumDisputes(Array.isArray(f) ? f : []);
+      setForumHelp(Array.isArray(f) ? f : []);
     } catch {
       toast.error('Failed to load moderation queue');
     } finally {
@@ -150,7 +150,7 @@ export default function ModerationTab({ adminId }) {
   const counts = {
     open:     disputes.filter(d => d.status === 'open').length,
     reported: reported.length,
-    disputes: forumDisputes.filter(p => !p.isRemoved).length,
+    help:     forumHelp.filter(p => !p.isRemoved).length,
   };
 
   return (
@@ -169,7 +169,7 @@ export default function ModerationTab({ adminId }) {
         </Card>
         <Card className="p-4 card-soft">
           <MessageSquareWarning className="h-4 w-4 mb-1 text-amber-500" />
-          <div className="text-2xl font-bold" data-testid="mod-stat-forum-disputes">{counts.disputes}</div>
+          <div className="text-2xl font-bold" data-testid="mod-stat-forum-help">{counts.help}</div>
           <div className="text-xs text-muted-foreground">Forum help requests</div>
         </Card>
       </div>
@@ -188,8 +188,8 @@ export default function ModerationTab({ adminId }) {
           <TabsTrigger value="reported" data-testid="mod-subtab-reported">
             Reported posts <Badge variant="secondary" className="ml-1.5">{counts.reported}</Badge>
           </TabsTrigger>
-          <TabsTrigger value="forum-disputes" data-testid="mod-subtab-forum-disputes">
-            Forum help <Badge variant="secondary" className="ml-1.5">{counts.disputes}</Badge>
+          <TabsTrigger value="forum-help" data-testid="mod-subtab-forum-help">
+            Forum help <Badge variant="secondary" className="ml-1.5">{counts.help}</Badge>
           </TabsTrigger>
         </TabsList>
 
@@ -320,21 +320,20 @@ export default function ModerationTab({ adminId }) {
           </Card>
         </TabsContent>
 
-        {/* ── Forum-disputes-category ───────────────────────────────── */}
-        <TabsContent value="forum-disputes" className="mt-4">
+        {/* ── Forum-help-category ───────────────────────────────── */}
+        <TabsContent value="forum-help" className="mt-4">
           <Card className="p-5 card-soft">
             <h3 className="font-semibold flex items-center gap-2 mb-3">
-              <MessageSquareWarning className="h-4 w-4 text-amber-500" /> Forum "Help" category ({forumDisputes.length})
+              <MessageSquareWarning className="h-4 w-4 text-amber-500" /> Forum "Help" category ({forumHelp.length})
             </h3>
             <p className="text-xs text-muted-foreground mb-3">
-              Posts filed under the "disputes" category in the community forum. Not the same as formal
-              dispute tickets — review and remove if abusive.
+              Posts filed under the "help" category in the community forum. Review and remove if abusive.
             </p>
-            {forumDisputes.length === 0 ? (
+            {forumHelp.length === 0 ? (
               <p className="text-sm text-muted-foreground py-6 text-center">No forum-help posts.</p>
             ) : (
-              <div className="space-y-3" data-testid="mod-forum-disputes-list">
-                {forumDisputes.map(p => <ReportedRow
+              <div className="space-y-3" data-testid="mod-forum-help-list">
+                {forumHelp.map(p => <ReportedRow
                   key={p.id} post={p}
                   onClearReports={() => moderatePost(p.id, 'clearReports')}
                   onPin={() => moderatePost(p.id, p.isPinned ? 'unpin' : 'pin')}
