@@ -3,12 +3,14 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import os
+import re
 import httpx
 import logging
 import uuid
 import json as _json
 from pathlib import Path
 from datetime import datetime, UTC
+import jwt as pyjwt
 
 from motor.motor_asyncio import AsyncIOMotorClient
 from emergentintegrations.llm.chat import LlmChat, UserMessage
@@ -23,10 +25,16 @@ load_dotenv(ROOT_DIR / '.env')
 app = FastAPI()
 scheduler: AsyncIOScheduler | None = None
 
+_cors_origins = os.environ.get('CORS_ORIGINS', '*').split(',')
+# allow_credentials=True is incompatible with a wildcard origin — browsers
+# silently reject it.  When origins is '*' (the default), disable credentials
+# so the CORS preflight remains valid.
+_allow_credentials = '*' not in _cors_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_credentials=_allow_credentials,
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -66,8 +74,41 @@ CREDIT_PACKAGES = {
 }
 
 
+def _get_jwt_payload(request: Request):
+    """Extract and verify the JWT access token from Authorization header or cookie.
+
+    Returns the decoded payload dict on success, or None if missing/invalid.
+    """
+    token: str | None = None
+    auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header[7:]
+    if not token:
+        cookie = request.headers.get("cookie", "")
+        m = re.search(r'(?:^|;\s*)pl_access_token=([^;]+)', cookie)
+        if m:
+            token = m.group(1)
+    if not token:
+        return None
+    secret = os.environ.get("JWT_SECRET", "")
+    if not secret:
+        return None
+    try:
+        payload = pyjwt.decode(token, secret, algorithms=["HS256"])
+        return payload if payload.get("type") == "access" else None
+    except Exception:
+        return None
+
+
 @app.post("/api/classify-job")
 async def classify_job(request: Request):
+    user = _get_jwt_payload(request)
+    if not user:
+        return Response(
+            content='{"error":"authentication required"}',
+            status_code=401,
+            media_type="application/json",
+        )
     try:
         body = await request.json()
         description = (body.get("description") or "").strip()

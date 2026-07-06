@@ -1,4 +1,5 @@
 import { db, json, round2, stripPwd } from '@/lib/api-helpers';
+import { getUserFromRequest } from '@/lib/jwt';
 
 function startOfDayUTC(d) {
   const x = new Date(d);
@@ -46,6 +47,14 @@ export async function GET(req) {
     const days = Math.max(1, Math.min(365, parseInt(searchParams.get('days') || '30', 10)));
     if (!proId) return json({ error: 'proId required' }, 400);
     const D = await db();
+
+    // Auth: must be logged in as the pro who owns this proId, or an admin.
+    const user = await getUserFromRequest(req, D);
+    if (!user) return json({ error: 'authentication required' }, 401);
+    if (user.role !== 'admin') {
+      const profile = await D.collection('pro_profiles').findOne({ id: proId }, { projection: { _id: 0, userId: 1 } });
+      if (!profile || profile.userId !== user.id) return json({ error: 'forbidden' }, 403);
+    }
     const now = new Date();
     const periodStart = startOfDayUTC(new Date(now.getTime() - (days - 1) * 86400000));
     const prevPeriodStart = startOfDayUTC(new Date(periodStart.getTime() - days * 86400000));

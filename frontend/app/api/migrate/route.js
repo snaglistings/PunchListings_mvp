@@ -12,6 +12,7 @@
  */
 
 import { db, json } from '@/lib/api-helpers';
+import { getUserFromRequest } from '@/lib/jwt';
 import { v4 as uuidv4 } from 'uuid';
 import {
   CATEGORIES,
@@ -506,9 +507,11 @@ const MIGRATIONS = [
   },
 ];
 
-export async function POST() {
+export async function POST(req) {
   try {
     const D = await db();
+    const user = await getUserFromRequest(req, D);
+    if (!user || user.role !== 'admin') return json({ error: 'admin only' }, 403);
     const results = [];
 
     for (const migration of MIGRATIONS) {
@@ -533,9 +536,11 @@ export async function POST() {
 }
 
 /** GET — inspect which migrations have been applied */
-export async function GET() {
+export async function GET(req) {
   try {
     const D = await db();
+    const user = await getUserFromRequest(req, D);
+    if (!user || user.role !== 'admin') return json({ error: 'admin only' }, 403);
     const applied = await D.collection('migrations').find({}).sort({ appliedAt: 1 }).toArray();
     const pending = MIGRATIONS.filter((m) => !applied.find((a) => a.name === m.name)).map((m) => m.name);
     return json({
