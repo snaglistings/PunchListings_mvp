@@ -10,9 +10,13 @@ if ! mongod --version &>/dev/null; then
   echo "   Set MONGO_URL to a MongoDB Atlas connection string to use an external DB"
 else
   mkdir -p /tmp/mongodb/data
-  # Check if mongod is actually responding; if not, (re)start it
-  if mongod --version &>/dev/null && ! mongod --dbpath /tmp/mongodb/data --bind_ip 127.0.0.1 --port 27017 --serverSelectionTimeoutMS 1000 --eval "db.adminCommand('ping')" &>/dev/null 2>&1; then
-    # Remove stale lock files that prevent restart after crash
+  # Use pgrep to check if a mongod process is actually running.
+  # mongod does not support --eval or --serverSelectionTimeoutMS; those are
+  # client (mongosh) flags and would be silently ignored or cause errors.
+  if pgrep -x mongod &>/dev/null; then
+    echo "✓ MongoDB already running (PID $(pgrep -x mongod))"
+  else
+    # mongod is NOT running — safe to clean up stale lock files from prior crash
     rm -f /tmp/mongodb/data/mongod.lock /tmp/mongodb/data/WiredTiger.lock
     echo "Starting MongoDB..."
     mongod \
@@ -22,16 +26,14 @@ else
       --fork \
       --logpath /tmp/mongodb/mongod.log \
       --quiet
-    # Wait up to 10 seconds for MongoDB to be ready
+    # Wait up to 10 seconds for the forked process to appear
     for i in $(seq 1 10); do
-      if mongod --dbpath /tmp/mongodb/data --bind_ip 127.0.0.1 --port 27017 --serverSelectionTimeoutMS 500 --eval "db.adminCommand('ping')" &>/dev/null 2>&1; then
+      if pgrep -x mongod &>/dev/null; then
         break
       fi
       sleep 1
     done
-    echo "✓ MongoDB started"
-  else
-    echo "✓ MongoDB already running"
+    echo "✓ MongoDB started (PID $(pgrep -x mongod))"
   fi
 fi
 

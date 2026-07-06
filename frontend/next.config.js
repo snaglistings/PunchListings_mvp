@@ -31,6 +31,15 @@ const nextConfig = {
       // the default eval-based devtool so React hydration works in dev mode.
       config.devtool = false;
     }
+    // Suppress build-time "Module not found" warnings for optional runtime deps
+    // that are intentionally absent (jspdf blocked by Replit CVE policy).
+    // The dynamic import in lib/pdf.js is wrapped in try/catch and shows a
+    // graceful alert when the package isn't available.
+    config.ignoreWarnings = [
+      ...(config.ignoreWarnings || []),
+      /Module not found: Can't resolve 'jspdf'/,
+      /Module not found: Can't resolve 'jspdf-autotable'/,
+    ];
     return config;
   },
   onDemandEntries: {
