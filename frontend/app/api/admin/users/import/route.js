@@ -1,6 +1,6 @@
 /**
  * POST /api/admin/users/import
- * Import users from CSV or JSON. Requires admin JWT or x-actor-id.
+ * Import users from CSV or JSON. Requires admin JWT.
  *
  * Body: { format: 'csv'|'json', content: string, dryRun?: boolean }
  *
@@ -17,11 +17,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 async function requireAdmin(req, D) {
   const user = await getUserFromRequest(req, D);
-  if (user?.role === 'admin') return user;
-  const actorId = req.headers.get('x-actor-id') || '';
-  if (!actorId) return null;
-  const u = await D.collection('users').findOne({ id: actorId });
-  return u?.role === 'admin' ? u : null;
+  return user?.role === 'admin' ? user : null;
 }
 
 const VALID_ROLES = new Set(['client', 'pro']);

@@ -1,17 +1,13 @@
 /**
  * GET /api/admin/users/export?format=csv|json
- * Exports all users (no passwords). Requires admin JWT or x-actor-id.
+ * Exports all users (no passwords). Requires admin JWT.
  */
 import { db, stripPwd } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 
 async function requireAdmin(req, D) {
   const user = await getUserFromRequest(req, D);
-  if (user?.role === 'admin') return user;
-  const actorId = req.headers.get('x-actor-id') || '';
-  if (!actorId) return null;
-  const u = await D.collection('users').findOne({ id: actorId });
-  return u?.role === 'admin' ? u : null;
+  return user?.role === 'admin' ? user : null;
 }
 
 const EXPORT_FIELDS = ['id', 'name', 'email', 'role', 'phone', 'status', 'isModerator', 'createdAt'];

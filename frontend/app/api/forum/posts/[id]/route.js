@@ -3,15 +3,9 @@ import { logAudit, ipFromReq } from '@/lib/audit';
 import { getUserFromRequest } from '@/lib/jwt';
 
 async function requireAdmin(req, D) {
-  // Primary: JWT cookie / Bearer token
   const user = await getUserFromRequest(req, D);
   if (user && (user.role === 'admin' || user.isModerator)) return user;
-  // Fallback: x-actor-id header (DB-verified)
-  const actorId = req.headers.get('x-actor-id') || '';
-  if (!actorId) return null;
-  const u = await D.collection('users').findOne({ id: actorId });
-  if (!u || (u.role !== 'admin' && !u.isModerator)) return null;
-  return u;
+  return null;
 }
 
 export async function GET(req, { params }) {
@@ -32,7 +26,6 @@ export async function GET(req, { params }) {
 
 /**
  * PATCH /api/forum/posts/[id]   (admin / moderator)
- *   Header: x-actor-id: <admin user id>
  *   body: { action: 'remove' | 'restore' | 'pin' | 'unpin' | 'clearReports', reason? }
  */
 export async function PATCH(req, { params }) {
@@ -108,7 +101,6 @@ export async function PATCH(req, { params }) {
 
 /**
  * DELETE /api/forum/posts/[id]   (admin / moderator)
- *   Header: x-actor-id: <admin user id>
  *   Hard-deletes the post + its comments + audit-logs.
  */
 export async function DELETE(req, { params }) {

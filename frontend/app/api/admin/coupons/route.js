@@ -21,15 +21,8 @@ import { logAudit, ipFromReq } from '@/lib/audit';
 import { getUserFromRequest } from '@/lib/jwt';
 
 async function requireAdmin(req, D) {
-  // Primary: JWT cookie / Bearer token
   const user = await getUserFromRequest(req, D);
-  if (user?.role === 'admin') return user;
-  // Fallback: x-actor-id header (DB-verified, no JWT)
-  const actorId = req.headers.get('x-actor-id') || '';
-  if (!actorId) return null;
-  const u = await D.collection('users').findOne({ id: actorId });
-  if (!u || u.role !== 'admin') return null;
-  return u;
+  return user?.role === 'admin' ? user : null;
 }
 
 export async function GET(req) {

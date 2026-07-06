@@ -8,8 +8,12 @@ import { NextResponse } from 'next/server';
 export async function POST(req) {
   try {
     const body = await req.json();
-    const { name, email, password, role = 'client', zip, businessName,
+    const { name, email, password, zip, businessName,
             firstName, lastName, phone } = body || {};
+    // Only allow user-facing roles; never accept admin/subAdmin/moderator from the request body
+    const ALLOWED_SIGNUP_ROLES = new Set(['pro', 'client']);
+    const requestedRole = (body?.role || '').toLowerCase();
+    const role = ALLOWED_SIGNUP_ROLES.has(requestedRole) ? requestedRole : 'client';
     if (!email || !password) return NextResponse.json({ error: 'email and password required' }, { status: 400 });
     if (password.length < 6) return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
     const D = await db();

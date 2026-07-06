@@ -35,22 +35,11 @@ export const PERMISSIONS = {
 /**
  * requireRole(req, D, roles) → user | null
  * Returns the authenticated user if their role is in `roles`, else null.
- * Falls back to x-actor-id header for backwards-compatibility.
+ * Authentication is via signed JWT only (cookie or Bearer token).
  */
 export async function requireRole(req, D, roles = []) {
-  // Primary: JWT cookie/Bearer token
   const user = await getUserFromRequest(req, D);
   if (user && roles.includes(user.role)) return user;
-
-  // Fallback: x-actor-id header (DB-verified, no JWT — kept for admin UI compat)
-  const actorId = req.headers.get('x-actor-id') || '';
-  if (actorId) {
-    const u = await D.collection('users').findOne(
-      { id: actorId },
-      { projection: { _id: 0, password: 0 } }
-    );
-    if (u && roles.includes(u.role)) return u;
-  }
   return null;
 }
 

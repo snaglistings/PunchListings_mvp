@@ -1,6 +1,5 @@
 /**
  * GET /api/admin/audit-log
- *   x-actor-id header: admin user id
  *   ?action=&actorId=&limit=100
  */
 import { db, json } from '@/lib/api-helpers';
@@ -8,11 +7,7 @@ import { getUserFromRequest } from '@/lib/jwt';
 
 async function requireAdmin(req, D) {
   const user = await getUserFromRequest(req, D);
-  if (user?.role === 'admin') return user;
-  const actorId = req.headers.get('x-actor-id') || '';
-  if (!actorId) return null;
-  const u = await D.collection('users').findOne({ id: actorId });
-  return u?.role === 'admin' ? u : null;
+  return user?.role === 'admin' ? user : null;
 }
 
 export async function GET(req) {
