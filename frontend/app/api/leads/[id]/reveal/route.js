@@ -21,6 +21,8 @@ export async function POST(req, { params }) {
     const settings = await D.collection('settings').findOne({ id: 'global' });
     const lead = await D.collection('leads').findOne({ id });
     if (!lead) return json({ error: 'lead not found' }, 404);
+    // Reject cancelled leads before any credit/pro check — client has withdrawn the request
+    if (lead.status === 'cancelled') return json({ error: 'lead has been cancelled by the client', cancelled: true }, 410);
     if (!pro) return json({ error: 'pro not found' }, 404);
     // Use lead snapshot creditCost (risk-adjusted at creation), then service-level, then global default
     const svc = lead.serviceId ? await D.collection('services').findOne({ id: lead.serviceId }) : null;

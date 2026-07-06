@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import ServiceRequestModal from '@/components/ServiceRequestModal';
 import ClientMapTab from '@/components/ClientMapTab';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
+import LeadDetailModal from '@/components/LeadDetailModal';
 
 export default function ClientDashboard() {
   const router = useRouter();
@@ -35,6 +36,7 @@ export default function ClientDashboard() {
   const [moodEditing, setMoodEditing] = useState(null); // null = creating, otherwise item being edited
   const [moodForm, setMoodForm] = useState({ url: '', title: '', note: '', category: 'general' });
   const [moodFilter, setMoodFilter] = useState('all');
+  const [selectedLead, setSelectedLead] = useState(null);
 
   const MOOD_CATEGORIES = ['general', 'kitchen', 'bathroom', 'lawn', 'painting', 'flooring', 'roofing', 'exterior', 'interior'];
 
@@ -313,18 +315,24 @@ export default function ClientDashboard() {
             <div className="space-y-2">
               {leads.map((l) => {
                 const isClosed = l.status === 'closed' || l.slotsLeft === 0;
+                const isCancelled = l.status === 'cancelled';
                 return (
-                  <Card key={l.id} className={`p-3 ${isClosed ? 'border-amber-300/60 bg-amber-50/30 dark:bg-amber-950/20' : ''}`} data-testid={`request-card-${l.id}`}>
+                  <Card
+                    key={l.id}
+                    className={`p-3 cursor-pointer hover:shadow-md transition-shadow ${isCancelled ? 'opacity-60' : ''} ${isClosed ? 'border-amber-300/60 bg-amber-50/30 dark:bg-amber-950/20' : ''}`}
+                    onClick={() => setSelectedLead(l)}
+                    data-testid={`request-card-${l.id}`}
+                  >
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold capitalize">{l.serviceSlug?.replace(/-/g, ' ') || 'Service'}</span>
                           <Badge
-                            variant={isClosed ? 'outline' : (l.status === 'revealed' || l.unlockCount > 0 ? 'default' : 'secondary')}
+                            variant={isCancelled ? 'destructive' : isClosed ? 'outline' : (l.unlockCount > 0 ? 'default' : 'secondary')}
                             className="capitalize text-[10px]"
                             data-testid={`request-status-${l.id}`}
                           >
-                            {isClosed ? 'closed' : (l.unlockCount > 0 ? 'accepted' : 'pending')}
+                            {isCancelled ? 'cancelled' : isClosed ? 'closed' : (l.unlockCount > 0 ? 'accepted' : 'pending')}
                           </Badge>
                           {l.budget && <Badge variant="outline" className="text-[10px]">{l.budget}</Badge>}
                         </div>
@@ -419,6 +427,25 @@ export default function ClientDashboard() {
       </div>
 
       <ServiceRequestModal open={modalOpen} onOpenChange={setModalOpen} services={services} currentUser={user} currentProfile={profile} />
+
+      {selectedLead && (
+        <LeadDetailModal
+          lead={selectedLead}
+          onClose={() => setSelectedLead(null)}
+          currentUser={user}
+          services={services}
+          onUpdated={(updated) => {
+            if (updated === null) {
+              // duplicate created — reload all leads
+              loadAll(user);
+            } else {
+              // in-place update or cancel
+              setLeads(prev => prev.map(l => l.id === updated.id ? { ...l, ...updated } : l));
+              setSelectedLead(updated);
+            }
+          }}
+        />
+      )}
 
       {/* Moodboard add/edit modal */}
       <Dialog open={moodModalOpen} onOpenChange={setMoodModalOpen}>
