@@ -1,8 +1,12 @@
+/* Third-party CSS must come before @tailwind directives.
+   Turbopack (Lightning CSS) strictly enforces CSS spec: @import rules must
+   precede all other rules. Tailwind expands base/components/utilities into
+   thousands of rules, so anything @import'd after would fail. */
+@import 'maplibre-gl/dist/maplibre-gl.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@import 'maplibre-gl/dist/maplibre-gl.css';
 
 /* MapView marker styles — CSS classes instead of inline cssText for strict CSP `style-src-attr` */
 @layer utilities {

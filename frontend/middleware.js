@@ -76,10 +76,15 @@ export function middleware(request) {
     "default-src 'self'",
     // Scripts: nonce + strict-dynamic; unsafe-eval needed for Next.js dev-mode HMR / webpack eval-source-map.
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval' 'unsafe-eval'`,
-    // STYLE ELEMENTS (`<style>`): nonce-only. Inline <style> via innerHTML is BLOCKED.
-    // Sonner / Radix / MapLibre inject styles via Node.appendChild — our shim in
-    // /app/layout.js (STYLE_NONCE_SHIM) stamps the same nonce on them so they pass.
-    `style-src-elem 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
+    // STYLE ELEMENTS (`<style>`):
+    //   Dev  — 'unsafe-inline' without nonce: Turbopack injects <style> tags during HMR
+    //          that bypass the nonce shim. Per CSP3, 'unsafe-inline' is silently ignored
+    //          when a nonce is also present in the same list, so the nonce must be absent.
+    //   Prod — nonce-only: Next.js production builds emit no uninstrumented <style> tags;
+    //          the nonce shim in app/layout.js covers Sonner / Radix / MapLibre injections.
+    process.env.NODE_ENV === 'production'
+      ? `style-src-elem 'self' 'nonce-${nonce}' https://fonts.googleapis.com`
+      : `style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     // STYLE ATTRIBUTES (`style="..."`): every legitimate static value from SSR HTML
     // is enumerated as a SHA-256 hash above (STYLE_ATTR_HASHES). 'unsafe-hashes' is
     // CSP3's mechanism for allowlisting specific inline-style values without opening

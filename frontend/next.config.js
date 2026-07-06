@@ -20,28 +20,23 @@ const nextConfig = {
   },
   // Next.js 15: serverComponentsExternalPackages → serverExternalPackages
   serverExternalPackages: ['mongodb'],
-  webpack(config, { dev }) {
-    if (dev) {
-      config.watchOptions = {
-        poll: 2000,
-        aggregateTimeout: 300,
-        ignored: ['**/node_modules'],
-      };
-      // CSP blocks 'unsafe-eval'; use cheap-module-source-map instead of
-      // the default eval-based devtool so React hydration works in dev mode.
-      config.devtool = false;
-    }
-    // Suppress build-time "Module not found" warnings for optional runtime deps
-    // that are intentionally absent (jspdf blocked by Replit CVE policy).
-    // The dynamic import in lib/pdf.js is wrapped in try/catch and shows a
-    // graceful alert when the package isn't available.
-    config.ignoreWarnings = [
-      ...(config.ignoreWarnings || []),
-      /Module not found: Can't resolve 'jspdf'/,
-      /Module not found: Can't resolve 'jspdf-autotable'/,
-    ];
-    return config;
-  },
+  // webpack() is only evaluated during `next build` (NODE_ENV=production).
+  // `next dev --turbopack` sets NODE_ENV=development, so the function is never
+  // defined in the config object → no "Webpack configured while Turbopack is not" warning.
+  ...(process.env.NODE_ENV === 'production' ? {
+    webpack(config) {
+      // Suppress "Module not found" warnings for optional runtime deps that are
+      // intentionally absent (jspdf blocked by Replit CVE policy). The dynamic
+      // import in lib/pdf.js is wrapped in try/catch with a graceful fallback.
+      config.ignoreWarnings = [
+        ...(config.ignoreWarnings || []),
+        /Module not found: Can't resolve 'jspdf'/,
+        /Module not found: Can't resolve 'jspdf-autotable'/,
+      ];
+      return config;
+    },
+  } : {}),
+
   onDemandEntries: {
     maxInactiveAge: 10000,
     pagesBufferLength: 2,
