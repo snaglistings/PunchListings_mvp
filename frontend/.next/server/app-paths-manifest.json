@@ -1,10 +1,8 @@
 {
-  "/api/pros/route": "app/api/pros/route.js",
   "/api/services/route": "app/api/services/route.js",
-  "/api/settings/route": "app/api/settings/route.js",
+  "/api/pros/route": "app/api/pros/route.js",
   "/api/pro/spotlight/route": "app/api/pro/spotlight/route.js",
-  "/api/notifications/route": "app/api/notifications/route.js",
-  "/pro/dashboard/page": "app/pro/dashboard/page.js",
-  "/pro/login/page": "app/pro/login/page.js",
+  "/api/settings/route": "app/api/settings/route.js",
+  "/admin/login/page": "app/admin/login/page.js",
   "/page": "app/page.js"
 }
