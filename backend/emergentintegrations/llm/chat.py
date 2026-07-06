@@ -1,6 +1,13 @@
 """
 Compatibility shim for emergentintegrations.llm.chat.
 Wraps the openai SDK to provide the same LlmChat / UserMessage interface.
+
+Supported providers (set via with_model):
+  "google"  — Google Gemini via its OpenAI-compatible endpoint.
+               Uses GOOGLE_AI_API_KEY env var.
+               Base URL: https://generativelanguage.googleapis.com/v1beta/openai/
+  "openai"  — Standard OpenAI API.
+               Uses OPENAI_API_KEY env var (falls back to EMERGENT_LLM_KEY).
 """
 from __future__ import annotations
 import os
@@ -9,6 +16,9 @@ try:
     from openai import AsyncOpenAI
 except ImportError:
     AsyncOpenAI = None  # type: ignore
+
+# Google's OpenAI-compatible base URL for Gemini models
+_GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
 class UserMessage:
@@ -21,8 +31,8 @@ class LlmChat:
         self._api_key = api_key
         self._session_id = session_id
         self._system_message = system_message
-        self._model = "gpt-4o-mini"
-        self._provider = "openai"
+        self._model = "gemini-2.0-flash"
+        self._provider = "google"
         self._messages: list[dict] = []
         if system_message:
             self._messages.append({"role": "system", "content": system_message})
@@ -38,11 +48,15 @@ class LlmChat:
                 "openai package is not installed. Run: pip install openai"
             )
 
-        # Use the standard OpenAI API endpoint.
-        # Prefer OPENAI_API_KEY; fall back to EMERGENT_LLM_KEY for legacy configs.
-        api_key = self._api_key or os.environ.get("OPENAI_API_KEY", "") or os.environ.get("EMERGENT_LLM_KEY", "")
+        if self._provider == "google":
+            api_key = self._api_key or os.environ.get("GOOGLE_AI_API_KEY", "")
+            base_url = _GOOGLE_BASE_URL
+        else:
+            # openai / legacy fallback
+            api_key = self._api_key or os.environ.get("OPENAI_API_KEY", "") or os.environ.get("EMERGENT_LLM_KEY", "")
+            base_url = None
 
-        client = AsyncOpenAI(api_key=api_key)
+        client = AsyncOpenAI(api_key=api_key, base_url=base_url)
 
         self._messages.append({"role": "user", "content": message.text})
 

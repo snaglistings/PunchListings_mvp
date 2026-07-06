@@ -120,10 +120,10 @@ async def classify_job(request: Request):
             )
 
         chat = LlmChat(
-            api_key=os.environ.get("OPENAI_API_KEY", os.environ.get("EMERGENT_LLM_KEY", "")),
+            api_key=os.environ.get("GOOGLE_AI_API_KEY", ""),
             session_id=str(uuid.uuid4()),
             system_message=SYSTEM_PROMPT,
-        ).with_model("openai", "gpt-4o-mini")
+        ).with_model("google", "gemini-2.0-flash")
 
         raw = await chat.send_message(UserMessage(text=description))
         result = parse_llm_response(raw, fallback_description=description)
