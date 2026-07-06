@@ -35,13 +35,17 @@ class LlmChat:
         self._api_key = api_key
         self._session_id = session_id
         self._system_message = system_message
-        self._model = "gemini-2.0-flash"
-        self._provider = "google"
+        self._model = "llama-3.1-8b-instant"
+        self._provider = "groq"
         self._messages: list[dict] = []
         if system_message:
             self._messages.append({"role": "system", "content": system_message})
 
+    _KNOWN_PROVIDERS = {"groq", "google", "openai"}
+
     def with_model(self, provider: str, model: str) -> "LlmChat":
+        if provider not in self._KNOWN_PROVIDERS:
+            raise ValueError(f"Unknown LLM provider '{provider}'. Choose from: {self._KNOWN_PROVIDERS}")
         self._provider = provider
         self._model = model
         return self

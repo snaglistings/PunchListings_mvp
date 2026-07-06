@@ -1,4 +1,5 @@
 - [Punchlistings architecture](punchlistings-arch.md) — Next.js on port 5000 (Turbopack dev) + FastAPI on port 8001 + local MongoDB; rewrites in next.config.js proxy FastAPI routes
+- [classify-job LLM provider](classify-job-llm-provider.md) — Groq (llama-3.1-8b-instant, GROQ_API_KEY); OpenAI+Google keys available but had no working quota
 - [emergentintegrations shim](emergentintegrations-shim.md) — proprietary package replaced with openai+stripe shim in backend/emergentintegrations/
 - [MongoDB sparse-bitfield](mongo-deps.md) — mongodb 6.x requires sparse-bitfield as transitive dep; must install explicitly after npm install
 - [Tailwind config required](tailwind-config.md) — missing tailwind.config.js + postcss.config.js caused all Tailwind JIT utilities (especially arbitrary values) to not compile

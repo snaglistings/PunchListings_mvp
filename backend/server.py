@@ -119,8 +119,15 @@ async def classify_job(request: Request):
                 media_type="application/json",
             )
 
+        groq_key = os.environ.get("GROQ_API_KEY", "")
+        if not groq_key:
+            return Response(
+                content=_json.dumps({"error": "AI classification is not configured. Please fill in your job details manually.", "retryable": False}),
+                status_code=503,
+                media_type="application/json",
+            )
         chat = LlmChat(
-            api_key=os.environ.get("GROQ_API_KEY", ""),
+            api_key=groq_key,
             session_id=str(uuid.uuid4()),
             system_message=SYSTEM_PROMPT,
         ).with_model("groq", "llama-3.1-8b-instant")
