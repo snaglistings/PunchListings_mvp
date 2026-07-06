@@ -20,16 +20,18 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const { proId, clientId, clientName, slotId, date, startTime, endTime, service, notes, leadId, jobId, alarm } = body;
-    if (!proId || !date || !startTime) return json({ error: 'proId, date, startTime required' }, 400);
+    if ((!proId && !clientId) || !date || !startTime) return json({ error: 'proId or clientId, date, and startTime required' }, 400);
     const endT = endTime || startTime;
     const D = await db();
 
-    // Guard: double-booking on same pro/date within overlapping time
-    const existing = await D.collection('appointments').find({
-      proId, date, status: { $nin: ['cancelled', 'declined', 'rejected'] }
-    }).toArray();
-    const overlap = existing.some(a => a.startTime < endT && startTime < (a.endTime || a.startTime));
-    if (overlap) return json({ error: 'time slot conflicts with an existing appointment' }, 409);
+    // Guard: double-booking on same pro/date within overlapping time (only when a pro is involved)
+    if (proId) {
+      const existing = await D.collection('appointments').find({
+        proId, date, status: { $nin: ['cancelled', 'declined', 'rejected'] }
+      }).toArray();
+      const overlap = existing.some(a => a.startTime < endT && startTime < (a.endTime || a.startTime));
+      if (overlap) return json({ error: 'time slot conflicts with an existing appointment' }, 409);
+    }
 
     const appt = {
       id: uuidv4(), proId, clientId: clientId || null, clientName: clientName || 'Client',
