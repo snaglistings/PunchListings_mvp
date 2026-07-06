@@ -137,14 +137,21 @@ async def classify_job(request: Request):
     except Exception as e:
         msg = str(e)
         logger.error(f"classify-job error: {msg}")
-        if "budget has been exceeded" in msg.lower() or "max budget" in msg.lower():
+        msg_lower = msg.lower()
+        if "budget has been exceeded" in msg_lower or "max budget" in msg_lower or "429" in msg or "rate_limit" in msg_lower:
             return Response(
                 content=_json.dumps({"error": "AI service is briefly rate-limited. Please try again in a moment.", "retryable": True}),
                 status_code=503,
                 media_type="application/json",
             )
+        if "insufficient_quota" in msg_lower or "quota" in msg_lower or "billing" in msg_lower:
+            return Response(
+                content=_json.dumps({"error": "AI classification is temporarily unavailable. Please fill in your job details manually.", "retryable": False}),
+                status_code=503,
+                media_type="application/json",
+            )
         return Response(
-            content=_json.dumps({"error": msg}),
+            content=_json.dumps({"error": "AI classification failed. Please fill in your job details manually.", "retryable": False}),
             status_code=500,
             media_type="application/json",
         )

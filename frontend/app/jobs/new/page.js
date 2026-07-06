@@ -91,6 +91,15 @@ export default function PostJobPage() {
         body: JSON.stringify({ description }),
       });
       const data = await res.json();
+      if (res.status === 401) {
+        toast.error('Sign in to use AI classification, or fill in the details below manually.');
+        setAiResult({ details: description, followUp: null, _manual: true });
+        setDetails(description);
+        setBudget('$200-$500');
+        setTiming('Flexible');
+        setStep('classify');
+        return;
+      }
       if (!res.ok || data.error) throw new Error(data.error || 'Classification failed');
       setAiResult(data);
 
@@ -107,7 +116,14 @@ export default function PostJobPage() {
       setDetails(data.details || description);
       setStep('classify');
     } catch (e) {
-      toast.error(e.message || 'AI classification failed. Please try again.');
+      const msg = e.message || '';
+      toast.error(msg || 'AI classification is unavailable. Fill in the details below manually.');
+      // Fall through to manual review so the user isn't stuck on the describe step.
+      setAiResult({ details: description, followUp: null, _manual: true });
+      setDetails(description);
+      if (!budget) setBudget('$200-$500');
+      if (!timing) setTiming('Flexible');
+      setStep('classify');
     } finally {
       setAiLoading(false);
     }
@@ -232,14 +248,23 @@ export default function PostJobPage() {
         {step === 'classify' && aiResult && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-400">
             <div className="text-center space-y-1">
-              <div className="inline-flex items-center justify-center h-14 w-14 rounded-2xl bg-green-50 dark:bg-green-900/20 mb-2">
-                <CheckCircle2 className="h-7 w-7 text-green-600" />
+              <div className={`inline-flex items-center justify-center h-14 w-14 rounded-2xl mb-2 ${aiResult._manual ? 'bg-muted' : 'bg-green-50 dark:bg-green-900/20'}`}>
+                {aiResult._manual
+                  ? <Wand2 className="h-7 w-7 text-muted-foreground" />
+                  : <CheckCircle2 className="h-7 w-7 text-green-600" />}
               </div>
-              <h1 className="text-3xl font-black tracking-tight font-outfit">AI Review</h1>
-              <p className="text-muted-foreground">Review and adjust the classification before submitting</p>
+              <h1 className="text-3xl font-black tracking-tight font-outfit">
+                {aiResult._manual ? 'Job Details' : 'AI Review'}
+              </h1>
+              <p className="text-muted-foreground">
+                {aiResult._manual
+                  ? 'Fill in the details below and continue to find pros.'
+                  : 'Review and adjust the classification before submitting'}
+              </p>
             </div>
 
-            {/* AI summary card */}
+            {/* AI summary card — only shown when AI actually ran */}
+            {!aiResult._manual && (
             <Card className="p-5 bg-primary/5 border border-primary/20 rounded-xl space-y-3" data-testid="ai-result-card">
               <div className="flex items-center gap-2 mb-1">
                 <Wand2 className="h-4 w-4 text-primary" />
@@ -261,6 +286,7 @@ export default function PostJobPage() {
                 </div>
               )}
             </Card>
+            )}
 
             {/* Editable fields */}
             <Card className="p-5 card-soft space-y-4">
