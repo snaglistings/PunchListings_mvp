@@ -1,13 +1,25 @@
+const path = require('path');
+const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8001';
+
 const nextConfig = {
-  // `output: 'standalone'` was removed — we serve via `next start` from supervisor
-  // which is incompatible with standalone mode.
+  // Tell Next.js the workspace root so it doesn't get confused by multiple lockfiles
+  outputFileTracingRoot: path.join(__dirname, '..'),
+  // Allow cross-origin requests from Replit's proxied preview iframe.
+  // Using a broad wildcard pattern to cover all Replit preview subdomains.
+  allowedDevOrigins: [
+    '*.replit.dev',
+    '*.repl.co',
+    '*.janeway.replit.dev',
+    '*.picard.replit.dev',
+    '*.kirk.replit.dev',
+    '*.spock.replit.dev',
+  ],
   images: {
     unoptimized: true,
+    remotePatterns: [],
   },
-  experimental: {
-    // Remove if not using Server Components
-    serverComponentsExternalPackages: ['mongodb'],
-  },
+  // Next.js 15: serverComponentsExternalPackages → serverExternalPackages
+  serverExternalPackages: ['mongodb'],
   webpack(config, { dev }) {
     if (dev) {
       config.watchOptions = {
@@ -25,6 +37,20 @@ const nextConfig = {
     maxInactiveAge: 10000,
     pagesBufferLength: 2,
   },
+  async rewrites() {
+    // Route FastAPI-specific endpoints to the Python backend (port 8001).
+    // These paths are NOT handled by Next.js API routes — FastAPI owns them.
+    // This preserves the original architecture where FastAPI was the entry point.
+    return {
+      beforeFiles: [
+        { source: '/api/classify-job', destination: `${BACKEND_URL}/api/classify-job` },
+        { source: '/api/credits/packages', destination: `${BACKEND_URL}/api/credits/packages` },
+        { source: '/api/credits/checkout', destination: `${BACKEND_URL}/api/credits/checkout` },
+        { source: '/api/webhook/stripe', destination: `${BACKEND_URL}/api/webhook/stripe` },
+      ],
+    };
+  },
+
   async headers() {
     // NOTE: Content-Security-Policy + most security headers are set by
     // /app/frontend/middleware.js per-request (with a fresh nonce). The block

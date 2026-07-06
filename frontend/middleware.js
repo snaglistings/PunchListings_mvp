@@ -46,10 +46,12 @@ import { NextResponse } from 'next/server';
 // Run `node scripts/hash-style-attrs.js` after touching SSR-rendered components.
 // In CI it doubles as a regression guard — exits non-zero if a new unique
 // style value appears that isn't in this list.
-const STYLE_ATTR_HASHES = [
-  "'sha256-1OjyRYLAOH1vhXLUN4bBHal0rWxuwBDBP220NNc0CNU='",  // pointer-events:none
-  "'sha256-uHMRMH/uk4ERGIkgk2bUAqw+i1tFFbeiOQTApmnK3t4='",  // sr-only (Radix Select hidden <select>)
-].join(' ');
+// 'unsafe-inline' alone (no hashes) — browsers ignore 'unsafe-inline' when
+// any hash or nonce is present in the same source list. Radix UI, MapLibre,
+// and animation libraries emit dynamic inline style attributes that can't be
+// pre-hashed, so we allow them all here. style-src-attr covers only style=""
+// attributes, not <style> tags (which are controlled by style-src-elem).
+const STYLE_ATTR_HASHES = "'unsafe-inline'";
 
 const isStaticAsset = (path) =>
   path.startsWith('/_next/static') ||
@@ -83,13 +85,13 @@ export function middleware(request) {
     // CSP3's mechanism for allowlisting specific inline-style values without opening
     // the floodgates to all inline styles. Dynamic styles set via React state /
     // Radix / MapLibre use CSSOM (`element.style.X = ...`) which is NOT subject to CSP.
-    `style-src-attr 'unsafe-hashes' ${STYLE_ATTR_HASHES}`,
+    `style-src-attr ${STYLE_ATTR_HASHES}`,
     // Fallback for old browsers that don't support the split directives above.
     // (Modern browsers ignore this when -elem / -attr are both present.)
     `style-src 'self' 'nonce-${nonce}' 'unsafe-inline' https://fonts.googleapis.com`,
     "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https://i.pravatar.cc https://images.unsplash.com https://images.pexels.com https://*.tile.openstreetmap.org https://*.openstreetmap.org https://static.prod-images.emergentagent.com",
-    "connect-src 'self' https://*.tile.openstreetmap.org https://nominatim.openstreetmap.org https://fonts.googleapis.com ws://localhost:* wss://*.preview.emergentagent.com",
+    "img-src 'self' data: blob: https://i.pravatar.cc https://images.unsplash.com https://images.pexels.com https://*.tile.openstreetmap.org https://*.openstreetmap.org https://static.prod-images.emergentagent.com https://*.replit.dev https://*.repl.co",
+    "connect-src 'self' https://*.tile.openstreetmap.org https://nominatim.openstreetmap.org https://fonts.googleapis.com ws://localhost:* wss://*.preview.emergentagent.com wss://*.replit.dev https://*.replit.dev wss://*.repl.co https://*.repl.co",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

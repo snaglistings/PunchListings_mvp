@@ -50,8 +50,8 @@ export const viewport = {
 //    DOMPurify (DOMPurify is for HTML, not JS).
 const STYLE_NONCE_SHIM = `(function(){var d=document,m=d.querySelector('meta[name=csp-nonce]'),n=m&&m.content;if(!n)return;var p=Node.prototype,a=p.appendChild,i=p.insertBefore;function s(c){try{if(c&&c.nodeType===1&&c.tagName==='STYLE'&&!c.getAttribute('nonce'))c.setAttribute('nonce',n);}catch(e){}return c;}p.appendChild=function(c){return a.call(this,s(c));};p.insertBefore=function(c,r){return i.call(this,s(c),r);};})();`;
 
-export default function RootLayout({ children }) {
-  const nonce = headers().get('x-nonce') || undefined;
+export default async function RootLayout({ children }) {
+  const nonce = (await headers()).get('x-nonce') || undefined;
 
   return (
     <html lang="en" suppressHydrationWarning>
