@@ -38,15 +38,11 @@ class LlmChat:
                 "openai package is not installed. Run: pip install openai"
             )
 
-        # Determine base URL — Emergent LLM keys use a proxy endpoint
-        # Fall back to standard OpenAI if the key looks like a standard OpenAI key
-        api_key = self._api_key or os.environ.get("EMERGENT_LLM_KEY", "")
-        base_url = None
-        if api_key.startswith("sk-emergent-"):
-            # Emergent proxy endpoint compatible with OpenAI SDK
-            base_url = "https://api.emergentmind.com/v1"
+        # Use the standard OpenAI API endpoint.
+        # Prefer OPENAI_API_KEY; fall back to EMERGENT_LLM_KEY for legacy configs.
+        api_key = self._api_key or os.environ.get("OPENAI_API_KEY", "") or os.environ.get("EMERGENT_LLM_KEY", "")
 
-        client = AsyncOpenAI(api_key=api_key, base_url=base_url)
+        client = AsyncOpenAI(api_key=api_key)
 
         self._messages.append({"role": "user", "content": message.text})
 
