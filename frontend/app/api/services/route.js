@@ -1,6 +1,23 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
-export async function GET() {
-  const D = await db();
-  const services = await D.collection('services').find({}).toArray();
-  return json(services.map(stripPwd));
+/**
+ * GET /api/services
+ * Returns services (active only by default), ordered by displayOrder.
+ * Optional filters: ?industryId=<id> or ?industrySlug=<slug>.
+ * Pass ?all=1 to include inactive services.
+ */
+import { db, json } from '@/lib/api-helpers';
+import { listServices } from '@/lib/taxonomy';
+
+export async function GET(req) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const D = await db();
+    const rows = await listServices(D, {
+      industryId: searchParams.get('industryId') || undefined,
+      industrySlug: searchParams.get('industrySlug') || undefined,
+      activeOnly: searchParams.get('all') !== '1',
+    });
+    return json(rows);
+  } catch (err) {
+    return json({ error: err.message }, 500);
+  }
 }

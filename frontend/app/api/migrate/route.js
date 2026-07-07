@@ -16,12 +16,20 @@ import { getUserFromRequest } from '@/lib/jwt';
 import { v4 as uuidv4 } from 'uuid';
 import {
   INDUSTRIES,
+  SERVICES,
   SKILLS,
   SERVICE_TO_INDUSTRY_SLUG,
   SERVICE_SKILLS,
   LEGACY_INDUSTRY_SLUG_MAP,
   LEGACY_SKILL_SLUG_MAP,
+  LEGACY_SERVICE_SLUG_MAP,
 } from '@/lib/industries-data';
+import {
+  upsertIndustries,
+  upsertServices,
+  upsertSkills,
+  ensureTaxonomyIndexes,
+} from '@/lib/taxonomy';
 
 const MIGRATIONS = [
   {
@@ -562,30 +570,144 @@ const MIGRATIONS = [
       };
     },
   },
+
+  /**
+   * 008_industry_service_skill_taxonomy — Rebuild the taxonomy to the
+   * normalised Industry → Service → Skill model and REPLACE the retired
+   * global service list. Idempotent:
+   *   1. Upsert the new industries / services / skills (slug-keyed).
+   *   2. Re-map every pro's services (LEGACY_SERVICE_SLUG_MAP) and rebuild
+   *      their derived industryId / skillIds / pro_skills join rows.
+   *   3. Re-map every lead's serviceSlug/serviceId onto a current service.
+   *   4. Delete taxonomy rows whose slug is no longer part of the taxonomy.
+   *   5. (Re)create taxonomy indexes after the data is clean.
+   */
+  {
+    name: '008_industry_service_skill_taxonomy',
+    async up(D) {
+      const FALLBACK = 'general-contracting-remodeling';
+      const newIndustrySlugs = INDUSTRIES.map((i) => i.slug);
+      const newServiceSlugs = SERVICES.map((s) => s.slug);
+      const newSkillSlugs = SKILLS.map((s) => s.slug);
+      const newServiceSet = new Set(newServiceSlugs);
+
+      // ── 1. Upsert taxonomy (authoritative = force active + displayOrder) ──
+      const indRes = await upsertIndustries(D, INDUSTRIES, { authoritative: true });
+      const svcRes = await upsertServices(D, SERVICES, { authoritative: true });
+      const skRes = await upsertSkills(D, SKILLS, { authoritative: true });
+
+      // Fresh lookup maps (post-upsert) restricted to the current taxonomy
+      const svcDocs = await D.collection('services').find({ slug: { $in: newServiceSlugs } }).toArray();
+      const svcBySlug = Object.fromEntries(svcDocs.map((s) => [s.slug, s]));
+      const skillDocs = await D.collection('skills').find({ slug: { $in: newSkillSlugs } }).toArray();
+      const skillsByServiceSlug = {};
+      for (const k of skillDocs) (skillsByServiceSlug[k.serviceSlug] ||= []).push(k);
+
+      const mapServiceSlug = (slug) => {
+        if (slug && newServiceSet.has(slug)) return slug;
+        return LEGACY_SERVICE_SLUG_MAP[slug] || null;
+      };
+
+      // ── 2. Re-map pros ──────────────────────────────────────────────────
+      const pros = await D.collection('pro_profiles').find({}).toArray();
+      let prosRemapped = 0;
+      for (const pro of pros) {
+        const oldServices = Array.isArray(pro.services) ? pro.services : [];
+        let mapped = [...new Set(oldServices.map(mapServiceSlug).filter(Boolean))];
+        if (oldServices.length > 0 && mapped.length === 0) mapped = [FALLBACK];
+
+        const svcList = mapped.map((s) => svcBySlug[s]).filter(Boolean);
+        const serviceIds = svcList.map((s) => s.id);
+        const industryId = svcList[0]?.industryId ?? null;
+        const skillIds = [
+          ...new Set(mapped.flatMap((s) => (skillsByServiceSlug[s] || []).map((k) => k.id))),
+        ].slice(0, 6);
+
+        await D.collection('pro_profiles').updateOne(
+          { id: pro.id },
+          { $set: { services: mapped, serviceIds, industryId, skillIds } }
+        );
+
+        await D.collection('pro_skills').deleteMany({ proId: pro.id });
+        if (skillIds.length) {
+          await D.collection('pro_skills').insertMany(
+            skillIds.map((skillId) => ({ id: uuidv4(), proId: pro.id, skillId, createdAt: new Date() }))
+          );
+        }
+        prosRemapped++;
+      }
+
+      // ── 3. Re-map leads ─────────────────────────────────────────────────
+      const leads = await D.collection('leads').find({}).toArray();
+      let leadsRemapped = 0;
+      for (const lead of leads) {
+        const ns = mapServiceSlug(lead.serviceSlug) || FALLBACK;
+        const svc = svcBySlug[ns];
+        if (!svc) continue;
+        if (lead.serviceSlug !== ns || lead.serviceId !== svc.id) {
+          await D.collection('leads').updateOne(
+            { id: lead.id },
+            { $set: { serviceSlug: ns, serviceId: svc.id } }
+          );
+          leadsRemapped++;
+        }
+      }
+
+      // ── 4. Delete retired taxonomy rows ─────────────────────────────────
+      const delServices = await D.collection('services').deleteMany({ slug: { $nin: newServiceSlugs } });
+      const delSkills = await D.collection('skills').deleteMany({ slug: { $nin: newSkillSlugs } });
+      const delIndustries = await D.collection('industries').deleteMany({ slug: { $nin: newIndustrySlugs } });
+
+      // ── 5. Ensure indexes on the now-clean taxonomy ────────────────────
+      await ensureTaxonomyIndexes(D);
+
+      return {
+        industries: indRes,
+        services: svcRes,
+        skills: skRes,
+        prosRemapped,
+        leadsRemapped,
+        removed: {
+          services: delServices.deletedCount,
+          skills: delSkills.deletedCount,
+          industries: delIndustries.deletedCount,
+        },
+      };
+    },
+  },
 ];
+
+/**
+ * Run every pending migration in dependency order. Idempotent: each migration
+ * is guarded by a record in the `migrations` collection, so already-applied
+ * ones are skipped. Exported so it can be invoked in-process by the cold-start
+ * bootstrap (lib/migrate-bootstrap.js) as well as by the admin POST handler.
+ */
+export async function runMigrations(D) {
+  const results = [];
+  for (const migration of MIGRATIONS) {
+    const already = await D.collection('migrations').findOne({ name: migration.name });
+    if (already) {
+      results.push({ name: migration.name, status: 'skipped' });
+      continue;
+    }
+    const detail = await migration.up(D);
+    await D.collection('migrations').insertOne({
+      id: uuidv4(),
+      name: migration.name,
+      appliedAt: new Date(),
+    });
+    results.push({ name: migration.name, status: 'applied', detail });
+  }
+  return results;
+}
 
 export async function POST(req) {
   try {
     const D = await db();
     const user = await getUserFromRequest(req, D);
     if (!user || user.role !== 'admin') return json({ error: 'admin only' }, 403);
-    const results = [];
-
-    for (const migration of MIGRATIONS) {
-      const already = await D.collection('migrations').findOne({ name: migration.name });
-      if (already) {
-        results.push({ name: migration.name, status: 'skipped' });
-        continue;
-      }
-      const detail = await migration.up(D);
-      await D.collection('migrations').insertOne({
-        id: uuidv4(),
-        name: migration.name,
-        appliedAt: new Date(),
-      });
-      results.push({ name: migration.name, status: 'applied', detail });
-    }
-
+    const results = await runMigrations(D);
     return json({ ok: true, results });
   } catch (err) {
     return json({ error: err.message }, 500);

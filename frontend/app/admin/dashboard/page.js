@@ -20,6 +20,7 @@ import CouponsTab from '@/components/admin-dashboard/CouponsTab';
 import ModerationTab from '@/components/admin-dashboard/ModerationTab';
 import UsersTab from '@/components/admin-dashboard/UsersTab';
 import ServiceManagementTab from '@/components/admin-dashboard/ServiceManagementTab';
+import SkillManagementTab from '@/components/admin-dashboard/SkillManagementTab';
 import CreditAdminTab from '@/components/admin-dashboard/CreditAdminTab';
 import BroadcastTab from '@/components/admin-dashboard/BroadcastTab';
 import CmsTab from '@/components/admin-dashboard/CmsTab';
@@ -156,6 +157,7 @@ export default function AdminDashboard() {
             <TabsTrigger value="branding">Branding</TabsTrigger>
             <TabsTrigger value="theme">Theme</TabsTrigger>
             <TabsTrigger value="services" data-testid="admin-tab-services">Services</TabsTrigger>
+            <TabsTrigger value="skills" data-testid="admin-tab-skills">Skills</TabsTrigger>
             <TabsTrigger value="leads">All Leads</TabsTrigger>
             <TabsTrigger value="users">Users</TabsTrigger>
             <TabsTrigger value="credits" data-testid="admin-tab-credits">Credits</TabsTrigger>
@@ -404,6 +406,10 @@ export default function AdminDashboard() {
           {/* SERVICES */}
           <TabsContent value="services" className="mt-4" data-testid="admin-services">
             <ServiceManagementTab adminId={user?.id} />
+          </TabsContent>
+
+          <TabsContent value="skills" className="mt-4" data-testid="admin-skills">
+            <SkillManagementTab adminId={user?.id} />
           </TabsContent>
 
           {/* CREDITS ADMIN */}

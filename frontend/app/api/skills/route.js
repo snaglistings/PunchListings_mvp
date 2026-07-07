@@ -1,26 +1,24 @@
 /**
  * GET /api/skills
- * Returns skills, optionally filtered by ?industryId=<id> or ?industrySlug=<slug>.
+ * Returns skills (active only by default), ordered by displayOrder then name.
+ * Optional filters: ?serviceId / ?serviceSlug / ?industryId / ?industrySlug.
+ * Pass ?all=1 to include inactive skills.
  */
 import { db, json } from '@/lib/api-helpers';
+import { listSkills } from '@/lib/taxonomy';
 
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const industryId   = searchParams.get('industryId');
-    const industrySlug = searchParams.get('industrySlug');
-
     const D = await db();
-    const filter = {};
-    if (industryId)   filter.industryId   = industryId;
-    if (industrySlug) filter.industrySlug = industrySlug;
-
-    const skills = await D.collection('skills')
-      .find(filter)
-      .sort({ name: 1 })
-      .collation({ locale: 'en', strength: 2 })  // case-insensitive sort
-      .toArray();
-    return json(skills.map(({ _id, ...s }) => s));
+    const rows = await listSkills(D, {
+      serviceId: searchParams.get('serviceId') || undefined,
+      serviceSlug: searchParams.get('serviceSlug') || undefined,
+      industryId: searchParams.get('industryId') || undefined,
+      industrySlug: searchParams.get('industrySlug') || undefined,
+      activeOnly: searchParams.get('all') !== '1',
+    });
+    return json(rows);
   } catch (err) {
     return json({ error: err.message }, 500);
   }

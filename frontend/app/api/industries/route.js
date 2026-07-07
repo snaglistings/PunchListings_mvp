@@ -1,14 +1,17 @@
 /**
  * GET /api/industries
- * Returns all service industries ordered by `order` field.
+ * Returns industries (active only by default), ordered by displayOrder.
+ * Pass ?all=1 to include inactive industries.
  */
 import { db, json } from '@/lib/api-helpers';
+import { listIndustries } from '@/lib/taxonomy';
 
-export async function GET() {
+export async function GET(req) {
   try {
     const D = await db();
-    const cats = await D.collection('industries').find({}).sort({ order: 1 }).toArray();
-    return json(cats.map(({ _id, ...c }) => c));
+    const activeOnly = new URL(req.url).searchParams.get('all') !== '1';
+    const rows = await listIndustries(D, { activeOnly });
+    return json(rows);
   } catch (err) {
     return json({ error: err.message }, 500);
   }

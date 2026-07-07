@@ -11,10 +11,9 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Progress } from '@/components/ui/progress';
-import { Search, MapPin, Star, Shield, Clock, Heart, ArrowRight, Wrench, Zap, Wind, Home as HomeIcon, Trees, PaintBucket, Sparkles, Hammer, ChefHat, Bath, Bug, Square, Locate, CheckCircle, Users, TrendingUp, Quote, Wand2, X, CornerDownLeft, Loader2 } from 'lucide-react';
+import { Search, MapPin, Star, Shield, Clock, Heart, ArrowRight, Wrench, Sparkles, Locate, CheckCircle, Users, TrendingUp, Quote, Wand2, X, CornerDownLeft, Loader2 } from 'lucide-react';
+import { resolveServiceIcon } from '@/lib/service-icons';
 import { toast } from 'sonner';
-
-const ICONS = { Wrench, Zap, Wind, Home: HomeIcon, Trees, PaintBucket, Sparkles, Hammer, ChefHat, Bath, Bug, Square };
 
 const STATIC_SERVICES = [
   { id: 'plumbing', slug: 'plumbing', name: 'Plumbing', icon: 'Wrench', desc: 'Leaks, installs, drains' },
@@ -323,7 +322,7 @@ export default function HomePage() {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {services.map((s, idx) => {
-            const Icon = ICONS[s.icon] || Wrench;
+            const Icon = resolveServiceIcon(s.icon);
             const palettes = [
               'bg-blue-50 text-blue-600 border-blue-100',
               'bg-amber-50 text-amber-600 border-amber-100',

@@ -3,25 +3,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { ZIPS } from './zips.js';
 import {
   INDUSTRIES,
+  SERVICES,
   SKILLS,
-  SERVICE_TO_INDUSTRY_SLUG,
-  SERVICE_SKILLS,
 } from './industries-data.js';
-
-const SERVICES = [
-  { slug: 'plumbing',   name: 'Plumbing',            icon: 'Wrench',       desc: 'Leaks, installs, drains',     creditCost: 5  },
-  { slug: 'electrical', name: 'Electrical',           icon: 'Zap',          desc: 'Wiring, fixtures, panels',    creditCost: 6  },
-  { slug: 'hvac',       name: 'HVAC',                 icon: 'Wind',         desc: 'AC, heating, ducts',          creditCost: 7  },
-  { slug: 'roofing',    name: 'Roofing',              icon: 'Home',         desc: 'Repair, replace, inspect',    creditCost: 8  },
-  { slug: 'lawn',       name: 'Lawn & Landscaping',   icon: 'Trees',        desc: 'Mowing, design, sod',         creditCost: 4  },
-  { slug: 'painting',   name: 'Painting',             icon: 'PaintBucket',  desc: 'Interior & exterior',         creditCost: 5  },
-  { slug: 'cleaning',   name: 'House Cleaning',       icon: 'Sparkles',     desc: 'Deep, weekly, move-out',      creditCost: 3  },
-  { slug: 'handyman',   name: 'Handyman',             icon: 'Hammer',       desc: 'Small jobs & repairs',        creditCost: 4  },
-  { slug: 'kitchen',    name: 'Kitchen Remodel',      icon: 'ChefHat',      desc: 'Cabinets, counters',          creditCost: 10 },
-  { slug: 'bathroom',   name: 'Bathroom Remodel',     icon: 'Bath',         desc: 'Tile, fixtures, vanities',    creditCost: 9  },
-  { slug: 'pest',       name: 'Pest Control',         icon: 'Bug',          desc: 'Inspection & treatment',      creditCost: 4  },
-  { slug: 'flooring',   name: 'Flooring',             icon: 'Square',       desc: 'Hardwood, tile, LVP',         creditCost: 6  },
-];
+import { ensureTaxonomyIndexes } from './taxonomy.js';
 
 const PORTFOLIO = [
   'https://images.unsplash.com/photo-1653427603077-ac6d7d702a95?crop=entropy&cs=srgb&fm=jpg&w=800&q=80',
@@ -65,27 +50,46 @@ export async function seedDatabase(db) {
     updatedAt: new Date()
   });
 
-  // Services
-  await db.collection('services').deleteMany({});
-  const services = SERVICES.map((s) => ({ id: uuidv4(), ...s }));
-  await db.collection('services').insertMany(services);
+  // ── Taxonomy: Industry → Service → Skill ──────────────────────────────
+  const now = new Date();
 
-  // Industries
+  // Industries (top level)
   await db.collection('industries').deleteMany({});
-  const industries = INDUSTRIES.map((c) => ({ id: uuidv4(), ...c, createdAt: new Date() }));
+  const industries = INDUSTRIES.map((c) => ({ id: uuidv4(), ...c, createdAt: now, updatedAt: now }));
   await db.collection('industries').insertMany(industries);
   const catBySlug = Object.fromEntries(industries.map((c) => [c.slug, c]));
 
-  // Skills
+  // Services (each belongs to exactly one industry)
+  await db.collection('services').deleteMany({});
+  const services = SERVICES.map((s) => ({
+    id: uuidv4(),
+    ...s,
+    industryId: catBySlug[s.industrySlug]?.id ?? null,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  await db.collection('services').insertMany(services);
+  const serviceBySlug = Object.fromEntries(services.map((s) => [s.slug, s]));
+
+  // Skills (each belongs to exactly one service)
   await db.collection('skills').deleteMany({});
   const skills = SKILLS.map((s) => ({
     id: uuidv4(),
     ...s,
+    serviceId: serviceBySlug[s.serviceSlug]?.id ?? null,
     industryId: catBySlug[s.industrySlug]?.id ?? null,
-    createdAt: new Date(),
+    createdAt: now,
+    updatedAt: now,
   }));
   await db.collection('skills').insertMany(skills);
   const skillBySlug = Object.fromEntries(skills.map((s) => [s.slug, s]));
+
+  // Skills grouped by their parent service slug (drives pro skill sets below)
+  const skillsByServiceSlug = {};
+  for (const s of skills) (skillsByServiceSlug[s.serviceSlug] ||= []).push(s);
+
+  // Taxonomy indexes (unique slugs, unique names within parent, search)
+  await ensureTaxonomyIndexes(db);
 
   // Users + Pro profiles
   await db.collection('users').deleteMany({});
@@ -159,12 +163,15 @@ export async function seedDatabase(db) {
     const rating = 4.2 + Math.random() * 0.8;
     const reviews = 8 + Math.floor(Math.random() * 220);
 
-    // Derive industry and skills from services
-    const primaryServiceSlug = myServices[0]?.slug;
-    const catSlug = primaryServiceSlug ? SERVICE_TO_INDUSTRY_SLUG[primaryServiceSlug] : null;
+    // Derive the pro's industry from their primary service, and a granular
+    // skill set drawn from the skills that belong to their chosen services.
+    const primaryService = myServices[0];
+    const catSlug = primaryService?.industrySlug ?? null;
     const industryId = catSlug ? (catBySlug[catSlug]?.id ?? null) : null;
-    const skillSlugs = [...new Set(myServices.flatMap((s) => SERVICE_SKILLS[s.slug] ?? []))];
-    const skillIds = skillSlugs.map((slug) => skillBySlug[slug]?.id).filter(Boolean);
+    const skillPool = [...new Set(
+      myServices.flatMap((s) => (skillsByServiceSlug[s.slug] ?? []).map((k) => k.id))
+    )];
+    const skillIds = pick(skillPool, Math.min(skillPool.length, 3 + Math.floor(Math.random() * 4)));
 
     proProfiles.push({
       id: uuidv4(),
