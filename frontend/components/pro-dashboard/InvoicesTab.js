@@ -255,6 +255,7 @@ export default function InvoicesTab({ invoices, templates, profile, onBatchOpen,
         templates={templates}
         proId={profile?.id}
         onRefresh={onRefresh}
+        kind="invoice"
       />
     </div>
   );

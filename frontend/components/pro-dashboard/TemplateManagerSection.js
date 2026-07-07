@@ -17,7 +17,12 @@ import { Layers, Plus, Edit2, Trash2, ChevronDown, ChevronRight } from 'lucide-r
 import { toast } from 'sonner';
 import TemplateDialog from '@/components/pro-dashboard/TemplateDialog';
 
-export default function TemplateManagerSection({ templates = [], proId, onRefresh }) {
+export default function TemplateManagerSection({ templates = [], proId, onRefresh, kind = 'estimate' }) {
+  const label = kind === 'invoice' ? 'Invoice templates' : 'Estimate templates';
+  const newLabel = kind === 'invoice' ? 'New invoice template' : 'New estimate template';
+  const emptyHint = kind === 'invoice'
+    ? 'Build reusable invoice templates to bill clients faster.'
+    : 'Build reusable line-item bundles (e.g. AC tune-up, drain cleaning) to create estimates 10× faster.';
   const [open, setOpen]         = useState(false);
   const [tplOpen, setTplOpen]   = useState(false);
   const [editing, setEditing]   = useState(null);
@@ -43,7 +48,7 @@ export default function TemplateManagerSection({ templates = [], proId, onRefres
         >
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           <Layers className="h-4 w-4" />
-          Estimate templates
+          {label}
           {templates.length > 0 && (
             <span className="ml-1 text-xs bg-muted rounded-full px-1.5 py-0.5 font-normal">
               {templates.length}
@@ -52,7 +57,7 @@ export default function TemplateManagerSection({ templates = [], proId, onRefres
         </button>
         {open && (
           <Button size="sm" onClick={handleAdd} className="btn-primary" data-testid="template-add-btn">
-            <Plus className="h-3.5 w-3.5 mr-1" /> New template
+            <Plus className="h-3.5 w-3.5 mr-1" /> {newLabel}
           </Button>
         )}
       </div>
@@ -62,11 +67,9 @@ export default function TemplateManagerSection({ templates = [], proId, onRefres
           <Card className="p-8 text-center">
             <Layers className="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
             <p className="font-medium text-sm">No templates yet</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Build reusable line-item bundles (e.g. AC tune-up, drain cleaning) to create estimates 10× faster.
-            </p>
+            <p className="text-xs text-muted-foreground mt-1">{emptyHint}</p>
             <Button size="sm" className="btn-primary mt-3" onClick={handleAdd} data-testid="template-add-first-btn">
-              <Plus className="h-3.5 w-3.5 mr-1" /> Create first template
+              <Plus className="h-3.5 w-3.5 mr-1" /> {newLabel}
             </Button>
           </Card>
         ) : (

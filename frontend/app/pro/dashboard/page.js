@@ -432,7 +432,7 @@ export default function ProDashboard() {
                 </span>
               </TabsTrigger>
               <TabsTrigger value="quotes" className="whitespace-nowrap">
-                Quotes {quotes.length > 0 && <Badge variant="secondary" className="ml-1">{quotes.length}</Badge>}
+                Estimates {quotes.length > 0 && <Badge variant="secondary" className="ml-1">{quotes.length}</Badge>}
               </TabsTrigger>
               <TabsTrigger value="invoices" className="whitespace-nowrap">
                 Invoices {invoices.length > 0 && <Badge variant="secondary" className="ml-1">{invoices.length}</Badge>}
