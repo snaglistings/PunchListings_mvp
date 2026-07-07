@@ -13,16 +13,16 @@ export async function PATCH(req, { params }) {
     const actor = await requireAdminOrSubAdmin(req, D);
     if (!actor) return json({ error: 'forbidden' }, 403);
     const body = await req.json();
-    const allowed = ['name', 'slug', 'desc', 'icon', 'creditCost', 'categorySlug', 'active'];
+    const allowed = ['name', 'slug', 'desc', 'icon', 'creditCost', 'industrySlug', 'active'];
     const $set = {};
     for (const k of allowed) if (body[k] !== undefined) {
       $set[k] = k === 'creditCost' ? parseInt(body[k]) : body[k];
     }
-    // If categorySlug is being changed, verify it exists
-    if ($set.categorySlug !== undefined) {
-      if (!$set.categorySlug) return json({ error: 'categorySlug is required — each service belongs to exactly one category' }, 400);
-      const cat = await D.collection('categories').findOne({ slug: $set.categorySlug });
-      if (!cat) return json({ error: `category '${$set.categorySlug}' not found` }, 422);
+    // If industrySlug is being changed, verify it exists
+    if ($set.industrySlug !== undefined) {
+      if (!$set.industrySlug) return json({ error: 'industrySlug is required — each service belongs to exactly one industry' }, 400);
+      const cat = await D.collection('industries').findOne({ slug: $set.industrySlug });
+      if (!cat) return json({ error: `industry '${$set.industrySlug}' not found` }, 422);
     }
     $set.updatedAt = new Date();
     if (Object.keys($set).length === 1) return json({ error: 'no changes' }, 400);

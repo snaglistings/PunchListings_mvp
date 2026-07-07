@@ -95,8 +95,8 @@ export default function ForumPostPage() {
         <Card className="p-5 card-soft mb-5">
           <div className="flex flex-wrap items-center gap-2 mb-3">
             {post.isPinned && <Badge variant="secondary"><Pin className="h-3 w-3 mr-1" />Pinned</Badge>}
-            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full capitalize ${CAT_COLORS[post.category] || 'bg-muted text-muted-foreground'}`}>
-              {post.category}
+            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full capitalize ${CAT_COLORS[post.industry] || 'bg-muted text-muted-foreground'}`}>
+              {post.industry}
             </span>
           </div>
           <h1 className="text-2xl font-bold mb-3">{post.title}</h1>

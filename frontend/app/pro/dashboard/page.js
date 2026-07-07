@@ -29,7 +29,7 @@ import AutoMatchSettings from '@/components/pro-dashboard/AutoMatchSettings';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import LeadMapSnippet from '@/components/LeadMapSnippet';
 import ProMapTab from '@/components/ProMapTab';
-import CategorySkillsEditor from '@/components/pro-dashboard/CategorySkillsEditor';
+import IndustrySkillsEditor from '@/components/pro-dashboard/IndustrySkillsEditor';
 import ReferralCard from '@/components/pro-dashboard/ReferralCard';
 import GamificationStrip from '@/components/pro-dashboard/GamificationStrip';
 import Link from 'next/link';
@@ -97,7 +97,7 @@ export default function ProDashboard() {
       bio: p.bio || '',
       hourlyRate: p.hourlyRate || 75,
       avatarUrl: p.avatarUrl || '',
-      categoryId: p.categoryId || null,
+      industryId: p.industryId || null,
       skillIds: Array.isArray(p.skillIds) ? p.skillIds : [],
     });
     refresh(p, u);
@@ -194,7 +194,7 @@ export default function ProDashboard() {
   };
 
   const saveProfile = async () => {
-    const { categoryId, skillIds, ...basics } = profileForm;
+    const { industryId, skillIds, ...basics } = profileForm;
 
     // 1) Save basic profile fields (bio, hourlyRate, avatarUrl, ...)
     const res = await fetch('/api/pros/' + profile.id, {
@@ -206,21 +206,21 @@ export default function ProDashboard() {
     let data = await res.json();
     let nextPro = data.pro;
 
-    // 2) Save category + skills via PATCH (validates IDs server-side, syncs pro_skills)
-    const currentCatId   = profile.categoryId || null;
+    // 2) Save industry + skills via PATCH (validates IDs server-side, syncs pro_skills)
+    const currentCatId   = profile.industryId || null;
     const currentSkillIds = Array.isArray(profile.skillIds) ? profile.skillIds : [];
     const skillsChanged =
       currentSkillIds.length !== skillIds.length ||
       currentSkillIds.some(id => !skillIds.includes(id));
-    if (categoryId !== currentCatId || skillsChanged) {
+    if (industryId !== currentCatId || skillsChanged) {
       const r2 = await fetch('/api/pros/' + profile.id, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ categoryId, skillIds }),
+        body: JSON.stringify({ industryId, skillIds }),
       });
       if (!r2.ok) {
         const err = await r2.json().catch(() => ({}));
-        toast.error(err.error || 'Failed to save category/skills');
+        toast.error(err.error || 'Failed to save industry/skills');
         return;
       }
       const patchData = await r2.json();
@@ -951,12 +951,12 @@ export default function ProDashboard() {
                     </>
                   ) : (
                     <Button size="sm" variant="outline" onClick={() => {
-                      // Re-sync form from latest profile snapshot so newly-loaded category/skills appear
+                      // Re-sync form from latest profile snapshot so newly-loaded industry/skills appear
                       setProfileForm({
                         bio: profile.bio || '',
                         hourlyRate: profile.hourlyRate || 75,
                         avatarUrl: profile.avatarUrl || '',
-                        categoryId: profile.categoryId || null,
+                        industryId: profile.industryId || null,
                         skillIds: Array.isArray(profile.skillIds) ? profile.skillIds : [],
                         firstName: profile.firstName || '',
                         lastName: profile.lastName || '',
@@ -1073,16 +1073,16 @@ export default function ProDashboard() {
                     <Input value={profileEdit ? profileForm.avatarUrl : profile.avatarUrl || ''} readOnly={!profileEdit} onChange={e => setProfileForm({ ...profileForm, avatarUrl: e.target.value })} placeholder="https://..." className={!profileEdit ? 'bg-muted/30' : ''} />
                   </div>
 
-                  {/* Category + Skills */}
-                  <div className="pt-2" data-testid="profile-category-skills-section">
+                  {/* Industry + Skills */}
+                  <div className="pt-2" data-testid="profile-industry-skills-section">
                     {profileEdit ? (
-                      <CategorySkillsEditor
-                        value={{ categoryId: profileForm.categoryId, skillIds: profileForm.skillIds }}
+                      <IndustrySkillsEditor
+                        value={{ industryId: profileForm.industryId, skillIds: profileForm.skillIds }}
                         onChange={(next) => setProfileForm(f => ({ ...f, ...next }))}
                       />
                     ) : (
-                      <CategorySkillsEditor
-                        value={{ categoryId: profile.categoryId, skillIds: profile.skillIds || [] }}
+                      <IndustrySkillsEditor
+                        value={{ industryId: profile.industryId, skillIds: profile.skillIds || [] }}
                         readOnly
                       />
                     )}

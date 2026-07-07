@@ -2,11 +2,11 @@ import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { ZIPS } from './zips.js';
 import {
-  CATEGORIES,
+  INDUSTRIES,
   SKILLS,
-  SERVICE_TO_CATEGORY_SLUG,
+  SERVICE_TO_INDUSTRY_SLUG,
   SERVICE_SKILLS,
-} from './categories-data.js';
+} from './industries-data.js';
 
 const SERVICES = [
   { slug: 'plumbing',   name: 'Plumbing',            icon: 'Wrench',       desc: 'Leaks, installs, drains',     creditCost: 5  },
@@ -70,18 +70,18 @@ export async function seedDatabase(db) {
   const services = SERVICES.map((s) => ({ id: uuidv4(), ...s }));
   await db.collection('services').insertMany(services);
 
-  // Categories
-  await db.collection('categories').deleteMany({});
-  const categories = CATEGORIES.map((c) => ({ id: uuidv4(), ...c, createdAt: new Date() }));
-  await db.collection('categories').insertMany(categories);
-  const catBySlug = Object.fromEntries(categories.map((c) => [c.slug, c]));
+  // Industries
+  await db.collection('industries').deleteMany({});
+  const industries = INDUSTRIES.map((c) => ({ id: uuidv4(), ...c, createdAt: new Date() }));
+  await db.collection('industries').insertMany(industries);
+  const catBySlug = Object.fromEntries(industries.map((c) => [c.slug, c]));
 
   // Skills
   await db.collection('skills').deleteMany({});
   const skills = SKILLS.map((s) => ({
     id: uuidv4(),
     ...s,
-    categoryId: catBySlug[s.categorySlug]?.id ?? null,
+    industryId: catBySlug[s.industrySlug]?.id ?? null,
     createdAt: new Date(),
   }));
   await db.collection('skills').insertMany(skills);
@@ -159,10 +159,10 @@ export async function seedDatabase(db) {
     const rating = 4.2 + Math.random() * 0.8;
     const reviews = 8 + Math.floor(Math.random() * 220);
 
-    // Derive category and skills from services
+    // Derive industry and skills from services
     const primaryServiceSlug = myServices[0]?.slug;
-    const catSlug = primaryServiceSlug ? SERVICE_TO_CATEGORY_SLUG[primaryServiceSlug] : null;
-    const categoryId = catSlug ? (catBySlug[catSlug]?.id ?? null) : null;
+    const catSlug = primaryServiceSlug ? SERVICE_TO_INDUSTRY_SLUG[primaryServiceSlug] : null;
+    const industryId = catSlug ? (catBySlug[catSlug]?.id ?? null) : null;
     const skillSlugs = [...new Set(myServices.flatMap((s) => SERVICE_SKILLS[s.slug] ?? []))];
     const skillIds = skillSlugs.map((slug) => skillBySlug[slug]?.id).filter(Boolean);
 
@@ -188,7 +188,7 @@ export async function seedDatabase(db) {
       bio: `${biz} is a licensed, insured local service business with over a decade of experience. We specialize in quality workmanship at fair prices.`,
       services: myServices.map((s) => s.slug),
       serviceIds: myServices.map((s) => s.id),
-      categoryId,
+      industryId,
       skillIds,
       zip,
       lat: z.lat + (Math.random() - 0.5) * 0.02,
@@ -221,10 +221,10 @@ export async function seedDatabase(db) {
   );
   if (proSkillDocs.length) await db.collection('pro_skills').insertMany(proSkillDocs);
   const moodSeed = [
-    { url: PORTFOLIO[0], title: 'Modern kitchen island', note: 'Love the waterfall edge & matte black faucet', category: 'kitchen' },
-    { url: PORTFOLIO[1], title: 'Spa bathroom', note: 'Walk-in shower with brushed gold trim', category: 'bathroom' },
-    { url: PORTFOLIO[2], title: 'Backyard refresh', note: 'Stone path + low-maintenance plants', category: 'lawn' },
-    { url: PORTFOLIO[3], title: 'Accent wall idea', note: 'Deep navy with white wainscoting', category: 'painting' }
+    { url: PORTFOLIO[0], title: 'Modern kitchen island', note: 'Love the waterfall edge & matte black faucet', industry: 'kitchen' },
+    { url: PORTFOLIO[1], title: 'Spa bathroom', note: 'Walk-in shower with brushed gold trim', industry: 'bathroom' },
+    { url: PORTFOLIO[2], title: 'Backyard refresh', note: 'Stone path + low-maintenance plants', industry: 'lawn' },
+    { url: PORTFOLIO[3], title: 'Accent wall idea', note: 'Deep navy with white wainscoting', industry: 'painting' }
   ].map((m) => ({ id: uuidv4(), ...m, createdAt: new Date().toISOString() }));
   await db.collection('client_profiles').insertOne({
     id: uuidv4(),
@@ -431,11 +431,11 @@ export async function seedDatabase(db) {
   await db.collection('forum_posts').deleteMany({});
   await db.collection('forum_comments').deleteMany({});
   const forumPosts = [
-    { authorId: proUsers[0].id, authorName: 'Marcus Atlas', authorRole: 'pro', category: 'tips', title: 'How to extend the life of your water heater', body: 'Most homeowners don\'t realize that flushing your water heater annually can double its lifespan. Here\'s how to do it safely...\n\n1. Turn off the power/gas supply\n2. Connect a garden hose to the drain valve\n3. Flush until water runs clear\n4. Close valve, refill, restore power\n\nThis simple 30-minute task can save you $800-$1,500 in premature replacement.', likes: [clientUser.id], commentCount: 1, isPinned: true },
-    { authorId: proUsers[1].id, authorName: 'Lena Park', authorRole: 'pro', category: 'tips', title: 'Signs your electrical panel needs upgrading', body: 'An outdated electrical panel is a fire hazard. Watch for these warning signs:\n\n- Breakers that trip frequently\n- Flickering lights\n- Burning smell from panel\n- Using many extension cords\n- Panel is older than 25 years\n\nA modern 200-amp panel typically costs $1,500-$3,000 installed. Worth every penny for safety.' , likes: [], commentCount: 0, isPinned: false },
-    { authorId: clientUser.id, authorName: 'Demo Client', authorRole: 'client', category: 'general', title: 'What\'s a fair price for AC installation?', body: 'Getting quotes for a new central AC unit (3-ton). One quote came in at $4,200 installed and another at $6,800. That seems like a huge range. What should I expect to pay? Is there a way to know if I\'m getting ripped off?', likes: [proUsers[0].id, proUsers[2].id], commentCount: 2, isPinned: false },
-    { authorId: proUsers[4].id, authorName: 'Aisha King', authorRole: 'pro', category: 'showcase', title: 'Before & After: Backyard Transformation', body: 'Just completed a full backyard makeover. The client had an overgrown lot with drainage issues. We installed French drains, reseeded the lawn, added a stone pathway, and planted native plants. Total project took 4 days.', likes: [clientUser.id, proUsers[0].id, proUsers[1].id], commentCount: 1, isPinned: false },
-    { authorId: clientUser.id, authorName: 'Demo Client', authorRole: 'client', category: 'disputes', title: 'Pro didn\'t finish the job and won\'t respond', body: 'I hired a handyman (not through Punchlistings) who took a $300 deposit and never came back. He\'s not responding to calls or texts. What are my options here?', likes: [], commentCount: 1, isPinned: false }
+    { authorId: proUsers[0].id, authorName: 'Marcus Atlas', authorRole: 'pro', industry: 'tips', title: 'How to extend the life of your water heater', body: 'Most homeowners don\'t realize that flushing your water heater annually can double its lifespan. Here\'s how to do it safely...\n\n1. Turn off the power/gas supply\n2. Connect a garden hose to the drain valve\n3. Flush until water runs clear\n4. Close valve, refill, restore power\n\nThis simple 30-minute task can save you $800-$1,500 in premature replacement.', likes: [clientUser.id], commentCount: 1, isPinned: true },
+    { authorId: proUsers[1].id, authorName: 'Lena Park', authorRole: 'pro', industry: 'tips', title: 'Signs your electrical panel needs upgrading', body: 'An outdated electrical panel is a fire hazard. Watch for these warning signs:\n\n- Breakers that trip frequently\n- Flickering lights\n- Burning smell from panel\n- Using many extension cords\n- Panel is older than 25 years\n\nA modern 200-amp panel typically costs $1,500-$3,000 installed. Worth every penny for safety.' , likes: [], commentCount: 0, isPinned: false },
+    { authorId: clientUser.id, authorName: 'Demo Client', authorRole: 'client', industry: 'general', title: 'What\'s a fair price for AC installation?', body: 'Getting quotes for a new central AC unit (3-ton). One quote came in at $4,200 installed and another at $6,800. That seems like a huge range. What should I expect to pay? Is there a way to know if I\'m getting ripped off?', likes: [proUsers[0].id, proUsers[2].id], commentCount: 2, isPinned: false },
+    { authorId: proUsers[4].id, authorName: 'Aisha King', authorRole: 'pro', industry: 'showcase', title: 'Before & After: Backyard Transformation', body: 'Just completed a full backyard makeover. The client had an overgrown lot with drainage issues. We installed French drains, reseeded the lawn, added a stone pathway, and planted native plants. Total project took 4 days.', likes: [clientUser.id, proUsers[0].id, proUsers[1].id], commentCount: 1, isPinned: false },
+    { authorId: clientUser.id, authorName: 'Demo Client', authorRole: 'client', industry: 'disputes', title: 'Pro didn\'t finish the job and won\'t respond', body: 'I hired a handyman (not through Punchlistings) who took a $300 deposit and never came back. He\'s not responding to calls or texts. What are my options here?', likes: [], commentCount: 1, isPinned: false }
   ];
   const forumDocs = forumPosts.map((p, i) => ({ id: uuidv4(), ...p, createdAt: new Date(Date.now() - (forumPosts.length - i) * 86400000 * 2) }));
   await db.collection('forum_posts').insertMany(forumDocs);

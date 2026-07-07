@@ -1,13 +1,13 @@
 """Job classification helpers for /api/classify-job.
 
 Splits the previously monolithic endpoint into:
-- constants (SERVICE_CATEGORIES, BUDGETS, TIMINGS)
+- constants (SERVICE_INDUSTRIES, BUDGETS, TIMINGS)
 - SYSTEM_PROMPT
 - parse_llm_response(raw)  → normalized dict
 """
 import json as _json
 
-SERVICE_CATEGORIES = [
+SERVICE_INDUSTRIES = [
     "plumbing", "electrical", "hvac", "roofing", "lawn",
     "painting", "cleaning", "handyman", "kitchen", "bathroom",
     "pest", "flooring",
@@ -20,14 +20,14 @@ SYSTEM_PROMPT = """You are an expert home service intake assistant for a nationw
 
 Given a homeowner's description of their home problem or job, respond with ONLY a valid JSON object (no markdown, no explanation) containing exactly these 5 keys:
 {
-  "category": one of [plumbing, electrical, hvac, roofing, lawn, painting, cleaning, handyman, kitchen, bathroom, pest, flooring],
+  "industry": one of [plumbing, electrical, hvac, roofing, lawn, painting, cleaning, handyman, kitchen, bathroom, pest, flooring],
   "budget": one of ["$0-$200", "$200-$500", "$500-$1,500", "$1,500-$5,000", "$5,000+"],
   "timing": one of ["ASAP", "This week", "This month", "Flexible"],
   "details": a clear 1-2 sentence professional summary for the pro (3rd person, factual, no emotional language),
   "followUp": { "question": "one targeted clarifying question whose answer would help a pro give a more accurate quote", "options": ["option A", "option B", "option C"] }
 }
 
-Category rules:
+Industry rules:
 - plumbing: leaks, pipes, faucets, drains, water heater, toilet, sink, flooding from pipes
 - electrical: outlets, wiring, breakers, fixtures, panels, lights, switches
 - hvac: air conditioning, heating, furnace, ducts, thermostat, cooling
@@ -80,14 +80,14 @@ def _normalize_follow_up(raw_fu) -> dict | None:
 def parse_llm_response(raw: str, fallback_description: str = "") -> dict:
     """Parse the LLM JSON output and clamp every field to a known-good value.
 
-    Always returns a dict with keys: category, budget, timing, details, followUp.
+    Always returns a dict with keys: industry, budget, timing, details, followUp.
     """
     cleaned = _strip_fences(raw)
     parsed = _json.loads(cleaned)
 
-    category = parsed.get("category", "handyman").lower().strip()
-    if category not in SERVICE_CATEGORIES:
-        category = "handyman"
+    industry = parsed.get("industry", "handyman").lower().strip()
+    if industry not in SERVICE_INDUSTRIES:
+        industry = "handyman"
 
     budget = parsed.get("budget", "$200-$500")
     if budget not in BUDGETS:
@@ -101,7 +101,7 @@ def parse_llm_response(raw: str, fallback_description: str = "") -> dict:
     follow_up = _normalize_follow_up(parsed.get("followUp"))
 
     return {
-        "category": category,
+        "industry": industry,
         "budget": budget,
         "timing": timing,
         "details": details,

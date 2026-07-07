@@ -188,11 +188,11 @@ export default function ProProfileClient() {
                 <Card className="p-4 card-soft">
                   <h3 className="font-semibold mb-2">About {pro.businessName}</h3>
                   <p className="text-sm text-muted-foreground">{pro.bio}</p>
-                  {pro.category && (
-                    <div className="mt-4" data-testid="public-profile-category">
-                      <div className="font-semibold text-sm mb-2">Category</div>
+                  {pro.industry && (
+                    <div className="mt-4" data-testid="public-profile-industry">
+                      <div className="font-semibold text-sm mb-2">Industry</div>
                       <Badge variant="outline" className="border-primary/40 text-primary bg-primary/5">
-                        {pro.category.name}
+                        {pro.industry.name}
                       </Badge>
                     </div>
                   )}

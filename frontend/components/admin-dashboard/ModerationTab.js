@@ -55,7 +55,7 @@ export default function ModerationTab({ adminId }) {
       const [d, r, f] = await Promise.all([
         fetch('/api/disputes').then(x => x.json()),
         fetch('/api/forum/posts?reportedOnly=1&includeRemoved=1', { headers }).then(x => x.json()),
-        fetch('/api/forum/posts?category=help&includeRemoved=1', { headers }).then(x => x.json()),
+        fetch('/api/forum/posts?industry=help&includeRemoved=1', { headers }).then(x => x.json()),
       ]);
       setDisputes(Array.isArray(d) ? d : []);
       setReported(Array.isArray(r) ? r : []);
@@ -320,14 +320,14 @@ export default function ModerationTab({ adminId }) {
           </Card>
         </TabsContent>
 
-        {/* ── Forum-help-category ───────────────────────────────── */}
+        {/* ── Forum-help-industry ───────────────────────────────── */}
         <TabsContent value="forum-help" className="mt-4">
           <Card className="p-5 card-soft">
             <h3 className="font-semibold flex items-center gap-2 mb-3">
-              <MessageSquareWarning className="h-4 w-4 text-amber-500" /> Forum "Help" category ({forumHelp.length})
+              <MessageSquareWarning className="h-4 w-4 text-amber-500" /> Forum "Help" industry ({forumHelp.length})
             </h3>
             <p className="text-xs text-muted-foreground mb-3">
-              Posts filed under the "help" category in the community forum. Review and remove if abusive.
+              Posts filed under the "help" industry in the community forum. Review and remove if abusive.
             </p>
             {forumHelp.length === 0 ? (
               <p className="text-sm text-muted-foreground py-6 text-center">No forum-help posts.</p>
@@ -524,7 +524,7 @@ function ReportedRow({ post, onClearReports, onPin, onRemove, onRestore, onDelet
                 <Flag className="h-2.5 w-2.5 mr-1" />{post.reportCount} report{post.reportCount === 1 ? '' : 's'}
               </Badge>
             )}
-            <Badge variant="outline" className="text-[10px] capitalize">{post.category}</Badge>
+            <Badge variant="outline" className="text-[10px] capitalize">{post.industry}</Badge>
           </div>
           <div className="font-semibold truncate">{post.title}</div>
           <p className="text-sm text-muted-foreground line-clamp-2 mt-0.5 whitespace-pre-line">{post.body}</p>

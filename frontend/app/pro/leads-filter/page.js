@@ -2,7 +2,7 @@
 /**
  * /pro/leads-filter — manage which services drive Leads visibility and auto-match.
  * Saves selections into pro_profiles.autoMatch.services via existing PUT /api/pros/[id].
- * Selecting a service also adds its parent category to pro.services (parent propagation).
+ * Selecting a service also adds its parent industry to pro.services (parent propagation).
  */
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -19,7 +19,7 @@ import { toast } from 'sonner';
 export default function LeadsFilterPage() {
   const router = useRouter();
   const [profile, setProfile] = useState(null);
-  const [categories, setCategories] = useState([]);   // [{ id, name, slug, services: [...] }]
+  const [industries, setIndustries] = useState([]);   // [{ id, name, slug, services: [...] }]
   const [selected, setSelected] = useState(new Set());
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
@@ -35,16 +35,16 @@ export default function LeadsFilterPage() {
       ? am.services
       : (Array.isArray(am.skills) ? am.skills : []);
     setSelected(new Set(existing));
-    loadCategories();
+    loadIndustries();
   }, []); // eslint-disable-line
 
-  const loadCategories = useCallback(async () => {
+  const loadIndustries = useCallback(async () => {
     const p = JSON.parse(localStorage.getItem('pl_profile') || 'null');
     const profileServiceSlugs = Array.isArray(p?.services) ? p.services : [];
 
     const [svcRes, catRes] = await Promise.all([
       fetch('/api/services').then(r => r.json()),
-      fetch('/api/categories').then(r => r.json()).catch(() => []),
+      fetch('/api/industries').then(r => r.json()).catch(() => []),
     ]);
     const svcs = Array.isArray(svcRes) ? svcRes : [];
     const cats = Array.isArray(catRes) ? catRes : [];
@@ -54,27 +54,27 @@ export default function LeadsFilterPage() {
       ? svcs.filter(s => profileServiceSlugs.includes(s.slug))
       : svcs;   // fallback: show all if profile has none yet
 
-    // Group by categorySlug (use name from categories list)
+    // Group by industrySlug (use name from industries list)
     const catMap = {};
     for (const s of mySvcs) {
-      const catSlug = s.categorySlug || 'other';
+      const catSlug = s.industrySlug || 'other';
       const cat = cats.find(c => c.slug === catSlug);
       const catId = catSlug;
       if (!catMap[catId]) catMap[catId] = { id: catId, name: cat?.name || 'Other', slug: catSlug, services: [] };
       catMap[catId].services.push(s);
     }
-    setCategories(Object.values(catMap).filter(c => c.services.length > 0));
+    setIndustries(Object.values(catMap).filter(c => c.services.length > 0));
   }, []);
 
-  const toggle = (slug, categorySlug) => {
+  const toggle = (slug, industrySlug) => {
     setSelected(prev => {
       const next = new Set(prev);
       if (next.has(slug)) {
         next.delete(slug);
       } else {
         next.add(slug);
-        // Parent category propagation
-        if (categorySlug) next.add(categorySlug);
+        // Parent industry propagation
+        if (industrySlug) next.add(industrySlug);
       }
       return next;
     });
@@ -121,8 +121,8 @@ export default function LeadsFilterPage() {
 
   const q = query.toLowerCase();
   const filtered = q
-    ? categories.map(c => ({ ...c, services: c.services.filter(s => s.name.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)) })).filter(c => c.services.length > 0)
-    : categories;
+    ? industries.map(c => ({ ...c, services: c.services.filter(s => s.name.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)) })).filter(c => c.services.length > 0)
+    : industries;
 
   return (
     <div className="min-h-screen">
@@ -153,7 +153,7 @@ export default function LeadsFilterPage() {
           <Input className="pl-9" placeholder="Search services…" value={query} onChange={e => setQuery(e.target.value)} data-testid="filter-search" />
         </div>
 
-        <div className="space-y-4" data-testid="filter-categories">
+        <div className="space-y-4" data-testid="filter-industries">
           {filtered.map(cat => (
             <Card key={cat.id} className="p-4 card-soft" data-testid={`cat-${cat.slug}`}>
               <div className="flex items-center justify-between mb-3">

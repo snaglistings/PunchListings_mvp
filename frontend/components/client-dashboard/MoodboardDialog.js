@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { MOOD_CATEGORIES } from './MoodboardTab';
+import { MOOD_INDUSTRIES } from './MoodboardTab';
 
 export default function MoodboardDialog({ open, onOpenChange, editing, form, setForm, onSave }) {
   return (
@@ -31,11 +31,11 @@ export default function MoodboardDialog({ open, onOpenChange, editing, form, set
               <Input data-testid="mood-form-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Spa bathroom" />
             </div>
             <div>
-              <Label>Category</Label>
-              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                <SelectTrigger data-testid="mood-form-category"><SelectValue /></SelectTrigger>
+              <Label>Industry</Label>
+              <Select value={form.industry} onValueChange={(v) => setForm({ ...form, industry: v })}>
+                <SelectTrigger data-testid="mood-form-industry"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {MOOD_CATEGORIES.map((c) => (
+                  {MOOD_INDUSTRIES.map((c) => (
                     <SelectItem key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</SelectItem>
                   ))}
                 </SelectContent>

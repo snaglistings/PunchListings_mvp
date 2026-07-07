@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ThumbsUp, MessageSquare, Pin, Plus, ChevronRight, Search, BookOpen } from 'lucide-react';
 import { toast } from 'sonner';
 
-const CATEGORIES = [
+const INDUSTRIES = [
   { id: 'all', label: 'All' },
   { id: 'general', label: 'General' },
   { id: 'tips', label: 'Tips & Tricks' },
@@ -37,10 +37,10 @@ export default function ForumPage() {
   const [user, setUser] = useState(null);
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [category, setCategory] = useState('all');
+  const [industry, setIndustry] = useState('all');
   const [search, setSearch] = useState('');
   const [newPost, setNewPost] = useState(false);
-  const [postForm, setPostForm] = useState({ title: '', body: '', category: 'general' });
+  const [postForm, setPostForm] = useState({ title: '', body: '', industry: 'general' });
 
   useEffect(() => {
     try { const u = JSON.parse(localStorage.getItem('pl_user') || 'null'); setUser(u); } catch {}
@@ -49,13 +49,13 @@ export default function ForumPage() {
 
   const loadPosts = async (cat) => {
     setLoading(true);
-    const r = await fetch('/api/forum/posts' + (cat !== 'all' ? '?category=' + cat : ''));
+    const r = await fetch('/api/forum/posts' + (cat !== 'all' ? '?industry=' + cat : ''));
     if (r.ok) setPosts(await r.json());
     setLoading(false);
   };
 
   const handleCatChange = (cat) => {
-    setCategory(cat);
+    setIndustry(cat);
     loadPosts(cat);
   };
 
@@ -63,14 +63,14 @@ export default function ForumPage() {
     if (!user) { toast.error('Sign in to post'); return; }
     if (!postForm.title.trim() || !postForm.body.trim()) { toast.error('Title and body required'); return; }
     const res = await fetch('/api/forum/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ authorId: user.id, authorName: user.name, authorRole: user.role, ...postForm }) });
-    if (res.ok) { toast.success('Post created!'); setNewPost(false); setPostForm({ title: '', body: '', category: 'general' }); loadPosts(category); }
+    if (res.ok) { toast.success('Post created!'); setNewPost(false); setPostForm({ title: '', body: '', industry: 'general' }); loadPosts(industry); }
     else toast.error('Failed to post');
   };
 
   const likePost = async (postId) => {
     if (!user) { toast.error('Sign in to like'); return; }
     await fetch('/api/forum/posts/' + postId + '/like', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id }) });
-    loadPosts(category);
+    loadPosts(industry);
   };
 
   const filtered = posts.filter(p => !search || p.title.toLowerCase().includes(search.toLowerCase()) || p.body.toLowerCase().includes(search.toLowerCase()));
@@ -97,12 +97,12 @@ export default function ForumPage() {
           <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search discussions..." className="pl-10" />
         </div>
 
-        {/* Category tabs */}
+        {/* Industry tabs */}
         <div className="flex flex-wrap gap-2 mb-5">
-          {CATEGORIES.map(c => (
+          {INDUSTRIES.map(c => (
             <button key={c.id} onClick={() => handleCatChange(c.id)}
               className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors border ${
-                category === c.id ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-muted'
+                industry === c.id ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-muted'
               }`}>
               {c.label}
             </button>
@@ -114,7 +114,7 @@ export default function ForumPage() {
         {!loading && filtered.length === 0 && (
           <Card className="p-8 text-center">
             <BookOpen className="h-8 w-8 mx-auto mb-2 opacity-30" />
-            <p className="text-sm text-muted-foreground">No posts yet in this category. Start the conversation!</p>
+            <p className="text-sm text-muted-foreground">No posts yet in this industry. Start the conversation!</p>
           </Card>
         )}
         <div className="space-y-3">
@@ -124,8 +124,8 @@ export default function ForumPage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 mb-1">
                     {post.isPinned && <Badge variant="secondary" className="text-[10px]"><Pin className="h-2.5 w-2.5 mr-1" />Pinned</Badge>}
-                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${CAT_COLORS[post.category] || 'bg-muted text-muted-foreground'}`}>
-                      {CATEGORIES.find(c => c.id === post.category)?.label || post.category}
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${CAT_COLORS[post.industry] || 'bg-muted text-muted-foreground'}`}>
+                      {INDUSTRIES.find(c => c.id === post.industry)?.label || post.industry}
                     </span>
                   </div>
                   <h3 className="font-semibold line-clamp-1">{post.title}</h3>
@@ -161,11 +161,11 @@ export default function ForumPage() {
           </DialogHeader>
           <div className="space-y-3">
             <div>
-              <Label>Category</Label>
-              <Select value={postForm.category} onValueChange={v => setPostForm({ ...postForm, category: v })}>
+              <Label>Industry</Label>
+              <Select value={postForm.industry} onValueChange={v => setPostForm({ ...postForm, industry: v })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {CATEGORIES.filter(c => c.id !== 'all').map(c => <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>)}
+                  {INDUSTRIES.filter(c => c.id !== 'all').map(c => <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

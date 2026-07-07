@@ -2,8 +2,8 @@
 Session 10 backend tests for Punchlistings.
 
 Covers:
-- Admin categories CRUD (auth fix)
-- Admin services POST/PATCH categorySlug enforcement
+- Admin industries CRUD (auth fix)
+- Admin services POST/PATCH industrySlug enforcement
 - Invoice accept / unpay / pay / patch with history[]
 - Quote accept / patch with history[]
 - Lead matching via autoMatch.services
@@ -39,79 +39,79 @@ def pro_session():
     return {"token": data["token"], "user": data["user"], "profile": data["profile"]}
 
 
-# ---------- Admin categories CRUD ----------
-class TestAdminCategories:
+# ---------- Admin industries CRUD ----------
+class TestAdminIndustries:
     @pytest.fixture(scope="class")
     def created_cat(self, admin_headers):
         slug = f"test-cat-{int(time.time())}"
-        r = requests.post(f"{API}/admin/categories", headers=admin_headers,
-                          json={"name": "TEST_Category", "slug": slug, "desc": "x"})
+        r = requests.post(f"{API}/admin/industries", headers=admin_headers,
+                          json={"name": "TEST_Industry", "slug": slug, "desc": "x"})
         assert r.status_code == 200, r.text
         data = r.json()
         assert data.get("ok") is True
-        assert data["category"]["slug"] == slug
-        return data["category"]
+        assert data["industry"]["slug"] == slug
+        return data["industry"]
 
     def test_create_returns_200(self, created_cat):
         assert created_cat["id"]
-        assert created_cat["name"] == "TEST_Category"
+        assert created_cat["name"] == "TEST_Industry"
 
     def test_post_no_auth_returns_403(self):
-        r = requests.post(f"{API}/admin/categories", json={"name": "X", "slug": "y"})
+        r = requests.post(f"{API}/admin/industries", json={"name": "X", "slug": "y"})
         assert r.status_code == 403, r.text
 
     def test_put_update(self, admin_headers, created_cat):
-        r = requests.put(f"{API}/admin/categories", headers=admin_headers,
+        r = requests.put(f"{API}/admin/industries", headers=admin_headers,
                          json={"id": created_cat["id"], "desc": "updated"})
         assert r.status_code == 200, r.text
         assert r.json().get("ok") is True
 
     def test_delete_cleanup(self, admin_headers, created_cat):
-        r = requests.delete(f"{API}/admin/categories?id={created_cat['id']}", headers=admin_headers)
+        r = requests.delete(f"{API}/admin/industries?id={created_cat['id']}", headers=admin_headers)
         assert r.status_code == 200, r.text
 
 
-# ---------- Admin services categorySlug enforcement ----------
+# ---------- Admin services industrySlug enforcement ----------
 class TestAdminServices:
-    def test_post_missing_categorySlug_400(self, admin_headers):
+    def test_post_missing_industrySlug_400(self, admin_headers):
         r = requests.post(f"{API}/admin/services", headers=admin_headers,
                           json={"name": "TEST_Svc", "slug": f"test-svc-{int(time.time())}"})
         assert r.status_code == 400, r.text
-        assert "categorySlug" in r.text
+        assert "industrySlug" in r.text
 
-    def test_post_unknown_category_422(self, admin_headers):
+    def test_post_unknown_industry_422(self, admin_headers):
         r = requests.post(f"{API}/admin/services", headers=admin_headers,
                           json={"name": "TEST_Svc", "slug": f"test-svc-{int(time.time())}-u",
-                                "categorySlug": "does-not-exist-xyz"})
+                                "industrySlug": "does-not-exist-xyz"})
         assert r.status_code == 422, r.text
 
     def test_post_valid_then_patch(self, admin_headers):
-        # Find a valid category slug
-        r = requests.get(f"{API}/admin/categories")
+        # Find a valid industry slug
+        r = requests.get(f"{API}/admin/industries")
         cats = r.json()
         assert isinstance(cats, list) and len(cats) > 0
         cat_slug = cats[0]["slug"]
         slug = f"test-svc-ok-{int(time.time())}"
         r = requests.post(f"{API}/admin/services", headers=admin_headers,
-                          json={"name": "TEST_Svc", "slug": slug, "categorySlug": cat_slug})
+                          json={"name": "TEST_Svc", "slug": slug, "industrySlug": cat_slug})
         assert r.status_code == 200, r.text
         svc = r.json()
-        assert svc["categorySlug"] == cat_slug
+        assert svc["industrySlug"] == cat_slug
         sid = svc["id"]
 
-        # PATCH with unknown categorySlug -> 422
+        # PATCH with unknown industrySlug -> 422
         r = requests.patch(f"{API}/admin/services/{sid}", headers=admin_headers,
-                           json={"categorySlug": "does-not-exist-xyz"})
+                           json={"industrySlug": "does-not-exist-xyz"})
         assert r.status_code == 422, r.text
 
-        # PATCH with empty categorySlug -> 400
+        # PATCH with empty industrySlug -> 400
         r = requests.patch(f"{API}/admin/services/{sid}", headers=admin_headers,
-                           json={"categorySlug": ""})
+                           json={"industrySlug": ""})
         assert r.status_code == 400, r.text
 
-        # PATCH with valid categorySlug -> 200
+        # PATCH with valid industrySlug -> 200
         r = requests.patch(f"{API}/admin/services/{sid}", headers=admin_headers,
-                           json={"categorySlug": cat_slug, "desc": "u"})
+                           json={"industrySlug": cat_slug, "desc": "u"})
         assert r.status_code == 200, r.text
 
         # cleanup

@@ -75,8 +75,8 @@ export default function PostJobPage() {
   useEffect(() => {
     if (!aiResult || services.length === 0 || selectedSvcId) return;
     const svc = services.find(s =>
-      s.slug === aiResult.category || s.id === aiResult.category ||
-      s.name?.toLowerCase() === (aiResult.category || '').toLowerCase()
+      s.slug === aiResult.industry || s.id === aiResult.industry ||
+      s.name?.toLowerCase() === (aiResult.industry || '').toLowerCase()
     );
     if (svc) setSelectedSvcId(svc.id);
   }, [services, aiResult]);
@@ -107,8 +107,8 @@ export default function PostJobPage() {
       const svcList = services.length > 0 ? services
         : await fetch('/api/services').then(r => r.json()).catch(() => []);
       const svc = (Array.isArray(svcList) ? svcList : []).find(
-        s => s.slug === data.category || s.id === data.category ||
-          s.name?.toLowerCase() === (data.category || '').toLowerCase()
+        s => s.slug === data.industry || s.id === data.industry ||
+          s.name?.toLowerCase() === (data.industry || '').toLowerCase()
       );
       if (svc) setSelectedSvcId(svc.id);
       setBudget(data.budget || '$200-$500');
@@ -291,7 +291,7 @@ export default function PostJobPage() {
             {/* Editable fields */}
             <Card className="p-5 card-soft space-y-4">
               <div>
-                <Label className="font-semibold mb-1.5 block">Service category</Label>
+                <Label className="font-semibold mb-1.5 block">Service industry</Label>
                 <Select value={selectedSvcId} onValueChange={setSelectedSvcId}>
                   <SelectTrigger data-testid="classify-service-select">
                     <SelectValue placeholder="Select a service" />

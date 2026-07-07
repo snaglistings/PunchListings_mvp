@@ -2,12 +2,12 @@ import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { requireModerator } from '@/lib/rbac';
 
-const FORUM_CATEGORIES = ['general', 'tips', 'pricing', 'showcase', 'help'];
+const FORUM_TOPICS = ['general', 'tips', 'pricing', 'showcase', 'help'];
 
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const category = searchParams.get('category');
+    const industry = searchParams.get('industry');
     const reportedOnly = searchParams.get('reportedOnly') === '1';
     const D = await db();
     const moderator = await requireModerator(req, D);
@@ -15,14 +15,14 @@ export async function GET(req) {
     const includeRemoved = !!moderator && searchParams.get('includeRemoved') === '1';
     const includeLegacy = !!moderator && searchParams.get('includeLegacy') === '1';
     const filter = {};
-    // The deprecated 'disputes' forum category is treated as 'help' for reads.
-    const effectiveCategory = category === 'disputes' ? 'help' : category;
-    if (effectiveCategory && effectiveCategory !== 'all') {
-      filter.category = effectiveCategory;
+    // The deprecated 'disputes' forum industry is treated as 'help' for reads.
+    const effectiveIndustry = industry === 'disputes' ? 'help' : industry;
+    if (effectiveIndustry && effectiveIndustry !== 'all') {
+      filter.industry = effectiveIndustry;
     } else if (!includeLegacy) {
-      // Legacy 'disputes' forum category is no longer exposed publicly. After
+      // Legacy 'disputes' forum industry is no longer exposed publicly. After
       // existing posts are migrated to 'help', this filter becomes a safety belt.
-      filter.category = { $ne: 'disputes' };
+      filter.industry = { $ne: 'disputes' };
     }
     if (reportedOnly) filter.isReported = true;
     if (!includeRemoved) filter.isRemoved = { $ne: true };
@@ -40,13 +40,13 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const body = await req.json();
-    const { authorId, authorName, authorRole, category, title, body: bodyText } = body;
+    const { authorId, authorName, authorRole, industry, title, body: bodyText } = body;
     if (!title || !bodyText) return json({ error: 'title and body required' }, 400);
-    const normalizedCategory = FORUM_CATEGORIES.includes(category) ? category : 'general';
+    const normalizedIndustry = FORUM_TOPICS.includes(industry) ? industry : 'general';
     const D = await db();
     const post = {
       id: uuidv4(), authorId: authorId || null, authorName: authorName || 'Anonymous',
-      authorRole: authorRole || 'client', category: normalizedCategory,
+      authorRole: authorRole || 'client', industry: normalizedIndustry,
       title, body: bodyText, likes: [], commentCount: 0, isPinned: false, createdAt: new Date()
     };
     await D.collection('forum_posts').insertOne(post);

@@ -8,12 +8,12 @@ export async function GET(req, { params }) {
     const pro = await D.collection('pro_profiles').findOne({ $or: [{ id }, { userId: id }] });
     if (!pro) return json({ error: 'not found' }, 404);
 
-    const [reviews, appointments, category, skills] = await Promise.all([
+    const [reviews, appointments, industry, skills] = await Promise.all([
       D.collection('reviews').find({ proId: id }).sort({ createdAt: -1 }).toArray(),
       D.collection('appointments').find({ proId: id }).toArray(),
-      // category — null when pro has no categoryId yet (backward compat)
-      pro.categoryId
-        ? D.collection('categories').findOne({ id: pro.categoryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
+      // industry — null when pro has no industryId yet (backward compat)
+      pro.industryId
+        ? D.collection('industries').findOne({ id: pro.industryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
         : Promise.resolve(null),
       // skills — empty array when pro has no skillIds yet
       pro.skillIds?.length
@@ -23,7 +23,7 @@ export async function GET(req, { params }) {
 
     return json({
       ...stripPwd(pro),
-      category,
+      industry,
       skills,
       reviews: reviews.map(stripPwd),
       homeProScore: homeProScore(pro),
@@ -70,8 +70,8 @@ export async function PUT(req, { params }) {
 
 /**
  * PATCH /api/pros/:id
- * Partial update for category and/or skills only.
- * Accepts: { categoryId?: string|null, skillIds?: string[] }
+ * Partial update for industry and/or skills only.
+ * Accepts: { industryId?: string|null, skillIds?: string[] }
  * Updates both the denormalised array on pro_profiles and the pro_skills join collection.
  */
 export async function PATCH(req, { params }) {
@@ -85,14 +85,14 @@ export async function PATCH(req, { params }) {
 
     const patch = {};
 
-    // ── categoryId ───────────────────────────────────────────────────────
-    if ('categoryId' in body) {
-      if (body.categoryId === null) {
-        patch.categoryId = null;
+    // ── industryId ───────────────────────────────────────────────────────
+    if ('industryId' in body) {
+      if (body.industryId === null) {
+        patch.industryId = null;
       } else {
-        const cat = await D.collection('categories').findOne({ id: body.categoryId });
-        if (!cat) return json({ error: `category '${body.categoryId}' not found` }, 422);
-        patch.categoryId = cat.id;
+        const cat = await D.collection('industries').findOne({ id: body.industryId });
+        if (!cat) return json({ error: `industry '${body.industryId}' not found` }, 422);
+        patch.industryId = cat.id;
       }
     }
 
@@ -125,15 +125,15 @@ export async function PATCH(req, { params }) {
       }
     }
 
-    if (!Object.keys(patch).length) return json({ error: 'no valid fields to update (accepted: categoryId, skillIds)' }, 422);
+    if (!Object.keys(patch).length) return json({ error: 'no valid fields to update (accepted: industryId, skillIds)' }, 422);
 
     patch.updatedAt = new Date();
     await D.collection('pro_profiles').updateOne({ id }, { $set: patch });
 
     const updated = await D.collection('pro_profiles').findOne({ id });
-    const [category, skills] = await Promise.all([
-      updated.categoryId
-        ? D.collection('categories').findOne({ id: updated.categoryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
+    const [industry, skills] = await Promise.all([
+      updated.industryId
+        ? D.collection('industries').findOne({ id: updated.industryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
         : Promise.resolve(null),
       updated.skillIds?.length
         ? D.collection('skills').find({ id: { $in: updated.skillIds } }).toArray().then((rows) => rows.map(({ _id, ...s }) => s))
@@ -142,7 +142,7 @@ export async function PATCH(req, { params }) {
 
     return json({
       ok: true,
-      pro: { ...stripPwd(updated), category, skills, homeProScore: homeProScore(updated) },
+      pro: { ...stripPwd(updated), industry, skills, homeProScore: homeProScore(updated) },
     });
   } catch (err) {
     return json({ error: err.message }, 500);

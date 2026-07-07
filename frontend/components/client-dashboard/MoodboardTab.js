@@ -5,11 +5,11 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Image as ImageIcon, Plus, Pencil, Trash2, Filter } from 'lucide-react';
 
-export const MOOD_CATEGORIES = ['general', 'kitchen', 'bathroom', 'lawn', 'painting', 'flooring', 'roofing', 'exterior', 'interior'];
+export const MOOD_INDUSTRIES = ['general', 'kitchen', 'bathroom', 'lawn', 'painting', 'flooring', 'roofing', 'exterior', 'interior'];
 
 export default function MoodboardTab({ moodboard, moodFilter, setMoodFilter, onCreate, onEdit, onDelete }) {
   const filtered = useMemo(
-    () => (moodFilter === 'all' ? moodboard : moodboard.filter((m) => (m.category || 'general') === moodFilter)),
+    () => (moodFilter === 'all' ? moodboard : moodboard.filter((m) => (m.industry || 'general') === moodFilter)),
     [moodboard, moodFilter],
   );
 
@@ -27,8 +27,8 @@ export default function MoodboardTab({ moodboard, moodFilter, setMoodFilter, onC
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All categories</SelectItem>
-              {MOOD_CATEGORIES.map((c) => (
+              <SelectItem value="all">All industries</SelectItem>
+              {MOOD_INDUSTRIES.map((c) => (
                 <SelectItem key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</SelectItem>
               ))}
             </SelectContent>
@@ -67,8 +67,8 @@ export default function MoodboardTab({ moodboard, moodFilter, setMoodFilter, onC
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              {item.category && (
-                <Badge variant="secondary" className="absolute top-2 left-2 text-[10px] uppercase tracking-wide">{item.category}</Badge>
+              {item.industry && (
+                <Badge variant="secondary" className="absolute top-2 left-2 text-[10px] uppercase tracking-wide">{item.industry}</Badge>
               )}
             </div>
             <div className="p-3">

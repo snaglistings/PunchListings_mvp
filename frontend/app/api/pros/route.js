@@ -19,10 +19,10 @@ export async function GET(req) {
     if (service) filter.services = service;
     const pros = await D.collection('pro_profiles').find(filter).toArray();
 
-    // Fan-out fetch all categories + skills in one shot so we can enrich each pro
+    // Fan-out fetch all industries + skills in one shot so we can enrich each pro
     // without an N+1 query. Both collections are tiny (5 + 45 docs).
     const [allCats, allSkills] = await Promise.all([
-      D.collection('categories').find({}).toArray(),
+      D.collection('industries').find({}).toArray(),
       D.collection('skills').find({}).toArray(),
     ]);
     const catById   = new Map(allCats.map(c => [c.id, c]));
@@ -30,7 +30,7 @@ export async function GET(req) {
 
     const enriched = pros
       .map(p => {
-        const category = p.categoryId ? catById.get(p.categoryId) : null;
+        const industry = p.industryId ? catById.get(p.industryId) : null;
         const skills   = Array.isArray(p.skillIds)
           ? p.skillIds.map(sid => skillById.get(sid)).filter(Boolean)
           : [];
@@ -38,7 +38,7 @@ export async function GET(req) {
           ...stripPwd(p),
           distanceMiles: round2(haversineMiles(center.lat, center.lng, p.lat, p.lng)),
           homeProScore: homeProScore(p),
-          category: category ? (({ _id, ...c }) => c)(category) : null,
+          industry: industry ? (({ _id, ...c }) => c)(industry) : null,
           skills: skills.map(({ _id, ...s }) => s),
         };
       })

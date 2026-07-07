@@ -67,6 +67,6 @@
     "Maintain the existing data-testid attributes.",
     "Update Auth pages (Login/Signup client & pro) to the split-screen layout using the `auth_split_background` image.",
     "Refactor the AI Job Wizard (/jobs/new) to fix the 'too much empty space' issue by using a constrained layout (max-w-3xl) and adding a top progress tracker.",
-    "Redesign the Service category grid to have more visual differentiation using the specified component rules."
+    "Redesign the Service industry grid to have more visual differentiation using the specified component rules."
   ]
 }

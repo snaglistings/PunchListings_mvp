@@ -13,14 +13,14 @@ import { Plus, Pencil, Trash2, RefreshCw, Loader2, Tag, DollarSign, FolderPlus, 
 
 const ICONS = ['Wrench', 'Zap', 'Wind', 'Home', 'Trees', 'PaintBucket', 'Sparkles', 'Hammer', 'ChefHat', 'Bath', 'Bug', 'Square', 'Drill', 'Scissors', 'Truck'];
 const CAT_ICONS = ['Grid', 'Hammer', 'Wrench', 'Trees', 'Sparkles', 'Truck', 'Home', 'Laptop', 'Camera', 'GraduationCap', 'Heart', 'Car', 'PawPrint', 'Briefcase', 'HardHat'];
-const EMPTY_SVC = { name: '', slug: '', desc: '', icon: 'Wrench', creditCost: 5, categorySlug: '' };
+const EMPTY_SVC = { name: '', slug: '', desc: '', icon: 'Wrench', creditCost: 5, industrySlug: '' };
 const EMPTY_CAT = { name: '', slug: '', desc: '', icon: 'Grid' };
 
 const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
 export default function ServiceManagementTab({ adminId }) {
   const [services, setServices] = useState([]);
-  const [categories, setCategories] = useState([]);
+  const [industries, setIndustries] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -30,7 +30,7 @@ export default function ServiceManagementTab({ adminId }) {
   const [svcForm, setSvcForm] = useState(EMPTY_SVC);
   const [svcSaving, setSvcSaving] = useState(false);
 
-  // Category dialog
+  // Industry dialog
   const [catOpen, setCatOpen] = useState(false);
   const [catEditing, setCatEditing] = useState(null);
   const [catForm, setCatForm] = useState(EMPTY_CAT);
@@ -41,10 +41,10 @@ export default function ServiceManagementTab({ adminId }) {
     try {
       const [svcRes, catRes] = await Promise.all([
         fetch('/api/admin/services', { headers: { 'x-actor-id': adminId } }).then(r => r.json()).catch(() => []),
-        fetch('/api/categories').then(r => r.json()).catch(() => []),
+        fetch('/api/industries').then(r => r.json()).catch(() => []),
       ]);
       setServices(Array.isArray(svcRes) ? svcRes : []);
-      setCategories(Array.isArray(catRes) ? catRes : []);
+      setIndustries(Array.isArray(catRes) ? catRes : []);
     } catch { toast.error('Failed to load services'); }
     finally { setLoading(false); }
   }, [adminId]);
@@ -53,11 +53,11 @@ export default function ServiceManagementTab({ adminId }) {
 
   // ── Service handlers ─────────────────────────────────────────────────
   const openSvcCreate = () => { setSvcEditing(null); setSvcForm(EMPTY_SVC); setSvcOpen(true); };
-  const openSvcEdit = (s) => { setSvcEditing(s); setSvcForm({ name: s.name, slug: s.slug, desc: s.desc || '', icon: s.icon || 'Wrench', creditCost: s.creditCost ?? 5, categorySlug: s.categorySlug || '' }); setSvcOpen(true); };
+  const openSvcEdit = (s) => { setSvcEditing(s); setSvcForm({ name: s.name, slug: s.slug, desc: s.desc || '', icon: s.icon || 'Wrench', creditCost: s.creditCost ?? 5, industrySlug: s.industrySlug || '' }); setSvcOpen(true); };
 
   const saveSvc = async () => {
     if (!svcForm.name.trim() || !svcForm.slug.trim()) { toast.error('Name and slug are required'); return; }
-    if (!svcForm.categorySlug) { toast.error('Each service must belong to a category'); return; }
+    if (!svcForm.industrySlug) { toast.error('Each service must belong to a industry'); return; }
     setSvcSaving(true);
     try {
       const url = svcEditing ? `/api/admin/services/${svcEditing.id}` : '/api/admin/services';
@@ -81,7 +81,7 @@ export default function ServiceManagementTab({ adminId }) {
     else toast.error('Failed');
   };
 
-  // ── Category handlers ────────────────────────────────────────────────
+  // ── Industry handlers ────────────────────────────────────────────────
   const adminToken = (() => {
     if (typeof window === 'undefined') return '';
     return localStorage.getItem('pl_token') || '';
@@ -97,75 +97,75 @@ export default function ServiceManagementTab({ adminId }) {
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken()}` };
       let res;
       if (catEditing) {
-        res = await fetch('/api/admin/categories', { method: 'PUT', headers, body: JSON.stringify({ id: catEditing.id, ...catForm }) });
+        res = await fetch('/api/admin/industries', { method: 'PUT', headers, body: JSON.stringify({ id: catEditing.id, ...catForm }) });
       } else {
-        res = await fetch('/api/admin/categories', { method: 'POST', headers, body: JSON.stringify(catForm) });
+        res = await fetch('/api/admin/industries', { method: 'POST', headers, body: JSON.stringify(catForm) });
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(data.error || 'Failed'); return; }
-      toast.success(catEditing ? 'Category updated' : 'Category created');
+      toast.success(catEditing ? 'Industry updated' : 'Industry created');
       setCatOpen(false); load();
     } finally { setCatSaving(false); }
   };
 
   const removeCat = async (c) => {
-    const usedBy = services.filter(s => s.categorySlug === c.slug && s.active !== false).length;
-    const note = usedBy > 0 ? `\n\n⚠ ${usedBy} active service(s) still reference this category.` : '';
-    if (!confirm(`Delete category "${c.name}"?${note}`)) return;
-    const res = await fetch('/api/admin/categories?id=' + c.id, {
+    const usedBy = services.filter(s => s.industrySlug === c.slug && s.active !== false).length;
+    const note = usedBy > 0 ? `\n\n⚠ ${usedBy} active service(s) still reference this industry.` : '';
+    if (!confirm(`Delete industry "${c.name}"?${note}`)) return;
+    const res = await fetch('/api/admin/industries?id=' + c.id, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminToken()}` },
     });
-    if (res.ok) { toast.success('Category deleted'); load(); }
+    if (res.ok) { toast.success('Industry deleted'); load(); }
     else toast.error('Failed');
   };
 
   const filtered = services.filter(s => !search || s.name.toLowerCase().includes(search.toLowerCase()) || s.slug.includes(search.toLowerCase()));
-  // Group services by categorySlug
+  // Group services by industrySlug
   const grouped = {};
   for (const s of filtered) {
-    const key = s.categorySlug || '__uncategorized__';
+    const key = s.industrySlug || '__uncategorized__';
     if (!grouped[key]) grouped[key] = [];
     grouped[key].push(s);
   }
-  const catBySlug = Object.fromEntries(categories.map(c => [c.slug, c]));
+  const catBySlug = Object.fromEntries(industries.map(c => [c.slug, c]));
 
   return (
     <div className="space-y-6" data-testid="admin-services-tab">
-      {/* ── CATEGORIES SECTION ───────────────────────────────────────── */}
-      <Card className="p-4 card-soft" data-testid="admin-categories-section">
+      {/* ── INDUSTRIES SECTION ───────────────────────────────────────── */}
+      <Card className="p-4 card-soft" data-testid="admin-industries-section">
         <div className="flex flex-wrap items-center gap-3 justify-between mb-3">
           <div>
-            <h3 className="font-semibold flex items-center gap-2"><Folder className="h-4 w-4" />Categories</h3>
-            <p className="text-xs text-muted-foreground">Top-level groupings · each service belongs to exactly one category</p>
+            <h3 className="font-semibold flex items-center gap-2"><Folder className="h-4 w-4" />Industries</h3>
+            <p className="text-xs text-muted-foreground">Top-level groupings · each service belongs to exactly one industry</p>
           </div>
-          <Button size="sm" className="btn-primary" onClick={openCatCreate} data-testid="categories-add-btn">
-            <FolderPlus className="h-3.5 w-3.5 mr-1.5" />Add category
+          <Button size="sm" className="btn-primary" onClick={openCatCreate} data-testid="industries-add-btn">
+            <FolderPlus className="h-3.5 w-3.5 mr-1.5" />Add industry
           </Button>
         </div>
         <div className="flex flex-wrap gap-2">
-          {categories.length === 0 && <span className="text-xs text-muted-foreground">No categories yet.</span>}
-          {categories.map(c => (
+          {industries.length === 0 && <span className="text-xs text-muted-foreground">No industries yet.</span>}
+          {industries.map(c => (
             <div
               key={c.id}
               className="group flex items-center gap-1.5 pl-3 pr-1 py-1 rounded-full border bg-muted/40 text-xs font-medium"
-              data-testid={`category-chip-${c.slug}`}
+              data-testid={`industry-chip-${c.slug}`}
             >
               <span>{c.name}</span>
-              <span className="text-[10px] text-muted-foreground">({services.filter(s => s.categorySlug === c.slug).length})</span>
+              <span className="text-[10px] text-muted-foreground">({services.filter(s => s.industrySlug === c.slug).length})</span>
               <button
                 onClick={() => openCatEdit(c)}
                 className="h-5 w-5 rounded-full flex items-center justify-center hover:bg-primary/15 hover:text-primary transition-colors"
-                title="Edit category"
-                data-testid={`category-edit-${c.slug}`}
+                title="Edit industry"
+                data-testid={`industry-edit-${c.slug}`}
               >
                 <Pencil className="h-2.5 w-2.5" />
               </button>
               <button
                 onClick={() => removeCat(c)}
                 className="h-5 w-5 rounded-full flex items-center justify-center hover:bg-destructive/15 hover:text-destructive transition-colors"
-                title="Delete category"
-                data-testid={`category-delete-${c.slug}`}
+                title="Delete industry"
+                data-testid={`industry-delete-${c.slug}`}
               >
                 <Trash2 className="h-2.5 w-2.5" />
               </button>
@@ -190,7 +190,7 @@ export default function ServiceManagementTab({ adminId }) {
         </div>
       </div>
 
-      {/* Services grouped by category */}
+      {/* Services grouped by industry */}
       {loading ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {Array(6).fill(0).map((_, i) => <Card key={i} className="p-4 h-28 animate-pulse bg-muted/40" />)}
@@ -255,11 +255,11 @@ export default function ServiceManagementTab({ adminId }) {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>Category *</Label>
-                <Select value={svcForm.categorySlug || ''} onValueChange={v => setSvcForm(f => ({ ...f, categorySlug: v }))}>
-                  <SelectTrigger data-testid="service-category-select"><SelectValue placeholder="Select a category…" /></SelectTrigger>
+                <Label>Industry *</Label>
+                <Select value={svcForm.industrySlug || ''} onValueChange={v => setSvcForm(f => ({ ...f, industrySlug: v }))}>
+                  <SelectTrigger data-testid="service-industry-select"><SelectValue placeholder="Select a industry…" /></SelectTrigger>
                   <SelectContent>
-                    {categories.map(c => <SelectItem key={c.id} value={c.slug} data-testid={`service-cat-option-${c.slug}`}>{c.name}</SelectItem>)}
+                    {industries.map(c => <SelectItem key={c.id} value={c.slug} data-testid={`service-cat-option-${c.slug}`}>{c.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -286,25 +286,25 @@ export default function ServiceManagementTab({ adminId }) {
         </DialogContent>
       </Dialog>
 
-      {/* ── CATEGORY DIALOG ──────────────────────────────────────────── */}
+      {/* ── INDUSTRY DIALOG ──────────────────────────────────────────── */}
       <Dialog open={catOpen} onOpenChange={v => !v && setCatOpen(false)}>
-        <DialogContent data-testid="category-dialog">
-          <DialogHeader><DialogTitle>{catEditing ? 'Edit category' : 'Add category'}</DialogTitle></DialogHeader>
+        <DialogContent data-testid="industry-dialog">
+          <DialogHeader><DialogTitle>{catEditing ? 'Edit industry' : 'Add industry'}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Name *</Label>
-                <Input value={catForm.name} onChange={e => setCatForm(f => ({ ...f, name: e.target.value, slug: catEditing ? f.slug : slugify(e.target.value) }))} data-testid="category-name-input" />
+                <Input value={catForm.name} onChange={e => setCatForm(f => ({ ...f, name: e.target.value, slug: catEditing ? f.slug : slugify(e.target.value) }))} data-testid="industry-name-input" />
               </div>
               <div>
                 <Label>Slug *</Label>
-                <Input value={catForm.slug} onChange={e => setCatForm(f => ({ ...f, slug: e.target.value }))} data-testid="category-slug-input" />
+                <Input value={catForm.slug} onChange={e => setCatForm(f => ({ ...f, slug: e.target.value }))} data-testid="industry-slug-input" />
               </div>
             </div>
             <div>
               <Label>Icon</Label>
               <Select value={catForm.icon} onValueChange={v => setCatForm(f => ({ ...f, icon: v }))}>
-                <SelectTrigger data-testid="category-icon-select"><SelectValue /></SelectTrigger>
+                <SelectTrigger data-testid="industry-icon-select"><SelectValue /></SelectTrigger>
                 <SelectContent>{CAT_ICONS.map(i => <SelectItem key={i} value={i}>{i}</SelectItem>)}</SelectContent>
               </Select>
             </div>
@@ -312,8 +312,8 @@ export default function ServiceManagementTab({ adminId }) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCatOpen(false)}>Cancel</Button>
-            <Button className="btn-primary" onClick={saveCat} disabled={catSaving} data-testid="category-save-btn">
-              {catSaving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}{catEditing ? 'Save changes' : 'Create category'}
+            <Button className="btn-primary" onClick={saveCat} disabled={catSaving} data-testid="industry-save-btn">
+              {catSaving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}{catEditing ? 'Save changes' : 'Create industry'}
             </Button>
           </DialogFooter>
         </DialogContent>

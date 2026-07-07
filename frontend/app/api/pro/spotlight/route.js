@@ -44,7 +44,7 @@ async function computeSpotlight(D) {
   return spotlight;
 }
 
-// GET /api/pro/spotlight — returns current weekly spotlight per category.
+// GET /api/pro/spotlight — returns current weekly spotlight per industry.
 // Self-healing: regenerates if missing or older than 7 days, so the feature
 // works even if the weekly cron has not fired yet.
 export async function GET() {

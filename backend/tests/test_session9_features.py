@@ -3,9 +3,9 @@ Session 9 backend tests:
 - Migration 006 idempotence (rename autoMatch.skills → autoMatch.services)
 - Lead auto-match against autoMatch.services
 - POST /api/leads/[id]/request-photos (Resend email mock-friendly)
-- Admin Services CRUD with categorySlug validation
-- Admin Categories CRUD (Bearer JWT)
-- Public /api/categories returns 14 categories
+- Admin Services CRUD with industrySlug validation
+- Admin Industries CRUD (Bearer JWT)
+- Public /api/industries returns 14 industries
 - PUT /api/pros/:id persists autoMatch.services
 """
 import os
@@ -66,57 +66,57 @@ class TestMigrations:
             assert m["status"] == "skipped", f"{m['name']} unexpectedly applied"
 
 
-# ── Public Categories ────────────────────────────────────────────────
-class TestPublicCategories:
-    def test_get_categories(self):
-        r = requests.get(f"{BASE}/api/categories")
+# ── Public Industries ────────────────────────────────────────────────
+class TestPublicIndustries:
+    def test_get_industries(self):
+        r = requests.get(f"{BASE}/api/industries")
         assert r.status_code == 200, r.text
         data = r.json()
         # Could be array directly or wrapped
-        cats = data if isinstance(data, list) else data.get("categories", data.get("data", []))
+        cats = data if isinstance(data, list) else data.get("industries", data.get("data", []))
         assert isinstance(cats, list)
-        assert len(cats) >= 14, f"Expected at least 14 categories, got {len(cats)}"
+        assert len(cats) >= 14, f"Expected at least 14 industries, got {len(cats)}"
 
 
-# ── Admin Categories CRUD ────────────────────────────────────────────
-class TestAdminCategoriesCRUD:
+# ── Admin Industries CRUD ────────────────────────────────────────────
+class TestAdminIndustriesCRUD:
     created_id = None
 
-    def test_categories_list_no_auth(self):
+    def test_industries_list_no_auth(self):
         # GET is public per route code (no requireAdmin)
-        r = requests.get(f"{BASE}/api/admin/categories")
+        r = requests.get(f"{BASE}/api/admin/industries")
         assert r.status_code == 200
 
     def test_create_requires_bearer(self):
-        r = requests.post(f"{BASE}/api/admin/categories", json={"name": "X", "slug": "x"})
+        r = requests.post(f"{BASE}/api/admin/industries", json={"name": "X", "slug": "x"})
         assert r.status_code == 403
 
-    def test_create_category(self, admin_session):
+    def test_create_industry(self, admin_session):
         s = admin_session["session"]
         slug = f"test-cat-{uuid.uuid4().hex[:6]}"
-        r = s.post(f"{BASE}/api/admin/categories",
-                   json={"name": "TEST_Category", "slug": slug, "desc": "test", "icon": "Wrench"})
+        r = s.post(f"{BASE}/api/admin/industries",
+                   json={"name": "TEST_Industry", "slug": slug, "desc": "test", "icon": "Wrench"})
         assert r.status_code == 200, r.text
-        cat = r.json().get("category")
+        cat = r.json().get("industry")
         assert cat and cat["slug"] == slug
-        TestAdminCategoriesCRUD.created_id = cat["id"]
-        TestAdminCategoriesCRUD.created_slug = slug
+        TestAdminIndustriesCRUD.created_id = cat["id"]
+        TestAdminIndustriesCRUD.created_slug = slug
 
     def test_create_missing_fields(self, admin_session):
         s = admin_session["session"]
-        r = s.post(f"{BASE}/api/admin/categories", json={"name": "OnlyName"})
+        r = s.post(f"{BASE}/api/admin/industries", json={"name": "OnlyName"})
         assert r.status_code == 400
 
-    def test_update_category(self, admin_session):
+    def test_update_industry(self, admin_session):
         s = admin_session["session"]
-        cid = TestAdminCategoriesCRUD.created_id
-        r = s.put(f"{BASE}/api/admin/categories", json={"id": cid, "desc": "updated desc"})
+        cid = TestAdminIndustriesCRUD.created_id
+        r = s.put(f"{BASE}/api/admin/industries", json={"id": cid, "desc": "updated desc"})
         assert r.status_code == 200
 
-    def test_delete_category(self, admin_session):
+    def test_delete_industry(self, admin_session):
         s = admin_session["session"]
-        cid = TestAdminCategoriesCRUD.created_id
-        r = s.delete(f"{BASE}/api/admin/categories?id={cid}")
+        cid = TestAdminIndustriesCRUD.created_id
+        r = s.delete(f"{BASE}/api/admin/industries?id={cid}")
         assert r.status_code == 200
 
 
@@ -124,51 +124,51 @@ class TestAdminCategoriesCRUD:
 class TestAdminServicesCRUD:
     svc_id = None
 
-    def test_services_post_missing_category(self, admin_session):
+    def test_services_post_missing_industry(self, admin_session):
         s = admin_session["session"]
         slug = f"test-svc-{uuid.uuid4().hex[:6]}"
         r = s.post(f"{BASE}/api/admin/services",
                    json={"name": "TEST Svc", "slug": slug})
         assert r.status_code == 400, r.text
-        assert "categorySlug" in r.text
+        assert "industrySlug" in r.text
 
-    def test_services_post_invalid_category(self, admin_session):
+    def test_services_post_invalid_industry(self, admin_session):
         s = admin_session["session"]
         slug = f"test-svc-{uuid.uuid4().hex[:6]}"
         r = s.post(f"{BASE}/api/admin/services",
-                   json={"name": "TEST Svc", "slug": slug, "categorySlug": "nonexistent-cat-xyz"})
+                   json={"name": "TEST Svc", "slug": slug, "industrySlug": "nonexistent-cat-xyz"})
         assert r.status_code == 422, r.text
 
     def test_services_post_valid(self, admin_session):
         s = admin_session["session"]
-        # Use an existing seeded category
-        cats = requests.get(f"{BASE}/api/categories").json()
-        cats_list = cats if isinstance(cats, list) else cats.get("categories", [])
-        assert cats_list, "No categories"
+        # Use an existing seeded industry
+        cats = requests.get(f"{BASE}/api/industries").json()
+        cats_list = cats if isinstance(cats, list) else cats.get("industries", [])
+        assert cats_list, "No industries"
         cat_slug = cats_list[0]["slug"]
         slug = f"test-svc-{uuid.uuid4().hex[:6]}"
         r = s.post(f"{BASE}/api/admin/services",
-                   json={"name": "TEST Svc", "slug": slug, "categorySlug": cat_slug, "creditCost": 7})
+                   json={"name": "TEST Svc", "slug": slug, "industrySlug": cat_slug, "creditCost": 7})
         assert r.status_code == 200, r.text
         svc = r.json()
         assert svc["slug"] == slug
-        assert svc["categorySlug"] == cat_slug
+        assert svc["industrySlug"] == cat_slug
         TestAdminServicesCRUD.svc_id = svc["id"]
 
-    def test_services_patch_invalid_category(self, admin_session):
+    def test_services_patch_invalid_industry(self, admin_session):
         if not TestAdminServicesCRUD.svc_id:
             pytest.skip("no svc created")
         s = admin_session["session"]
         r = s.patch(f"{BASE}/api/admin/services/{TestAdminServicesCRUD.svc_id}",
-                    json={"categorySlug": "no-such-cat-zzz"})
+                    json={"industrySlug": "no-such-cat-zzz"})
         assert r.status_code == 422, r.text
 
-    def test_services_patch_empty_category(self, admin_session):
+    def test_services_patch_empty_industry(self, admin_session):
         if not TestAdminServicesCRUD.svc_id:
             pytest.skip("no svc created")
         s = admin_session["session"]
         r = s.patch(f"{BASE}/api/admin/services/{TestAdminServicesCRUD.svc_id}",
-                    json={"categorySlug": ""})
+                    json={"industrySlug": ""})
         assert r.status_code == 400, r.text
 
     def test_services_patch_valid(self, admin_session):

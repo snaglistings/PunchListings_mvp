@@ -50,10 +50,38 @@ export default function AdminDashboard() {
   };
 
   useEffect(() => {
-    const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
-    if (!u || !['admin', 'subAdmin', 'moderator'].includes(u.role)) { router.push('/admin/login'); return; }
-    setUser(u);
-    loadAll();
+    let cancelled = false;
+    const verify = async () => {
+      // Verify the actual cookie-based session rather than trusting localStorage alone.
+      // localStorage can be stale (expired cookie, cleared session, etc.) which would
+      // let the page render while every API call returns 403.
+      try {
+        const res = await fetch('/api/auth/me');
+        if (cancelled) return;
+        if (!res.ok) {
+          localStorage.removeItem('pl_user');
+          router.replace('/admin/login');
+          return;
+        }
+        const { user: u } = await res.json();
+        if (cancelled) return;
+        if (!u || !['admin', 'subAdmin', 'moderator'].includes(u.role)) {
+          localStorage.removeItem('pl_user');
+          router.replace('/admin/login');
+          return;
+        }
+        localStorage.setItem('pl_user', JSON.stringify(u)); // keep localStorage in sync
+        setUser(u);
+        loadAll();
+      } catch {
+        if (!cancelled) {
+          localStorage.removeItem('pl_user');
+          router.replace('/admin/login');
+        }
+      }
+    };
+    verify();
+    return () => { cancelled = true; };
   }, []);
 
   const loadAll = async () => {

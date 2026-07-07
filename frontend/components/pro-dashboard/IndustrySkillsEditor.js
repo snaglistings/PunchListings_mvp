@@ -8,44 +8,44 @@ import { X, Search, Check, Plus, AlertCircle, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 
 /**
- * CategorySkillsEditor
+ * IndustrySkillsEditor
  *
- * Mobile-first editor for a Pro's Category + Services.
- *  - `value`     : { categoryId: string|null, skillIds: string[] }
+ * Mobile-first editor for a Pro's Industry + Services.
+ *  - `value`     : { industryId: string|null, skillIds: string[] }
  *  - `onChange`  : (next) => void              (controlled)
  *  - `readOnly`  : boolean                     (renders chips only, no controls)
  *
- * Services are filtered to the chosen category so the multi-select stays focused.
+ * Services are filtered to the chosen industry so the multi-select stays focused.
  */
-export default function CategorySkillsEditor({ value, onChange, readOnly = false }) {
-  const [categories, setCategories] = useState([]);
+export default function IndustrySkillsEditor({ value, onChange, readOnly = false }) {
+  const [industries, setIndustries] = useState([]);
   const [allSkills, setAllSkills]   = useState([]);
   const [skillQuery, setSkillQuery] = useState('');
   const [showPicker, setShowPicker] = useState(false);
   const [loadError, setLoadError]   = useState(null);
   const pickerRef = useRef(null);
 
-  const categoryId = value?.categoryId || null;
+  const industryId = value?.industryId || null;
   const skillIds   = useMemo(() => Array.isArray(value?.skillIds) ? value.skillIds : [], [value]);
 
-  // Fetch categories + services once on mount
+  // Fetch industries + services once on mount
   useEffect(() => {
     let alive = true;
     Promise.all([
-      fetch('/api/categories').then(r => r.ok ? r.json() : Promise.reject(new Error(`categories ${r.status}`))),
+      fetch('/api/industries').then(r => r.ok ? r.json() : Promise.reject(new Error(`industries ${r.status}`))),
       fetch('/api/services').then(r => r.ok ? r.json() : Promise.reject(new Error(`services ${r.status}`))),
     ])
       .then(([c, s]) => {
         if (!alive) return;
-        setCategories(Array.isArray(c) ? c : []);
+        setIndustries(Array.isArray(c) ? c : []);
         setAllSkills(Array.isArray(s) ? s : []);
       })
       .catch((err) => {
         if (!alive) return;
-        setCategories([]);
+        setIndustries([]);
         setAllSkills([]);
-        setLoadError(err.message || 'Failed to load categories/services');
-        toast.error("Couldn't load categories — try again in a moment.");
+        setLoadError(err.message || 'Failed to load industries/services');
+        toast.error("Couldn't load industries — try again in a moment.");
       });
     return () => { alive = false; };
   }, []);
@@ -58,47 +58,47 @@ export default function CategorySkillsEditor({ value, onChange, readOnly = false
     return () => document.removeEventListener('mousedown', onClick);
   }, [showPicker]);
 
-  const skillsForCategory = useMemo(() => {
-    if (!categoryId) return [];
-    const cat = categories.find(c => c.id === categoryId);
+  const skillsForIndustry = useMemo(() => {
+    if (!industryId) return [];
+    const cat = industries.find(c => c.id === industryId);
     if (!cat) return [];
     return allSkills
-      .filter(s => s.categorySlug === cat.slug)
+      .filter(s => s.industrySlug === cat.slug)
       .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
-  }, [allSkills, categories, categoryId]);
+  }, [allSkills, industries, industryId]);
 
   const filteredSkills = useMemo(() => {
     const q = skillQuery.trim().toLowerCase();
-    if (!q) return skillsForCategory;
-    return skillsForCategory.filter(s => s.name.toLowerCase().includes(q));
-  }, [skillsForCategory, skillQuery]);
+    if (!q) return skillsForIndustry;
+    return skillsForIndustry.filter(s => s.name.toLowerCase().includes(q));
+  }, [skillsForIndustry, skillQuery]);
 
   const selectedSkills = useMemo(
     () => skillIds.map(id => allSkills.find(s => s.id === id)).filter(Boolean),
     [skillIds, allSkills]
   );
 
-  const handleCategoryChange = (newId) => {
-    const newCat = categories.find(c => c.id === newId);
-    const validIds = skillIds.filter(sid => allSkills.find(s => s.id === sid && s.categorySlug === newCat?.slug));
-    onChange?.({ categoryId: newId, skillIds: validIds });
+  const handleIndustryChange = (newId) => {
+    const newCat = industries.find(c => c.id === newId);
+    const validIds = skillIds.filter(sid => allSkills.find(s => s.id === sid && s.industrySlug === newCat?.slug));
+    onChange?.({ industryId: newId, skillIds: validIds });
   };
 
   const toggleSkill = (skillId) => {
     const next = skillIds.includes(skillId)
       ? skillIds.filter(id => id !== skillId)
       : [...skillIds, skillId];
-    onChange?.({ categoryId, skillIds: next });
+    onChange?.({ industryId, skillIds: next });
   };
 
   // Read-only display (chips + label)
   if (readOnly) {
-    const cat = categories.find(c => c.id === categoryId);
+    const cat = industries.find(c => c.id === industryId);
     return (
-      <div className="space-y-2" data-testid="category-skills-readonly">
+      <div className="space-y-2" data-testid="industry-skills-readonly">
         {cat && (
           <div className="text-xs text-muted-foreground">
-            Category: <span className="font-semibold text-foreground">{cat.name}</span>
+            Industry: <span className="font-semibold text-foreground">{cat.name}</span>
           </div>
         )}
         {selectedSkills.length > 0 ? (
@@ -117,31 +117,31 @@ export default function CategorySkillsEditor({ value, onChange, readOnly = false
   }
 
   return (
-    <div className="space-y-4" data-testid="category-skills-editor">
+    <div className="space-y-4" data-testid="industry-skills-editor">
       {loadError && (
         <div
           className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
-          data-testid="category-skills-load-error"
+          data-testid="industry-skills-load-error"
         >
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>Couldn't load categories/services — refresh the page to try again.</span>
+          <span>Couldn't load industries/services — refresh the page to try again.</span>
         </div>
       )}
-      {/* Category dropdown (native <select> — bulletproof on mobile, no Radix
+      {/* Industry dropdown (native <select> — bulletproof on mobile, no Radix
           auto-scroll mis-mapping when options exceed viewport height). */}
       <div>
-        <Label htmlFor="pro-category-select">Category</Label>
+        <Label htmlFor="pro-industry-select">Industry</Label>
         <div className="relative">
           <select
-            id="pro-category-select"
-            value={categoryId || ''}
-            onChange={(e) => handleCategoryChange(e.target.value || null)}
+            id="pro-industry-select"
+            value={industryId || ''}
+            onChange={(e) => handleIndustryChange(e.target.value || null)}
             className="w-full appearance-none rounded-md border border-input bg-background px-3 py-2 pr-9 text-sm shadow-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-            data-testid="category-select-trigger"
+            data-testid="industry-select-trigger"
           >
-            <option value="" data-testid="category-option-none">— No category —</option>
-            {categories.map(c => (
-              <option key={c.id} value={c.id} data-testid={`category-option-${c.slug}`}>
+            <option value="" data-testid="industry-option-none">— No industry —</option>
+            {industries.map(c => (
+              <option key={c.id} value={c.id} data-testid={`industry-option-${c.slug}`}>
                 {c.name}
               </option>
             ))}
@@ -149,7 +149,7 @@ export default function CategorySkillsEditor({ value, onChange, readOnly = false
           <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         </div>
         <p className="text-[11px] text-muted-foreground mt-1">
-          Pick the main category that best fits your business.
+          Pick the main industry that best fits your business.
         </p>
       </div>
 
@@ -169,7 +169,7 @@ export default function CategorySkillsEditor({ value, onChange, readOnly = false
         >
           {selectedSkills.length === 0 && (
             <span className="text-xs text-muted-foreground self-center px-1">
-              {categoryId ? 'No services yet — add some below' : 'Select a category first'}
+              {industryId ? 'No services yet — add some below' : 'Select a industry first'}
             </span>
           )}
           {selectedSkills.map(s => (
@@ -194,7 +194,7 @@ export default function CategorySkillsEditor({ value, onChange, readOnly = false
         </div>
 
         {/* Add-skill picker */}
-        {categoryId && (
+        {industryId && (
           <div className="relative mt-2" ref={pickerRef}>
             <button
               type="button"
@@ -254,7 +254,7 @@ export default function CategorySkillsEditor({ value, onChange, readOnly = false
         )}
 
         <p className="text-[11px] text-muted-foreground mt-1">
-          Services shown depend on the selected category. Chips can be removed with the &times; icon.
+          Services shown depend on the selected industry. Chips can be removed with the &times; icon.
         </p>
       </div>
     </div>

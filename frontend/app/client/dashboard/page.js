@@ -34,11 +34,11 @@ export default function ClientDashboard() {
   const [disputeForm, setDisputeForm] = useState({ subject: '', description: '' });
   const [moodModalOpen, setMoodModalOpen] = useState(false);
   const [moodEditing, setMoodEditing] = useState(null); // null = creating, otherwise item being edited
-  const [moodForm, setMoodForm] = useState({ url: '', title: '', note: '', category: 'general' });
+  const [moodForm, setMoodForm] = useState({ url: '', title: '', note: '', industry: 'general' });
   const [moodFilter, setMoodFilter] = useState('all');
   const [selectedLead, setSelectedLead] = useState(null);
 
-  const MOOD_CATEGORIES = ['general', 'kitchen', 'bathroom', 'lawn', 'painting', 'flooring', 'roofing', 'exterior', 'interior'];
+  const MOOD_INDUSTRIES = ['general', 'kitchen', 'bathroom', 'lawn', 'painting', 'flooring', 'roofing', 'exterior', 'interior'];
 
   useEffect(() => {
     const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
@@ -89,13 +89,13 @@ export default function ClientDashboard() {
 
   const openMoodCreate = () => {
     setMoodEditing(null);
-    setMoodForm({ url: '', title: '', note: '', category: 'general' });
+    setMoodForm({ url: '', title: '', note: '', industry: 'general' });
     setMoodModalOpen(true);
   };
 
   const openMoodEdit = (item) => {
     setMoodEditing(item);
-    setMoodForm({ url: item.url || '', title: item.title || '', note: item.note || '', category: item.category || 'general' });
+    setMoodForm({ url: item.url || '', title: item.title || '', note: item.note || '', industry: item.industry || 'general' });
     setMoodModalOpen(true);
   };
 
@@ -130,7 +130,7 @@ export default function ClientDashboard() {
     toast('Removed from moodboard');
   };
 
-  const filteredMood = moodFilter === 'all' ? moodboard : moodboard.filter((m) => (m.category || 'general') === moodFilter);
+  const filteredMood = moodFilter === 'all' ? moodboard : moodboard.filter((m) => (m.industry || 'general') === moodFilter);
 
   if (!user) return <div className="p-10 text-center">Loading…</div>;
 
@@ -375,8 +375,8 @@ export default function ClientDashboard() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All categories</SelectItem>
-                    {MOOD_CATEGORIES.map((c) => (
+                    <SelectItem value="all">All industries</SelectItem>
+                    {MOOD_INDUSTRIES.map((c) => (
                       <SelectItem key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</SelectItem>
                     ))}
                   </SelectContent>
@@ -411,8 +411,8 @@ export default function ClientDashboard() {
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
-                    {item.category && (
-                      <Badge variant="secondary" className="absolute top-2 left-2 text-[10px] uppercase tracking-wide">{item.category}</Badge>
+                    {item.industry && (
+                      <Badge variant="secondary" className="absolute top-2 left-2 text-[10px] uppercase tracking-wide">{item.industry}</Badge>
                     )}
                   </div>
                   <div className="p-3">
@@ -471,11 +471,11 @@ export default function ClientDashboard() {
                 <Input data-testid="mood-form-title" value={moodForm.title} onChange={(e) => setMoodForm({ ...moodForm, title: e.target.value })} placeholder="e.g. Spa bathroom" />
               </div>
               <div>
-                <Label>Category</Label>
-                <Select value={moodForm.category} onValueChange={(v) => setMoodForm({ ...moodForm, category: v })}>
-                  <SelectTrigger data-testid="mood-form-category"><SelectValue /></SelectTrigger>
+                <Label>Industry</Label>
+                <Select value={moodForm.industry} onValueChange={(v) => setMoodForm({ ...moodForm, industry: v })}>
+                  <SelectTrigger data-testid="mood-form-industry"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {MOOD_CATEGORIES.map((c) => (
+                    {MOOD_INDUSTRIES.map((c) => (
                       <SelectItem key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</SelectItem>
                     ))}
                   </SelectContent>

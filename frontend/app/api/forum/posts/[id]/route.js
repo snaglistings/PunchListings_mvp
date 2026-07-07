@@ -21,8 +21,8 @@ export async function GET(req, { params }) {
     let post = await D.collection('forum_posts').findOne({ id });
     if (!post) return json({ error: 'not found' }, 404);
     if (post.isRemoved && !includeRemoved) return json({ error: 'not found' }, 404);
-    // The deprecated 'disputes' forum category is normalized to 'help' on read.
-    if (post.category === 'disputes') post = { ...post, category: 'help' };
+    // The deprecated 'disputes' forum industry is normalized to 'help' on read.
+    if (post.industry === 'disputes') post = { ...post, industry: 'help' };
     const comments = await D.collection('forum_comments').find({ postId: id }).sort({ createdAt: 1 }).toArray();
     return json({ ...stripPwd(post), comments: comments.map(stripPwd), likeCount: (post.likes || []).length, reportCount: (post.reports || []).length });
   } catch (err) {
@@ -126,7 +126,7 @@ export async function DELETE(req, { params }) {
       actorId: admin.id, actorRole: admin.role,
       action: 'forum.post.delete',
       target: { type: 'forum_post', id, title: post.title?.slice(0, 80) },
-      before: { reportCount: (post.reports || []).length, category: post.category },
+      before: { reportCount: (post.reports || []).length, industry: post.industry },
       ip: ipFromReq(req), ua: req.headers.get('user-agent') || '',
     });
 

@@ -1,19 +1,19 @@
 /**
  * GET /api/skills
- * Returns skills, optionally filtered by ?categoryId=<id> or ?categorySlug=<slug>.
+ * Returns skills, optionally filtered by ?industryId=<id> or ?industrySlug=<slug>.
  */
 import { db, json } from '@/lib/api-helpers';
 
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const categoryId   = searchParams.get('categoryId');
-    const categorySlug = searchParams.get('categorySlug');
+    const industryId   = searchParams.get('industryId');
+    const industrySlug = searchParams.get('industrySlug');
 
     const D = await db();
     const filter = {};
-    if (categoryId)   filter.categoryId   = categoryId;
-    if (categorySlug) filter.categorySlug = categorySlug;
+    if (industryId)   filter.industryId   = industryId;
+    if (industrySlug) filter.industrySlug = industrySlug;
 
     const skills = await D.collection('skills')
       .find(filter)

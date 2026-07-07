@@ -123,7 +123,7 @@ export default function HomePage() {
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Classification failed');
       // Find matching service by slug
-      const matched = services.find(s => s.slug === data.category || s.id === data.category);
+      const matched = services.find(s => s.slug === data.industry || s.id === data.industry);
       if (matched) {
         setServiceId(matched.id);
         setAiMatch(matched);
@@ -138,7 +138,7 @@ export default function HomePage() {
         setAiMode(false);
         toast.success(`Matched: ${matched.name}`, { description: `Budget: ${data.budget} · Timing: ${data.timing}` });
       } else {
-        toast.error('Could not match a service category. Try selecting manually.');
+        toast.error('Could not match a service industry. Try selecting manually.');
       }
     } catch (e) {
       toast.error(e.message || 'AI classification failed');
@@ -311,8 +311,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* CATEGORIES */}
-      <section className="container mx-auto px-4 py-14" data-testid="service-categories">
+      {/* INDUSTRIES */}
+      <section className="container mx-auto px-4 py-14" data-testid="service-industries">
         <div className="flex items-end justify-between mb-8">
           <div>
             <div className="section-label">Services</div>
@@ -593,13 +593,13 @@ function ProCard({ pro, onRequest, user, router, featured, idx = 0, spotlight = 
             </div>
           </div>
           <div className="flex flex-wrap gap-1 mt-2">
-            {pro.category && (
+            {pro.industry && (
               <Badge
                 variant="outline"
                 className="text-[10px] border-primary/40 text-primary bg-primary/5"
-                data-testid={`pro-card-category-${pro.id}`}
+                data-testid={`pro-card-industry-${pro.id}`}
               >
-                {pro.category.name}
+                {pro.industry.name}
               </Badge>
             )}
             {(pro.badges || []).slice(0, 1).map(b => <Badge key={b} variant="secondary" className="text-[10px]">{b}</Badge>)}

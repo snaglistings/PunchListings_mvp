@@ -4,7 +4,7 @@ import { seedDatabase } from '@/lib/seed';
 
 // Single-process guard against concurrent seed (Next.js dev server can
 // fire many parallel API requests on cold start; without this the seed
-// would race and insert duplicate categories/skills).
+// would race and insert duplicate industries/skills).
 let seedPromise = null;
 
 export async function db() {

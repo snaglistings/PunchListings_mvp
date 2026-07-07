@@ -3,7 +3,7 @@
  *
  * IntentScore (0-100):
  *   messageQuality (0-40): length, specificity, number/date presence
- *   budgetRealism  (0-25): budget in realistic range for the service category
+ *   budgetRealism  (0-25): budget in realistic range for the service industry
  *   urgency        (0-15): preferred date set, urgent keywords
  *   userHistory    (0-20): client's past jobs, no abuse flags
  *
@@ -90,7 +90,7 @@ export function computeIntentScore(lead, clientProfile = null, abuseScore = 0) {
  * @param {object} params
  * @param {number} params.leadQuality      - 0-100 (verifications + intent)
  * @param {number} params.userIntent       - intentScore (0-100)
- * @param {number} params.marketConditions - 0-100 (category demand / supply ratio)
+ * @param {number} params.marketConditions - 0-100 (industry demand / supply ratio)
  * @param {number} params.proFit           - 0-100 (pro match quality, default 70 at creation time)
  * @returns {number} HPS 0-100
  */

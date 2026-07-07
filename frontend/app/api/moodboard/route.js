@@ -2,17 +2,17 @@ import { db, json } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
 // Normalize: legacy moodboard was an array of URL strings.
-// New shape: [{ id, url, title, note, category, createdAt }]
+// New shape: [{ id, url, title, note, industry, createdAt }]
 function normalizeItem(it) {
   if (typeof it === 'string') {
-    return { id: uuidv4(), url: it, title: '', note: '', category: 'general', createdAt: new Date().toISOString() };
+    return { id: uuidv4(), url: it, title: '', note: '', industry: 'general', createdAt: new Date().toISOString() };
   }
   return {
     id: it.id || uuidv4(),
     url: it.url || '',
     title: it.title || '',
     note: it.note || '',
-    category: it.category || 'general',
+    industry: it.industry || 'general',
     createdAt: it.createdAt || new Date().toISOString()
   };
 }
@@ -34,7 +34,7 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const body = await req.json();
-    const { userId, url, title, note, category } = body;
+    const { userId, url, title, note, industry } = body;
     if (!userId || !url) return json({ error: 'userId and url required' }, 400);
     const D = await db();
     const item = {
@@ -42,7 +42,7 @@ export async function POST(req) {
       url: String(url).trim(),
       title: String(title || '').slice(0, 80),
       note: String(note || '').slice(0, 400),
-      category: String(category || 'general').slice(0, 40),
+      industry: String(industry || 'general').slice(0, 40),
       createdAt: new Date().toISOString()
     };
     // Ensure profile exists; normalize legacy moodboard then push new item
