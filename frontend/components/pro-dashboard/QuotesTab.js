@@ -11,6 +11,7 @@ import PreviewDialog from '@/components/PreviewDialog';
 import DocEditDialog from '@/components/pro-dashboard/DocEditDialog';
 import HistoryList from '@/components/pro-dashboard/HistoryList';
 import SendDocDialog from '@/components/pro-dashboard/SendDocDialog';
+import TemplateManagerSection from '@/components/pro-dashboard/TemplateManagerSection';
 
 function toPreviewItems(lineItems = []) {
   return lineItems.map(li => ({
@@ -20,7 +21,7 @@ function toPreviewItems(lineItems = []) {
   }));
 }
 
-export default function QuotesTab({ quotes, profile, onConverted }) {
+export default function QuotesTab({ quotes, templates, profile, onConverted, onRefresh }) {
   const [preview, setPreview] = useState(null);
   const [edit, setEdit] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -55,16 +56,6 @@ export default function QuotesTab({ quotes, profile, onConverted }) {
     onConverted?.();
   };
 
-  if (quotes.length === 0) {
-    return (
-      <Card className="p-12 text-center">
-        <FileText className="h-10 w-10 mx-auto mb-3 text-muted-foreground opacity-40" />
-        <p className="font-medium">No estimates yet</p>
-        <p className="text-sm text-muted-foreground mt-1">Reveal a lead and create your first estimate.</p>
-      </Card>
-    );
-  }
-
   return (
     <div className="space-y-3">
       <div className="flex justify-end mb-1">
@@ -72,7 +63,13 @@ export default function QuotesTab({ quotes, profile, onConverted }) {
           <FileText className="h-4 w-4 mr-1" /> New estimate
         </Button>
       </div>
-      {quotes.map(q => (
+      {quotes.length === 0 ? (
+        <Card className="p-12 text-center">
+          <FileText className="h-10 w-10 mx-auto mb-3 text-muted-foreground opacity-40" />
+          <p className="font-medium">No estimates yet</p>
+          <p className="text-sm text-muted-foreground mt-1">Reveal a lead and create your first estimate.</p>
+        </Card>
+      ) : quotes.map(q => (
         <Card key={q.id} className="p-4 card-soft" data-testid={`quote-row-${q.id}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
@@ -178,6 +175,12 @@ export default function QuotesTab({ quotes, profile, onConverted }) {
         kind="quote"
         profile={profile}
         onSent={() => onConverted?.()}
+      />
+
+      <TemplateManagerSection
+        templates={templates}
+        proId={profile?.id}
+        onRefresh={onRefresh ?? onConverted}
       />
     </div>
   );

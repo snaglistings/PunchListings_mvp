@@ -15,13 +15,12 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Eye, FileText, Receipt, Coins, Star, Phone, Mail, MapPin, Plus, Trash2, ArrowRight, CheckCircle2, Lock, Calendar, MessageSquare, BarChart2, User, Shield, Clock, TrendingUp, Zap, Edit2, Save, X, Send, Flame, Sparkles, Download, Repeat, Layers, Pause, Play, FileStack, Camera, ImagePlus, ExternalLink } from 'lucide-react';
+import { Eye, FileText, Receipt, Coins, Star, Phone, Mail, MapPin, Plus, Trash2, ArrowRight, CheckCircle2, Lock, Calendar, MessageSquare, BarChart2, User, Shield, Clock, TrendingUp, Zap, Edit2, Save, X, Send, Flame, Sparkles, Download, Repeat, Pause, Play, FileStack, Camera, ImagePlus, ExternalLink } from 'lucide-react';
 import { ZIPS } from '@/lib/zips';
 import { toast } from 'sonner';
 import { downloadDocPdf } from '@/lib/pdf';
 import ShareButton from '@/components/ShareButton';
 import EstimateDialog from '@/components/pro-dashboard/EstimateDialog';
-import TemplateDialog from '@/components/pro-dashboard/TemplateDialog';
 import RecurringDialog from '@/components/pro-dashboard/RecurringDialog';
 import BatchInvoiceDialog from '@/components/pro-dashboard/BatchInvoiceDialog';
 import GoogleReviewsImporter from '@/components/pro-dashboard/GoogleReviewsImporter';
@@ -78,8 +77,6 @@ export default function ProDashboard() {
   const [batchOpen, setBatchOpen] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [recurringEditing, setRecurringEditing] = useState(null);
-  const [tplOpen, setTplOpen] = useState(false);
-  const [tplEditing, setTplEditing] = useState(null);
   const [analyticsDays, setAnalyticsDays] = useState(30);
   // Auto-recharge prefs — drives the low-balance halo on the credits chip
   const [autoRecharge, setAutoRecharge] = useState({ enabled: false, threshold: 5 });
@@ -410,9 +407,6 @@ export default function ProDashboard() {
           <Button size="sm" variant="outline" onClick={() => router.push('/pro/leads-filter')} data-testid="quick-link-leads-filter">
             Leads filter
           </Button>
-          <Button size="sm" variant="outline" onClick={() => router.push('/pro/templates')} data-testid="quick-link-templates">
-            Templates
-          </Button>
         </div>
 
         <Tabs value={tab} onValueChange={setTab}>
@@ -448,9 +442,6 @@ export default function ProDashboard() {
               </TabsTrigger>
               <TabsTrigger value="recurring" className="whitespace-nowrap" data-testid="tab-recurring">
                 Recurring {recurring.length > 0 && <Badge variant="secondary" className="ml-1">{recurring.length}</Badge>}
-              </TabsTrigger>
-              <TabsTrigger value="templates" className="whitespace-nowrap" data-testid="tab-templates">
-                Templates {templates.length > 0 && <Badge variant="secondary" className="ml-1">{templates.length}</Badge>}
               </TabsTrigger>
               <TabsTrigger value="chat" className="whitespace-nowrap">
                 Messages {unreadMsgs > 0 && <Badge className="ml-1 bg-primary">{unreadMsgs}</Badge>}
@@ -749,8 +740,10 @@ export default function ProDashboard() {
           <TabsContent value="quotes" className="mt-4 space-y-3">
             <QuotesTab
               quotes={quotes}
+              templates={templates}
               profile={profile}
               onConverted={() => { refresh(profile, user); }}
+              onRefresh={() => { refresh(profile, user); }}
             />
           </TabsContent>
 
@@ -835,53 +828,6 @@ export default function ProDashboard() {
                 </div>
               </Card>
             ))}
-          </TabsContent>
-
-          {/* TEMPLATES */}
-          <TabsContent value="templates" className="mt-4 space-y-3">
-            <div className="flex items-center justify-between mb-1">
-              <div>
-                <h3 className="font-semibold flex items-center gap-2"><Layers className="h-4 w-4" /> Estimate templates</h3>
-                <p className="text-xs text-muted-foreground">Reusable line-item bundles — load into any estimate or batch invoice.</p>
-              </div>
-              <Button onClick={() => { setTplEditing(null); setTplOpen(true); }} className="btn-primary" data-testid="template-add-btn">
-                <Plus className="h-4 w-4 mr-1" /> New template
-              </Button>
-            </div>
-            {templates.length === 0 ? (
-              <Card className="p-12 text-center">
-                <Layers className="h-10 w-10 mx-auto mb-3 text-muted-foreground opacity-40" />
-                <p className="font-medium">No templates yet</p>
-                <p className="text-sm text-muted-foreground mt-1">Build templates for common services (e.g. AC tune-up, drain cleaning, lawn package) to send estimates 10× faster.</p>
-              </Card>
-            ) : (
-              <div className="grid md:grid-cols-2 gap-3">
-                {templates.map((t) => (
-                  <Card key={t.id} className="p-4 card-soft" data-testid={`template-item-${t.id}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold truncate">{t.name}</div>
-                        {t.description && <div className="text-xs text-muted-foreground line-clamp-2">{t.description}</div>}
-                        <div className="text-xs text-muted-foreground mt-1">{(t.lineItems || []).length} line items · markup {t.markup}% · tax {t.tax}%</div>
-                      </div>
-                      <div className="flex gap-1 shrink-0">
-                        <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => { setTplEditing(t); setTplOpen(true); }}>
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={async () => {
-                          if (!confirm('Delete this template?')) return;
-                          await fetch('/api/estimate-templates/' + t.id, { method: 'DELETE' });
-                          refresh(profile, user);
-                          toast('Template deleted');
-                        }}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            )}
           </TabsContent>
 
           {/* CHAT */}
@@ -1210,7 +1156,6 @@ export default function ProDashboard() {
       </div>
 
       <EstimateDialog lead={estimateLead} onClose={() => setEstimateLead(null)} profile={profile} templates={templates} onCreated={() => { refresh(profile, user); setTab('quotes'); }} onTemplateSaved={() => refresh(profile, user)} />
-      <TemplateDialog open={tplOpen} onClose={() => setTplOpen(false)} editing={tplEditing} profile={profile} onSaved={() => refresh(profile, user)} />
       <RecurringDialog open={recurringOpen} onClose={() => setRecurringOpen(false)} editing={recurringEditing} profile={profile} templates={templates} onSaved={() => refresh(profile, user)} />
       <BatchInvoiceDialog open={batchOpen} onClose={() => setBatchOpen(false)} profile={profile} templates={templates} onCreated={() => { refresh(profile, user); setTab('invoices'); }} />
     </div>

@@ -14,6 +14,7 @@ import PreviewDialog from '@/components/PreviewDialog';
 import DocEditDialog from '@/components/pro-dashboard/DocEditDialog';
 import HistoryList from '@/components/pro-dashboard/HistoryList';
 import SendDocDialog from '@/components/pro-dashboard/SendDocDialog';
+import TemplateManagerSection from '@/components/pro-dashboard/TemplateManagerSection';
 
 function toPreviewItems(lineItems = []) {
   return lineItems.map(li => ({
@@ -248,6 +249,12 @@ export default function InvoicesTab({ invoices, templates, profile, onBatchOpen,
         kind="invoice"
         profile={profile}
         onSent={() => onRefresh?.()}
+      />
+
+      <TemplateManagerSection
+        templates={templates}
+        proId={profile?.id}
+        onRefresh={onRefresh}
       />
     </div>
   );
