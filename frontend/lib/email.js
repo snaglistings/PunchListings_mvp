@@ -9,7 +9,8 @@ const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const DEFAULT_FROM = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
 
-export async function sendEmail({ to, subject, body, html, from }) {
+// attachments: [{ filename, content }] where content is a Buffer/Uint8Array or base64 string.
+export async function sendEmail({ to, subject, body, html, from, attachments }) {
   const sender = from || DEFAULT_FROM;
   const htmlBody = html || (body ? `<pre style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body)}</pre>` : '');
   const log = {
@@ -21,7 +22,14 @@ export async function sendEmail({ to, subject, body, html, from }) {
   let msgId;
   if (resend) {
     try {
-      const res = await resend.emails.send({ from: sender, to: [to], subject, html: htmlBody, text: body });
+      const payload = { from: sender, to: [to], subject, html: htmlBody, text: body };
+      if (Array.isArray(attachments) && attachments.length) {
+        payload.attachments = attachments.map(a => ({
+          filename: a.filename,
+          content: typeof a.content === 'string' ? a.content : Buffer.from(a.content),
+        }));
+      }
+      const res = await resend.emails.send(payload);
       if (res?.error) {
         log.status = 'error';
         log.error = res.error.message || String(res.error);
@@ -36,7 +44,9 @@ export async function sendEmail({ to, subject, body, html, from }) {
     }
   } else {
     msgId = '<' + Math.random().toString(36).slice(2) + '@punchlistings.mock>';
-    console.log(`[EMAIL MOCK] To: ${to} | Subject: "${subject}" | msgId: ${msgId}`);
+    const attNote = Array.isArray(attachments) && attachments.length
+      ? ` | Attachments: ${attachments.map(a => a.filename).join(', ')}` : '';
+    console.log(`[EMAIL MOCK] To: ${to} | Subject: "${subject}" | msgId: ${msgId}${attNote}`);
   }
 
   log.msgId = msgId || null;

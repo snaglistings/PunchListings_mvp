@@ -38,8 +38,9 @@ function wrapText(text, font, size, maxWidth) {
   return lines.length ? lines : [''];
 }
 
-export async function downloadDocPdf({ kind, doc, pro }) {
-  try {
+// Builds the PDF and returns { bytes, filename }. Safe to run in both the
+// browser and Node (server routes attach it to emails).
+export async function buildDocPdf({ kind, doc, pro }) {
     const isInvoice = kind === 'invoice';
     const title = isInvoice ? 'INVOICE' : 'ESTIMATE';
     const idShort = (doc.id || '').slice(0, 8).toUpperCase();
@@ -165,13 +166,18 @@ export async function downloadDocPdf({ kind, doc, pro }) {
       }
     }
 
-    // Download
     const bytes = await pdfDoc.save();
+    return { bytes, filename: `${title.toLowerCase()}-${idShort}.pdf` };
+}
+
+export async function downloadDocPdf({ kind, doc, pro }) {
+  try {
+    const { bytes, filename } = await buildDocPdf({ kind, doc, pro });
     const blob = new Blob([bytes], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${title.toLowerCase()}-${idShort}.pdf`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();

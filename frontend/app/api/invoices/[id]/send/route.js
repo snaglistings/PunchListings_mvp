@@ -11,6 +11,7 @@
 import { db, json } from '@/lib/api-helpers';
 import { sendEmail } from '@/lib/email';
 import { sendSms } from '@/lib/sms';
+import { buildDocPdf } from '@/lib/pdf';
 import { v4 as uuidv4 } from 'uuid';
 
 function shareUrlFor(kind, id, req) {
@@ -49,8 +50,17 @@ export async function POST(req, { params }) {
         <p style="font-family:system-ui">
           <a href="${shareUrl}" style="background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">View & download invoice</a>
         </p>
-        <p style="font-family:system-ui;color:#6b7280;font-size:12px">Or open this link: ${shareUrl}</p>`;
-      result = await sendEmail({ to, subject, html, body: `${subject}\n\n${shareUrl}` });
+        <p style="font-family:system-ui;color:#6b7280;font-size:12px">Or open this link: ${shareUrl}</p>
+        <p style="font-family:system-ui;color:#6b7280;font-size:12px">The invoice PDF is attached to this email.</p>`;
+      // Attach the same PDF the dashboard's PDF button produces.
+      let attachments;
+      try {
+        const { bytes, filename } = await buildDocPdf({ kind: 'invoice', doc: inv, pro });
+        attachments = [{ filename, content: Buffer.from(bytes) }];
+      } catch (e) {
+        console.error('[invoice send] PDF attachment failed, sending without it:', e?.message || e);
+      }
+      result = await sendEmail({ to, subject, html, body: `${subject}\n\n${shareUrl}`, attachments });
     } else if (channel === 'sms') {
       if (!to) return json({ error: 'recipient phone required' }, 400);
       const text = body.message

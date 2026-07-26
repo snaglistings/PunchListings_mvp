@@ -66,6 +66,7 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(data.error || 'Failed to send'); return; }
+      if (data?.result?.status === 'error') { toast.error('The email provider rejected the message — check the recipient address and try again.'); return; }
 
       if (channel === 'link') {
         toast.success('Share link ready');
