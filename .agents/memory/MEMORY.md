@@ -7,4 +7,5 @@
 - [CSP inline style policy](csp-inline-styles.md) — style-src-attr must use 'unsafe-inline' ALONE; mixing hashes causes unsafe-inline to be silently ignored by browsers
 - [Turbopack compatibility](turbopack-compat.md) — Turbopack (Lightning CSS) enforces strict CSS spec; @import must precede @tailwind; style-src-elem must use 'unsafe-inline' not nonce
 - [Taxonomy denormalization](taxonomy-denormalization.md) — Industry→Service→Skill refs are denormalized by id AND slug across collections; slug renames must cascade, hard-deletes must scrub id arrays, slug-keyed $setOnInsert must destructure id before spreading
+- [Frontend deps install location](frontend-deps-install.md) — npm deps for the app must be in frontend/package.json; root-level installs break fresh deploys
 - [Migrations run in-process](migrations-in-process.md) — cold-start migrate-bootstrap calls runMigrations(D) directly; never self-POST to admin-only /api/migrate (403 + wrong port = never ran)

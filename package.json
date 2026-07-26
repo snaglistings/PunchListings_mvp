@@ -3,5 +3,6 @@
   "version": "1.0.0",
   "main": "index.js",
   "author": "Snaglistings <61800419-snaglistings@users.noreply.replit.com>",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {}
 }
