@@ -4,9 +4,10 @@
  * Reusable history list for quotes & invoices.
  * entries: [{ id, type, at, actorRole, actorId, actorName, fields, reason, note }]
  */
-import { Check, Pencil, DollarSign, RotateCcw, MessageSquare, History as HistoryIcon } from 'lucide-react';
+import { Check, Pencil, DollarSign, RotateCcw, MessageSquare, History as HistoryIcon, Send } from 'lucide-react';
 
 const TYPE_META = {
+  sent:     { label: 'Sent',     icon: Send,        color: 'text-sky-600'     },
   accepted: { label: 'Accepted', icon: Check,       color: 'text-emerald-600' },
   edit:     { label: 'Edited',   icon: Pencil,      color: 'text-blue-600'    },
   paid:     { label: 'Paid',     icon: DollarSign,  color: 'text-emerald-600' },
@@ -30,6 +31,9 @@ export default function HistoryList({ entries = [], testidPrefix = 'history' }) 
           const when = e.at ? new Date(e.at).toLocaleString() : '';
           const actor = e.actorName || (e.actorRole ? e.actorRole : 'system');
           const fieldText = Array.isArray(e.fields) && e.fields.length ? ` · ${e.fields.join(', ')}` : '';
+          const sentText = e.type === 'sent'
+            ? ` via ${e.channel || 'email'}${e.to ? ` to ${e.to}` : ''}${e.provider === 'mock' ? ' (mock)' : ''}`
+            : '';
           const detail = e.reason ? ` — ${e.reason}` : (e.note ? ` — ${e.note}` : '');
           return (
             <li key={e.id || `${e.type}-${e.at}`}
@@ -39,7 +43,7 @@ export default function HistoryList({ entries = [], testidPrefix = 'history' }) 
               <Icon className={`h-3 w-3 mt-0.5 shrink-0 ${meta.color}`} />
               <span className="text-muted-foreground">
                 <span className="font-medium text-foreground">{meta.label}</span>
-                <span> by {actor}{fieldText}{detail} · {when}</span>
+                <span>{sentText} by {actor}{fieldText}{detail} · {when}</span>
               </span>
             </li>
           );

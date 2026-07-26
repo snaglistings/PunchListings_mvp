@@ -116,6 +116,11 @@ export default function InvoicesTab({ invoices, templates, profile, onBatchOpen,
                 <span>Sub ${inv.subtotal?.toFixed(2)}</span>
                 <span>Tax ${inv.taxAmt?.toFixed(2)}</span>
               </div>
+              {inv.lastSentAt && (
+                <div className="text-[11px] text-sky-700 dark:text-sky-400 mt-1 flex items-center gap-1" data-testid={`invoice-sent-${inv.id}`}>
+                  <Send className="h-3 w-3" />Sent via {inv.lastSentChannel || 'email'} on {new Date(inv.lastSentAt).toLocaleDateString()}
+                </div>
+              )}
               {inv.acceptedAt && (
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1" data-testid={`invoice-accepted-${inv.id}`}>
                   ✓ Accepted by {inv.acceptedBy || inv.clientName} on {new Date(inv.acceptedAt).toLocaleDateString()}

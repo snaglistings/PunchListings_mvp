@@ -76,6 +76,11 @@ export default function QuotesTab({ quotes, templates, profile, onConverted, onR
               <div className="font-semibold">Estimate #{q.id.slice(0, 8).toUpperCase()}</div>
               <div className="text-xs text-muted-foreground">For {q.clientName} · {q.lineItems.length} line items · {new Date(q.createdAt).toLocaleDateString()}</div>
               {q.notes && <div className="text-xs text-muted-foreground mt-1 line-clamp-1 italic">{q.notes}</div>}
+              {q.lastSentAt && (
+                <div className="text-[11px] text-sky-700 dark:text-sky-400 mt-1 flex items-center gap-1" data-testid={`quote-sent-${q.id}`}>
+                  <Send className="h-3 w-3" />Sent via {q.lastSentChannel || 'email'} on {new Date(q.lastSentAt).toLocaleDateString()}
+                </div>
+              )}
               {q.acceptedAt && (
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1" data-testid={`quote-accepted-${q.id}`}>
                   ✓ Accepted by {q.acceptedBy || q.clientName} on {new Date(q.acceptedAt).toLocaleDateString()}
