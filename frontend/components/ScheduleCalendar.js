@@ -436,7 +436,7 @@ function RemindersBtn({ granted, onRequest }) {
 }
 
 /* ─── Add schedule item form ──────────────────────────────────────────── */
-function AddApptForm({ proId, userId, userRole, onClose, onCreated }) {
+function AddApptForm({ proId, userId, userRole, userName, onClose, onCreated }) {
   const today = toYMD(new Date());
   const [form, setForm] = useState({
     date: today, startTime: '09:00', endTime: '10:00',
@@ -453,14 +453,17 @@ function AddApptForm({ proId, userId, userRole, onClose, onCreated }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           proId, clientId: userRole === 'client' ? userId : undefined,
-          clientName: userRole === 'client' ? 'Me' : undefined,
+          clientName: userRole === 'client' ? (userName || 'Me') : undefined,
           date: form.date, startTime: form.startTime, endTime: form.endTime,
           service: form.service, notes: form.notes,
           jobId: form.jobId || null,
           alarm: { enabled: form.alarmEnabled, minutesBefore: Number(form.alarmMinutes) },
         }),
       });
-      if (!res.ok) throw new Error('Failed to create');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to create');
+      }
       toast.success('Schedule item added');
       onCreated(); onClose();
     } catch (e) { toast.error(e.message); }
@@ -544,7 +547,16 @@ function AddApptForm({ proId, userId, userRole, onClose, onCreated }) {
 }
 
 /* ─── Main ScheduleCalendar export ────────────────────────────────────── */
-export default function ScheduleCalendar({ proId, userId, userRole = 'pro', readOnly = false, initialView = 'week' }) {
+export default function ScheduleCalendar({
+  proId,
+  userId,
+  userName,
+  userRole = 'pro',
+  readOnly = false,
+  initialView = 'week',
+  publicProfile = false,
+}) {
+  const router = useRouter();
   const [view, setView]               = useState(initialView);
   const [weekStart, setWeekStart]     = useState(() => startOfWeek(new Date()));
   const [monthDate, setMonthDate]     = useState(() => new Date());
@@ -671,6 +683,17 @@ export default function ScheduleCalendar({ proId, userId, userRole = 'pro', read
     setMonthDate(new Date());
   };
 
+  const openAddForm = () => {
+    // A public pro profile is a client-facing surface. Never let a guest (or
+    // another pro) create an appointment against that pro's calendar.
+    if (publicProfile && userRole !== 'client') {
+      const returnTo = `/pro/${proId}?tab=schedule`;
+      router.push(`/login?redirect=${encodeURIComponent(returnTo)}`);
+      return;
+    }
+    setAddOpen(true);
+  };
+
   const headerLabel = view === 'week'
     ? (() => {
         const days = getWeekDays(weekStart);
@@ -703,7 +726,7 @@ export default function ScheduleCalendar({ proId, userId, userRole = 'pro', read
         </div>
         <div className="ml-auto flex items-center gap-1.5">
           {!readOnly && (
-            <Button size="sm" className="btn-primary h-8 gap-1.5" onClick={() => setAddOpen(true)} data-testid="add-appt-btn">
+            <Button size="sm" className="btn-primary h-8 gap-1.5" onClick={openAddForm} data-testid="add-appt-btn">
               <Plus className="h-3.5 w-3.5" />Add
             </Button>
           )}
@@ -771,6 +794,7 @@ export default function ScheduleCalendar({ proId, userId, userRole = 'pro', read
         <AddApptForm
           proId={proId}
           userId={userId}
+          userName={userName}
           userRole={userRole}
           onClose={() => setAddOpen(false)}
           onCreated={loadAppts}

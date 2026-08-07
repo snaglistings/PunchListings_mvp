@@ -52,12 +52,21 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       if (mode === 'signup' && role === 'pro' && data.profile?.referredBy) {
         toast.success('+20 bonus credits from your referral!');
       }
-      router.push(meta.dest);
+      const redirectTarget = searchParams?.get('redirect');
+      const safeRedirect = redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//')
+        ? redirectTarget
+        : null;
+      router.push(safeRedirect || meta.dest);
     } catch (e) { toast.error(e.message); } finally { setLoading(false); }
   };
 
   const otherMode = mode === 'login' ? 'signup' : 'login';
   const baseRoute = role === 'pro' ? '/pro' : role === 'admin' ? '/admin' : '';
+  const redirectTarget = searchParams?.get('redirect');
+  const safeRedirect = redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//')
+    ? redirectTarget
+    : null;
+  const modeSwitchHref = `${baseRoute}/${otherMode}${safeRedirect ? `?redirect=${encodeURIComponent(safeRedirect)}` : ''}`;
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-2">
@@ -198,7 +207,7 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
             {meta.up && (
               <p className="text-center text-sm text-muted-foreground">
                 {mode === 'login' ? "Don't have an account?" : 'Already have an account?'}{' '}
-                <Link href={`${baseRoute}/${otherMode}`} className="text-primary font-semibold hover:underline">
+                <Link href={modeSwitchHref} className="text-primary font-semibold hover:underline">
                   {mode === 'login' ? (role === 'pro' ? 'Join as a pro' : 'Sign up') : 'Sign in'}
                 </Link>
               </p>

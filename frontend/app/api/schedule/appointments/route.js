@@ -1,6 +1,7 @@
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { sendAppointmentSms } from '@/lib/sms';
+import { getUserFromRequest } from '@/lib/jwt';
 
 export async function GET(req) {
   try {
@@ -23,6 +24,23 @@ export async function POST(req) {
     if ((!proId && !clientId) || !date || !startTime) return json({ error: 'proId or clientId, date, and startTime required' }, 400);
     const endT = endTime || startTime;
     const D = await db();
+    const authUser = await getUserFromRequest(req, D);
+    if (!authUser) return json({ error: 'Sign in to create a schedule item' }, 401);
+
+    // Do not trust clientId from the browser. Clients may only create their
+    // own appointment, while pros may only add items to their own calendar.
+    let effectiveClientId = null;
+    let effectiveClientName = clientName || 'Client';
+    if (authUser.role === 'client') {
+      effectiveClientId = authUser.id;
+      effectiveClientName = authUser.name || 'Client';
+    } else if (authUser.role === 'pro') {
+      if (!proId) return json({ error: 'Pros must provide their own pro calendar' }, 400);
+      const ownProfile = await D.collection('pro_profiles').findOne({ id: proId, userId: authUser.id });
+      if (!ownProfile) return json({ error: 'You can only edit your own schedule' }, 403);
+    } else {
+      return json({ error: 'Only clients and pros can create schedule items' }, 403);
+    }
 
     // Guard: double-booking on same pro/date within overlapping time (only when a pro is involved)
     if (proId) {
@@ -34,7 +52,7 @@ export async function POST(req) {
     }
 
     const appt = {
-      id: uuidv4(), proId, clientId: clientId || null, clientName: clientName || 'Client',
+      id: uuidv4(), proId, clientId: effectiveClientId, clientName: effectiveClientName,
       slotId: slotId || null, leadId: leadId || null, jobId: jobId || null,
       date, startTime, endTime: endT,
       service: service || '', notes: notes || '', status: 'pending',
@@ -47,23 +65,23 @@ export async function POST(req) {
     if (pro) await D.collection('notifications').insertOne({
       id: uuidv4(), userId: pro.userId, type: 'appointment',
       title: 'Appointment request',
-      body: `${clientName || 'Client'} requested ${service} on ${date} at ${startTime}`,
+      body: `${effectiveClientName} requested ${service} on ${date} at ${startTime}`,
       link: '/pro/dashboard?tab=schedule', read: false, createdAt: new Date()
     });
-    if (clientId) await D.collection('notifications').insertOne({
-      id: uuidv4(), userId: clientId, type: 'appointment',
+    if (effectiveClientId) await D.collection('notifications').insertOne({
+      id: uuidv4(), userId: effectiveClientId, type: 'appointment',
       title: 'Appointment booked',
       body: `Your appointment for ${service} on ${date} at ${startTime} is pending confirmation`,
       link: '/client/dashboard?tab=appointments', read: false, createdAt: new Date()
     });
 
     // Mock SMS: confirm appointment to client
-    const clientUser = clientId ? await D.collection('users').findOne({ id: clientId }) : null;
+    const clientUser = effectiveClientId ? await D.collection('users').findOne({ id: effectiveClientId }) : null;
     const clientPhone = clientUser?.phone || body.clientPhone || '+14045550001';
     if (pro) {
       await sendAppointmentSms({
         phone: clientPhone,
-        clientName: clientName || 'Client',
+        clientName: effectiveClientName,
         proBusinessName: pro.businessName,
         date,
         startTime,

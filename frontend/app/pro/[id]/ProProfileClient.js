@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Header from '@/components/Header';
 import { Card } from '@/components/ui/card';
@@ -21,9 +21,11 @@ import ScheduleCalendar from '@/components/ScheduleCalendar';
 export default function ProProfileClient() {
   const { id } = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [pro, setPro] = useState(null);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
+  const [activeTab, setActiveTab] = useState('about');
   const [isFavorited, setIsFavorited] = useState(false);
   const [reviewModal, setReviewModal] = useState(false);
   const [bookModal, setBookModal] = useState(false);
@@ -41,6 +43,13 @@ export default function ProProfileClient() {
     }
     loadPro();
   }, [id]);
+
+  useEffect(() => {
+    const requestedTab = searchParams?.get('tab');
+    if (['about', 'portfolio', 'reviews', 'schedule'].includes(requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, [searchParams]);
 
   const loadPro = async () => {
     setLoading(true);
@@ -176,7 +185,7 @@ export default function ProProfileClient() {
 
         <div className="grid md:grid-cols-3 gap-5">
           <div className="md:col-span-2 space-y-5">
-            <Tabs defaultValue="about">
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
               <TabsList>
                 <TabsTrigger value="about" data-testid="tab-about">About</TabsTrigger>
                 <TabsTrigger value="portfolio" data-testid="tab-portfolio">Portfolio</TabsTrigger>
@@ -276,7 +285,13 @@ export default function ProProfileClient() {
               </TabsContent>
 
               <TabsContent value="schedule" className="mt-3" data-testid="schedule-tab-content">
-                <ScheduleCalendar proId={id} userId={user?.id} userName={user?.name} userRole={user?.role} />
+                <ScheduleCalendar
+                  proId={id}
+                  userId={user?.id}
+                  userName={user?.name}
+                  userRole={user?.role || 'guest'}
+                  publicProfile
+                />
               </TabsContent>
             </Tabs>
           </div>
@@ -299,7 +314,11 @@ export default function ProProfileClient() {
                     </button>
                   ))}
                   <Button className="w-full btn-primary" onClick={() => {
-                    if (!user) { toast.error('Sign in to book'); router.push('/login'); return; }
+                    if (!user || user.role !== 'client') {
+                      toast.error('Sign in to book');
+                      router.push(`/login?redirect=${encodeURIComponent(`/pro/${id}?tab=schedule`)}`);
+                      return;
+                    }
                     if (!selectedSlot) { toast.error('Select a time slot'); return; }
                     setBookModal(true);
                   }} disabled={!selectedSlot}><Calendar className="h-4 w-4 mr-2" />Book slot</Button>
