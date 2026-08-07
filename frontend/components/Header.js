@@ -6,7 +6,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Moon, Sun, Palette, Wrench, LogOut, ChevronDown, Bell, MessageSquare, Calendar, Users, BookOpen, Menu, X, Home, CreditCard } from 'lucide-react';
+import { Moon, Sun, Palette, Wrench, LogOut, ChevronDown, Bell, MessageSquare, Calendar, Users, BookOpen, Menu, X, Home, CreditCard, Clock, FileText, TrendingUp, User, BarChart2 } from 'lucide-react';
 import { useTheme, PALETTES } from '@/components/ThemeProvider';
 import { firePushForNewNotifications } from '@/lib/push';
 
@@ -82,6 +82,16 @@ export default function Header({ variant = 'client' }) {
   ];
 
   const navLinks = user?.role === 'pro' ? proLinks : user?.role === 'client' ? clientLinks : user?.role === 'admin' ? adminLinks : guestLinks;
+
+  // Open a specific tab on the pro dashboard. If we're already there, switch
+  // in place via a window event (the dashboard listens); otherwise navigate.
+  const goProTab = (t) => {
+    if (pathname === '/pro/dashboard') {
+      window.dispatchEvent(new CustomEvent('pro-dashboard-tab', { detail: t }));
+    } else {
+      router.push('/pro/dashboard?tab=' + t);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 glass-header" data-testid="main-header">
@@ -171,7 +181,31 @@ export default function Header({ variant = 'client' }) {
                 <DropdownMenuLabel className="text-xs text-muted-foreground">{user.email}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {user.role === 'client' && <DropdownMenuItem onClick={() => router.push('/client/dashboard')}>My Dashboard</DropdownMenuItem>}
-                {user.role === 'pro' && <DropdownMenuItem onClick={() => router.push('/pro/dashboard')}>Pro Dashboard</DropdownMenuItem>}
+                {user.role === 'pro' && (
+                  <>
+                    <DropdownMenuItem onClick={() => router.push('/pro/dashboard')}>Pro Dashboard</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => router.push('/pro/activity')} data-testid="menu-item-activity">
+                      <Clock className="h-4 w-4 mr-2" /> Activity
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => router.push('/pro/notes')} data-testid="menu-item-notes">
+                      <FileText className="h-4 w-4 mr-2" /> Notes
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => router.push('/pro/score')} data-testid="menu-item-score">
+                      <TrendingUp className="h-4 w-4 mr-2" /> Score detail
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => goProTab('chat')} data-testid="menu-item-messages">
+                      <MessageSquare className="h-4 w-4 mr-2" /> Messages
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => goProTab('profile')} data-testid="menu-item-profile">
+                      <User className="h-4 w-4 mr-2" /> Profile
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => goProTab('analytics')} data-testid="menu-item-analytics">
+                      <BarChart2 className="h-4 w-4 mr-2" /> Analytics
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 {user.role === 'admin' && <DropdownMenuItem onClick={() => router.push('/admin/dashboard')}>Admin Dashboard</DropdownMenuItem>}
                 <DropdownMenuItem onClick={() => router.push('/notifications')}>Notifications {unread > 0 && <Badge className="ml-auto" variant="destructive">{unread}</Badge>}</DropdownMenuItem>
                 <DropdownMenuSeparator />
