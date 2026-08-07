@@ -6,7 +6,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Moon, Sun, Palette, Wrench, LogOut, ChevronDown, Bell, MessageSquare, Calendar, Users, BookOpen, Menu, X, Home, CreditCard, Clock, FileText, TrendingUp, User, BarChart2 } from 'lucide-react';
+import { Moon, Sun, Palette, Wrench, LogOut, ChevronDown, Bell, MessageSquare, Calendar, Users, BookOpen, Menu, X, Home, CreditCard, Clock, FileText, TrendingUp, User, BarChart2, FolderKanban, Filter } from 'lucide-react';
 import { useTheme, PALETTES } from '@/components/ThemeProvider';
 import { firePushForNewNotifications } from '@/lib/push';
 
@@ -185,6 +185,12 @@ export default function Header({ variant = 'client' }) {
                   <>
                     <DropdownMenuItem onClick={() => router.push('/pro/dashboard')}>Pro Dashboard</DropdownMenuItem>
                     <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => router.push('/pro/projects')} data-testid="menu-item-projects">
+                      <FolderKanban className="h-4 w-4 mr-2" /> Projects
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => router.push('/pro/leads-filter')} data-testid="menu-item-leads-filter">
+                      <Filter className="h-4 w-4 mr-2" /> Leads filter
+                    </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => router.push('/pro/activity')} data-testid="menu-item-activity">
                       <Clock className="h-4 w-4 mr-2" /> Activity
                     </DropdownMenuItem>

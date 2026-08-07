@@ -397,15 +397,7 @@ export default function ProDashboard() {
           </div>
         </Card>
 
-        {/* Quick links row — Projects, Leads Filter (Activity/Notes/Score/Messages/Profile/Analytics live in the header user menu) */}
-        <div className="flex flex-wrap gap-2 text-xs">
-          <Button size="sm" variant="outline" onClick={() => router.push('/pro/projects')} data-testid="quick-link-projects">
-            Projects
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => router.push('/pro/leads-filter')} data-testid="quick-link-leads-filter">
-            Leads filter
-          </Button>
-        </div>
+        {/* Quick links moved to the header user menu (Projects, Leads filter, Activity, Notes, Score, Messages, Profile, Analytics) */}
 
         <Tabs value={tab} onValueChange={setTab}>
           {/* Scrollable tabs — mobile friendly */}
