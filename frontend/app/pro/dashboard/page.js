@@ -15,7 +15,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Eye, FileText, Receipt, Coins, Star, Phone, Mail, MapPin, Plus, Trash2, ArrowRight, CheckCircle2, Lock, Calendar, MessageSquare, BarChart2, User, Shield, Clock, TrendingUp, Zap, Edit2, Save, X, Send, Flame, Sparkles, Download, Repeat, Pause, Play, FileStack, Camera, ImagePlus, ExternalLink } from 'lucide-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { Eye, FileText, Receipt, Coins, Star, Phone, Mail, MapPin, Plus, Trash2, ArrowRight, CheckCircle2, Lock, Calendar, MessageSquare, BarChart2, User, Shield, Clock, TrendingUp, Zap, Edit2, Save, X, Send, Flame, Sparkles, Download, Repeat, Pause, Play, FileStack, Camera, ImagePlus, ExternalLink, ChevronDown } from 'lucide-react';
 import { ZIPS } from '@/lib/zips';
 import { toast } from 'sonner';
 import { downloadDocPdf } from '@/lib/pdf';
@@ -390,23 +391,48 @@ export default function ProDashboard() {
           </div>
         </Card>
 
-        {/* Quick links row — Activity, Notes, Projects, Score, Leads Filter */}
+        {/* Quick links row — Projects, Leads Filter + "More" dropdown (Activity, Notes, Score, Messages, Profile, Analytics) */}
         <div className="flex flex-wrap gap-2 text-xs">
-          <Button size="sm" variant="outline" onClick={() => router.push('/pro/activity')} data-testid="quick-link-activity">
-            Activity
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => router.push('/pro/notes')} data-testid="quick-link-notes">
-            Notes {notes.length > 0 && <Badge variant="secondary" className="ml-1">{notes.length}</Badge>}
-          </Button>
           <Button size="sm" variant="outline" onClick={() => router.push('/pro/projects')} data-testid="quick-link-projects">
             Projects
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => router.push('/pro/score')} data-testid="quick-link-score">
-            Score detail
           </Button>
           <Button size="sm" variant="outline" onClick={() => router.push('/pro/leads-filter')} data-testid="quick-link-leads-filter">
             Leads filter
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" data-testid="pro-more-menu">
+                More
+                {(unreadMsgs > 0 || notes.length > 0) && (
+                  <Badge variant="secondary" className="ml-1">{unreadMsgs + notes.length}</Badge>
+                )}
+                <ChevronDown className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-52">
+              <DropdownMenuItem onClick={() => router.push('/pro/activity')} data-testid="menu-item-activity">
+                <Clock className="w-4 h-4 mr-2" /> Activity
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push('/pro/notes')} data-testid="menu-item-notes">
+                <FileText className="w-4 h-4 mr-2" /> Notes
+                {notes.length > 0 && <Badge variant="secondary" className="ml-auto">{notes.length}</Badge>}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push('/pro/score')} data-testid="menu-item-score">
+                <TrendingUp className="w-4 h-4 mr-2" /> Score detail
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setTab('chat')} data-testid="menu-item-messages">
+                <MessageSquare className="w-4 h-4 mr-2" /> Messages
+                {unreadMsgs > 0 && <Badge className="ml-auto bg-primary">{unreadMsgs}</Badge>}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setTab('profile')} data-testid="menu-item-profile">
+                <User className="w-4 h-4 mr-2" /> Profile
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setTab('analytics')} data-testid="menu-item-analytics">
+                <BarChart2 className="w-4 h-4 mr-2" /> Analytics
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         <Tabs value={tab} onValueChange={setTab}>
@@ -443,16 +469,11 @@ export default function ProDashboard() {
               <TabsTrigger value="recurring" className="whitespace-nowrap" data-testid="tab-recurring">
                 Recurring {recurring.length > 0 && <Badge variant="secondary" className="ml-1">{recurring.length}</Badge>}
               </TabsTrigger>
-              <TabsTrigger value="chat" className="whitespace-nowrap">
-                Messages {unreadMsgs > 0 && <Badge className="ml-1 bg-primary">{unreadMsgs}</Badge>}
-              </TabsTrigger>
               <TabsTrigger value="schedule" className="whitespace-nowrap">Schedule</TabsTrigger>
               <TabsTrigger value="map" className="whitespace-nowrap" data-testid="tab-map">Map</TabsTrigger>
               <TabsTrigger value="reviews" className="whitespace-nowrap">
                 Reviews {reviews.length > 0 && <Badge variant="secondary" className="ml-1">{reviews.length}</Badge>}
               </TabsTrigger>
-              <TabsTrigger value="analytics" className="whitespace-nowrap">Analytics</TabsTrigger>
-              <TabsTrigger value="profile" className="whitespace-nowrap">Profile</TabsTrigger>
             </TabsList>
           </div>
 
