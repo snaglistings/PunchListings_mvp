@@ -1,3 +1,5 @@
+import {validEstimate} from '@/lib/estimate-share.mjs';
+import {getUserFromRequest} from '@/lib/jwt';
 /**
  * GET / PATCH / DELETE /api/quotes/[id]
  *
@@ -8,12 +10,15 @@
 import { db, json, stripPwd, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
-export async function GET(_req, { params }) {
+export async function GET(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
     const q = await D.collection('quotes').findOne({ id });
     if (!q) return json({ error: 'not found' }, 404);
+    const actor=await getUserFromRequest(req,D);
+    const own=actor&&await D.collection('pro_profiles').findOne({id:q.proId,userId:actor.id});
+    if(!own&&!validEstimate(id,req.headers.get('x-estimate-token'),process.env.ESTIMATE_SHARE_SECRET))return json({error:'forbidden'},403);
     return json(stripPwd(q));
   } catch (err) {
     return json({ error: err.message }, 500);
@@ -29,6 +34,8 @@ export async function PATCH(req, { params }) {
     const D = await db();
     const existing = await D.collection('quotes').findOne({ id });
     if (!existing) return json({ error: 'not found' }, 404);
+    const actor=await getUserFromRequest(req,D);
+    if(!actor||!await D.collection('pro_profiles').findOne({id:existing.proId,userId:actor.id}))return json({error:'forbidden'},403);
     if (existing.status === 'approved') {
       return json({ error: 'Quote is approved (already converted to an invoice) and cannot be edited' }, 409);
     }
@@ -74,12 +81,14 @@ export async function PATCH(req, { params }) {
   }
 }
 
-export async function DELETE(_req, { params }) {
+export async function DELETE(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
     const q = await D.collection('quotes').findOne({ id });
     if (!q) return json({ error: 'not found' }, 404);
+    const actor=await getUserFromRequest(req,D);
+    if(!actor||!await D.collection('pro_profiles').findOne({id:q.proId,userId:actor.id}))return json({error:'forbidden'},403);
     if (q.status === 'approved') return json({ error: 'Approved quotes cannot be deleted' }, 409);
     await D.collection('quotes').deleteOne({ id });
     return json({ ok: true });
