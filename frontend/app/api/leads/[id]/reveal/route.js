@@ -1,3 +1,7 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {withDbTransaction} from '@/lib/mongodb';
+import {enqueueEmail} from '@/lib/email-queue.mjs';
+import {lowCreditCrossed} from '@/lib/phase4-events.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { sendLeadNotificationSms } from '@/lib/sms';
@@ -17,7 +21,9 @@ export async function POST(req, { params }) {
     const body = await req.json();
     const { proId } = body;
     const D = await db();
-    const pro = await D.collection('pro_profiles').findOne({ id: proId });
+    const actor=await getUserFromRequest(req,D);
+    if(!actor||actor.role!=='pro'||typeof proId!=='string')return json({error:'forbidden'},403);
+    const pro = await D.collection('pro_profiles').findOne({ id: proId,userId:actor.id });
     const settings = await D.collection('settings').findOne({ id: 'global' });
     const lead = await D.collection('leads').findOne({ id });
     if (!lead) return json({ error: 'lead not found' }, 404);
@@ -39,41 +45,26 @@ export async function POST(req, { params }) {
     if (lead.status === 'closed' || (lead.revealedBy || []).length >= MAX_UNLOCKS) {
       return json({ error: 'lead is closed (max unlocks reached)', closed: true }, 409);
     }
-    await D.collection('pro_profiles').updateOne({ id: proId }, { $inc: { credits: -cost } });
-
-    // Compute next unlock count to decide if we should close
-    const nextCount = (lead.revealedBy || []).length + 1;
-    const nextStatus = nextCount >= MAX_UNLOCKS ? 'closed' : 'revealed';
-    await D.collection('leads').updateOne(
-      { id },
-      { $addToSet: { revealedBy: proId }, $set: { status: nextStatus, ...(nextStatus === 'closed' ? { closedAt: new Date() } : {}) } }
-    );
-    const updatedPro = await D.collection('pro_profiles').findOne({ id: proId });
-    const updatedLead = await D.collection('leads').findOne({ id });
-    await D.collection('credits_transactions').insertOne({ id: uuidv4(), proId, leadId: id, amount: -cost, type: 'reveal', createdAt: new Date() });
-
-    // ── Auto credit recharge ─────────────────────────────────────────────
-    // If pro opted-in (autoRecharge.enabled) and balance dropped below threshold,
-    // top up by `amount` credits (mock payment — uses stored payment method).
-    if (pro.autoRecharge?.enabled && updatedPro.credits < (pro.autoRecharge.threshold || 5)) {
-      const rechargeAmt = Math.max(1, Number(pro.autoRecharge.amount) || 20);
-      const PRICE_PER_CREDIT = 1.50;
-      const rechargeCost = Math.round(rechargeAmt * PRICE_PER_CREDIT * 100) / 100;
-      await D.collection('pro_profiles').updateOne({ id: proId }, { $inc: { credits: rechargeAmt } });
-      await D.collection('credits_transactions').insertOne({
-        id: uuidv4(), proId, amount: rechargeAmt, type: 'auto_recharge',
-        cost: rechargeCost, status: 'paid',
-        paymentMethodId: pro.autoRecharge.paymentMethodId || 'mock_card',
-        createdAt: new Date(),
-      });
-      await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: pro.userId, type: 'credit',
-        title: `Auto-recharged ${rechargeAmt} credits`,
-        body: `Balance dropped below threshold — added ${rechargeAmt} credits ($${rechargeCost}).`,
-        link: '/credits', read: false, createdAt: new Date(),
-      });
-    }
-
+    if(!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(MAX_UNLOCKS)||MAX_UNLOCKS<=0)return json({error:'invalid credit configuration'},503);
+    const result=await withDbTransaction(async(D,session)=>{
+      const current=await D.collection('leads').findOne({id},{session});
+      const wallet=await D.collection('pro_profiles').findOne({id:proId,userId:actor.id},{session});
+      if(!current||!wallet)return {error:'not found',code:404};
+      if((current.revealedBy||[]).includes(proId))return {already:true,updatedLead:current,updatedPro:wallet};
+      if(['closed','cancelled'].includes(current.status)||(current.revealedBy||[]).length>=MAX_UNLOCKS)return {error:'lead closed',code:409};
+      if(!Number.isSafeInteger(wallet.credits)||wallet.credits<cost)return {error:'not enough credits',code:402};
+      const nextCount=(current.revealedBy||[]).length+1,nextStatus=nextCount>=MAX_UNLOCKS?'closed':'revealed';
+      const txnId=uuidv4();
+      await D.collection('pro_profiles').updateOne({_id:wallet._id},{$inc:{credits:-cost}},{session});
+      await D.collection('leads').updateOne({_id:current._id},{$addToSet:{revealedBy:proId},$set:{status:nextStatus,...(nextStatus==='closed'?{closedAt:new Date()}:{})}},{session});
+      await D.collection('credits_transactions').insertOne({id:txnId,proId,leadId:id,amount:-cost,type:'reveal',createdAt:new Date()},{session});
+      if(process.env.TRANSACTIONAL_EMAIL_ENABLED==='true'&&lowCreditCrossed(wallet.credits,wallet.credits-cost))await enqueueEmail(D,{name:'low-credit-balance',eventId:txnId,userId:actor.id,path:'/pro/wallet'},session);
+      return {nextCount,nextStatus,updatedLead:await D.collection('leads').findOne({id},{session}),updatedPro:await D.collection('pro_profiles').findOne({id:proId},{session})};
+    });
+    if(result.error)return json({error:result.error},result.code);
+    if(result.already)return json({ok:true,alreadyRevealed:true,lead:stripPwd(result.updatedLead),pro:stripPwd(result.updatedPro)});
+    const {nextCount,nextStatus,updatedLead,updatedPro}=result;
+    // Mock auto-recharge intentionally retired: no credits without verified payment.
     // Mock SMS: notify pro that they've unlocked a lead contact
     const proUser = await D.collection('users').findOne({ id: pro.userId });
     if (proUser?.phone || updatedLead?.phone) {
