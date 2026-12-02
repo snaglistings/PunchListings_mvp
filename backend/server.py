@@ -100,6 +100,16 @@ def _get_jwt_payload(request: Request):
         return None
 
 
+async def _authenticated_user(request: Request):
+    payload = _get_jwt_payload(request)
+    if not payload or not isinstance(payload.get("sub"), str):
+        return None
+    user = await get_mongo()["users"].find_one({"id": payload["sub"]})
+    if not user or payload.get("tv", 0) != user.get("tokenVersion", 0):
+        return None
+    return user
+
+
 @app.post("/api/classify-job")
 async def classify_job(request: Request):
     user = _get_jwt_payload(request)
@@ -180,6 +190,9 @@ async def list_packages():
 @app.post("/api/credits/checkout")
 async def create_checkout(request: Request):
     try:
+        user = await _authenticated_user(request)
+        if not user:
+            return Response(content='{"error":"authentication required"}', status_code=401, media_type="application/json")
         body = await request.json()
         package_id = body.get("packageId", "")
         pro_id = body.get("proId", "")
@@ -194,6 +207,8 @@ async def create_checkout(request: Request):
             )
         if not pro_id:
             return Response(content='{"error":"proId required"}', status_code=400, media_type="application/json")
+        if not isinstance(pro_id, str) or not await get_mongo()["pro_profiles"].find_one({"id": pro_id, "userId": user["id"]}):
+            return Response(content='{"error":"profile not found"}', status_code=404, media_type="application/json")
         if not origin_url:
             return Response(content='{"error":"originUrl required"}', status_code=400, media_type="application/json")
 
@@ -258,15 +273,20 @@ async def create_checkout(request: Request):
 @app.get("/api/credits/checkout/status/{session_id}")
 async def checkout_status(request: Request, session_id: str):
     try:
+        user = await _authenticated_user(request)
+        if not user:
+            return Response(content='{"error":"authentication required"}', status_code=401, media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         sc = StripeCheckout(api_key=stripe_key, webhook_url="")
-        status = await sc.get_checkout_status(session_id)
 
         D = get_mongo()
         txn = await D["payment_transactions"].find_one({"sessionId": session_id})
         if not txn:
             return Response(content=_json.dumps({"error": "transaction not found"}), status_code=404, media_type="application/json")
 
+        if not await D["pro_profiles"].find_one({"id": txn["proId"], "userId": user["id"]}):
+            return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
+        status = await sc.get_checkout_status(session_id)
         already_credited = txn.get("paymentStatus") == "paid"
 
         if status.payment_status == "paid" and not already_credited:
