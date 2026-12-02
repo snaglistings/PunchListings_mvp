@@ -1,3 +1,4 @@
+import {notifyJobUser,notifyJobPosted} from '@/lib/job-email';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import { getDb } from '@/lib/mongodb';
@@ -40,12 +41,14 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const D = await db();
+    const actor=await getUserFromRequest(req,D);
+    if(actor && actor.role!=='client') return json({error:'forbidden'},403);
     const services = await D.collection('services').find({}).toArray();
     const svc = services.find(s => s.id === body.serviceId || s.slug === body.serviceSlug);
 
     const job = {
       id:          uuidv4(),
-      clientId:    body.clientId    || null,
+      clientId:    actor?.id || null,
       clientName:  body.clientName  || body.name || 'Anonymous',
       title:       body.title       || (svc ? svc.name : 'Home Service Job'),
       description: body.description || body.details || '',
@@ -62,6 +65,7 @@ export async function POST(req) {
       createdAt:   new Date(),
     };
     await D.collection('jobs').insertOne(job);
+    if(actor) await notifyJobPosted(D,job).catch(()=>console.warn('[email] job event failed'));
     return json({ ok: true, job: stripPwd(job) }, 201);
   } catch (err) {
     return json({ error: err.message }, 500);
