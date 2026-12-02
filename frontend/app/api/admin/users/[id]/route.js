@@ -56,6 +56,8 @@ export async function PUT(req, { params }) {
         const conflict = await D.collection('users').findOne({ email: emailLower, id: { $ne: id } });
         if (conflict) return json({ error: 'email already in use by another account' }, 409);
         userPatch.email = emailLower;
+        userPatch.emailVerified = false;
+        userPatch.emailVerifiedAt = null;
       }
     }
 
@@ -73,6 +75,7 @@ export async function PUT(req, { params }) {
 
     if (user.role === 'pro') {
       const patch = { ...profilePatch };
+      if (userPatch.emailVerified === false) { patch.email = userPatch.email; patch.verifiedEmail = false; }
       // Propagate ownerName from name change
       if (userPatch.name) patch.ownerName = userPatch.name;
       // sameAsHomeAddress logic
@@ -86,7 +89,7 @@ export async function PUT(req, { params }) {
       for (const key of ['proInsurances', 'proLicenses', 'proCertificates']) {
         if (patch[key] !== undefined && !Array.isArray(patch[key])) patch[key] = [];
       }
-      if (hasProfileKeys || userPatch.name) {
+      if (hasProfileKeys || userPatch.name || userPatch.emailVerified === false) {
         await D.collection('pro_profiles').updateOne({ userId: id }, { $set: patch });
       }
     } else if (user.role === 'client') {
