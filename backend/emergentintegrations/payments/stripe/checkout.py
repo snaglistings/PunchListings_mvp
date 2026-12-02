@@ -35,6 +35,12 @@ class CheckoutSessionResponse:
 class CheckoutStatusResponse:
     status: str
     payment_status: str
+    session_id: str
+    amount_total: int
+    currency: str
+    livemode: bool
+    mode: str
+    metadata: dict
 
 
 @dataclass
@@ -92,6 +98,9 @@ class StripeCheckout:
         return CheckoutStatusResponse(
             status=session.status,
             payment_status=session.payment_status,
+            session_id=session.id, amount_total=session.amount_total,
+            currency=session.currency, livemode=session.livemode,
+            mode=session.mode, metadata=dict(session.metadata or {}),
         )
 
     async def handle_webhook(self, body: bytes, sig: str) -> Optional[WebhookEvent]:
@@ -99,11 +108,10 @@ class StripeCheckout:
         if self._webhook_secret:
             event = s.Webhook.construct_event(body, sig, self._webhook_secret)
         else:
-            import json
-            event = json.loads(body)
+            raise ValueError('webhook secret required')
 
         event_type = event.get("type") if isinstance(event, dict) else event["type"]
-        if event_type == "checkout.session.completed":
+        if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
             obj = (
                 event.get("data", {}).get("object", {})
                 if isinstance(event, dict)
