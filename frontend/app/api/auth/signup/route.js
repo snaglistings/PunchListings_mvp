@@ -1,3 +1,4 @@
+import {issueVerification} from '@/lib/email-verification';
 import { sendTransactional } from '@/lib/transactional-email';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
@@ -35,7 +36,7 @@ export async function POST(req) {
       ...(firstName ? { firstName } : {}),
       ...(lastName  ? { lastName  } : {}),
       ...(phone     ? { phone     } : {}),
-      isModerator: false,
+      isModerator: false, emailVerified: false,
       acceptedTos:        acceptedTos        ? { at: now, version: '2026-01-01' } : null,
       acceptedPrivacy:    acceptedPrivacy    ? { at: now, version: '2026-01-01' } : null,
       acceptedGuidelines: null,
@@ -64,7 +65,7 @@ export async function POST(req) {
         lat: (z.lat || ATLANTA_CENTER.lat) + (Math.random() - 0.5) * 0.01,
         lng: (z.lng || ATLANTA_CENTER.lng) + (Math.random() - 0.5) * 0.01,
         hourlyRate: 75, rating: 0, reviewsCount: 0, hireCount: 0, badges: ['Rising Star'],
-        portfolio: [], verifiedPhone: false, verifiedEmail: true, responseHours: 24, completeness: 40,
+        portfolio: [], verifiedPhone: false, verifiedEmail: false, responseHours: 24, completeness: 40,
         credits: 20,
         proInsurances: [], proLicenses: [], proCertificates: [],
         createdAt: new Date()
@@ -117,6 +118,7 @@ export async function POST(req) {
     }
 
     await sendTransactional({name:role === 'pro' ? 'welcome-pro' : 'welcome-homeowner',eventId:id,to:user.email,firstName:firstName || displayName,path:role === 'pro' ? '/pro/dashboard' : '/'}).catch(() => console.warn('[email] welcome event failed'));
+    await issueVerification(D,user).catch(()=>console.warn('[email] verification request failed'));
     const accessToken = signAccessToken(user);
     const refreshToken = signRefreshToken(user);
     const cleanUser = stripPwd(user);
