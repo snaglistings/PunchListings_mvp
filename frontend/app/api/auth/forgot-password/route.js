@@ -1,6 +1,7 @@
 import { db } from '@/lib/api-helpers';
 import { NextResponse } from 'next/server';
 import { sendEmail } from '@/lib/email';
+import { sendTransactional } from '@/lib/transactional-email';
 import {
   generateResetToken, hashToken, ensureAuthIndexes, RESET_TOKEN_TTL_MS,
 } from '@/lib/auth-security';
@@ -20,6 +21,8 @@ export async function POST(req) {
 
     const user = await D.collection('users').findOne({ email: normalizedEmail });
     if (user) {
+      const origin = new URL(process.env.APP_ORIGIN);
+      if (origin.protocol !== 'https:' || origin.username || origin.password) return NextResponse.json({ok:true});
       const token = generateResetToken();
       const tokenHash = hashToken(token);
       const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
@@ -32,10 +35,12 @@ export async function POST(req) {
         createdAt: new Date(),
       });
 
-      // Build reset link from request origin
-      const origin = req.headers.get('origin') || `https://${req.headers.get('host') || 'punchlistings.local'}`;
-      const link = `${origin}/reset-password?token=${token}`;
-
+      const path = '/reset-password?token=' + encodeURIComponent(token);
+      const link = new URL(path,origin).href;
+      if (process.env.TRANSACTIONAL_EMAIL_ENABLED === 'true') {
+        await sendTransactional({name:'password-reset',eventId:tokenHash,to:user.email,firstName:user.firstName,path}).catch(() => console.warn('[email] reset event failed'));
+        return NextResponse.json({ok:true});
+      }
       await sendEmail({
         to: user.email,
         subject: 'Punchlistings: reset your password',
