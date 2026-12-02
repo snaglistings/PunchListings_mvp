@@ -1,6 +1,7 @@
 import {enqueueEmail} from './email-queue.mjs';
 import {sendTransactional} from './transactional-email';
-export const jobEmailNames=['new-job-alert','job-match','job-posted','quote-received','quote-accepted','appointment-confirmed','appointment-reminder','new-message','job-completed','review-request'];
+import {phase4Names,disputeAccess,receiptEvent} from './phase4-events.mjs';
+export const jobEmailNames=[...phase4Names,'new-job-alert','job-match','job-posted','quote-received','quote-accepted','appointment-confirmed','appointment-reminder','new-message','job-completed','review-request'];
 export async function notifyJobUser(D,userId,name,eventId,path) {
  if(process.env.TRANSACTIONAL_EMAIL_ENABLED!=='true'||!userId||!jobEmailNames.includes(name)) return;
  const user=await D.collection('users').findOne({id:userId,emailVerified:true});
@@ -25,6 +26,21 @@ export async function notifyJobPosted(D,job) {
 export async function deliverJobEmail(D,row){
  const user=await D.collection('users').findOne({id:row.userId,emailVerified:true});
  if(!user||user.emailPreferences?.[row.name]!==true)return {status:'skipped'};
+ if(!jobEmailNames.includes(row.name))return {status:'skipped'};
+ if(row.name==='dispute-opened'||row.name==='dispute-resolved'){
+ const dispute=await D.collection('disputes').findOne({id:row.eventId});
+ const pro=dispute&&await D.collection('pro_profiles').findOne({id:dispute.proId});
+ if(!dispute||!['client','pro'].includes(user.role)||!disputeAccess(user,dispute,pro))return {status:'skipped'};
+ }
+ if(row.name==='credit-purchase'){
+ const order=await D.collection('payment_transactions').findOne({sessionId:row.eventId});
+ const pro=order&&await D.collection('pro_profiles').findOne({id:order.proId});
+ if(receiptEvent(order,pro)?.userId!==user.id||user.role!=='pro')return {status:'skipped'};
+ }
+ if(row.name==='low-credit-balance'){
+ const pro=await D.collection('pro_profiles').findOne({userId:user.id});
+ if(user.role!=='pro'||!pro||!Number.isSafeInteger(pro.credits)||pro.credits>5)return {status:'skipped'};
+ }
  if(row.name==='appointment-reminder'){
  const split=row.eventId.indexOf(':');
  const appointment=await D.collection('appointments').findOne({id:row.eventId.slice(0,split),status:'confirmed',startsAt:new Date(row.eventId.slice(split+1))});
