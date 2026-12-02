@@ -1,3 +1,4 @@
+import {appointmentInstant} from '@/lib/appointment-time.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { sendAppointmentSms } from '@/lib/sms';
@@ -51,7 +52,10 @@ export async function POST(req) {
       if (overlap) return json({ error: 'time slot conflicts with an existing appointment' }, 409);
     }
 
+    let startsAt=null;
+    if(body.utcOffset!==undefined){try{startsAt=appointmentInstant(date,startTime,body.utcOffset);}catch{return json({error:'Invalid appointment UTC offset'},400);}}
     const appt = {
+      startsAt, utcOffset:body.utcOffset||null,
       id: uuidv4(), proId, clientId: effectiveClientId, clientName: effectiveClientName,
       slotId: slotId || null, leadId: leadId || null, jobId: jobId || null,
       date, startTime, endTime: endT,
