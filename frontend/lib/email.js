@@ -14,7 +14,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments }) 
   const sender = from || DEFAULT_FROM;
   const htmlBody = html || (body ? `<pre style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body)}</pre>` : '');
   const log = {
-    to, from: sender, subject, body: body || html || '',
+    to, from: sender, subject,
     status: 'sent', createdAt: new Date().toISOString(),
     mock: !resend, provider: resend ? 'resend' : 'mock',
   };
@@ -32,21 +32,21 @@ export async function sendEmail({ to, subject, body, html, from, attachments }) 
       const res = await resend.emails.send(payload);
       if (res?.error) {
         log.status = 'error';
-        log.error = res.error.message || String(res.error);
+        log.error = 'provider_rejected';
         console.error('[EMAIL Resend error]', log.error);
       } else {
         msgId = res?.data?.id;
       }
     } catch (e) {
       log.status = 'error';
-      log.error = e.message;
-      console.error('[EMAIL Resend exception]', e.message);
+      log.error = 'provider_exception';
+      console.error('[EMAIL Resend exception]');
     }
   } else {
     msgId = '<' + Math.random().toString(36).slice(2) + '@punchlistings.mock>';
     const attNote = Array.isArray(attachments) && attachments.length
       ? ` | Attachments: ${attachments.map(a => a.filename).join(', ')}` : '';
-    console.log(`[EMAIL MOCK] To: ${to} | Subject: "${subject}" | msgId: ${msgId}${attNote}`);
+    console.log('[EMAIL MOCK] message simulated');
   }
 
   log.msgId = msgId || null;
