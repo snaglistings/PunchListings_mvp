@@ -1,9 +1,10 @@
+import {schedulerAuthorized} from '@/lib/scheduler-auth.mjs';
 import {db,json} from '@/lib/api-helpers';
 import {requireAdmin} from '@/lib/rbac';
 import {notifyJobUser} from '@/lib/job-email';
 export async function POST(req){
  const D=await db();
- if(!await requireAdmin(req,D))return json({error:'forbidden'},403);
+ if(!schedulerAuthorized(req.headers.get('authorization'),process.env.EMAIL_SCHEDULER_SECRET)&&!await requireAdmin(req,D))return json({error:'forbidden'},403);
  // Only explicitly stored UTC timestamps; never guess timezone from local date.
  const now=new Date(),until=new Date(now.getTime()+86400000);
  const rows=await D.collection('appointments').find({status:'confirmed',startsAt:{$gt:now,$lte:until}}).sort({startsAt:1}).limit(100).toArray();
