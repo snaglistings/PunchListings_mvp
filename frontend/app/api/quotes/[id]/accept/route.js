@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {notifyJobUser} from '@/lib/job-email';
 /**
  * POST /api/quotes/[id]/accept
  *
@@ -15,6 +17,10 @@ export async function POST(req, { params }) {
     const D = await db();
     const q = await D.collection('quotes').findOne({ id });
     if (!q) return json({ error: 'not found' }, 404);
+    const actor=await getUserFromRequest(req,D);
+    const linkedJob=q.leadId ? await D.collection('jobs').findOne({leadId:q.leadId,assignedProId:q.proId}) : null;
+    if(!actor||actor.role!=='client'||!linkedJob||linkedJob.clientId!==actor.id) return json({error:'forbidden'},403);
+
 
     const historyEntry = {
       id: uuidv4(),
@@ -43,6 +49,7 @@ export async function POST(req, { params }) {
     // Notify the pro
     const pro = await D.collection('pro_profiles').findOne({ id: updated.proId });
     if (pro) {
+      await notifyJobUser(D,pro.userId,'quote-accepted',q.id,'/pro/dashboard?tab=quotes').catch(()=>{});
       await D.collection('notifications').insertOne({
         id: uuidv4(), userId: pro.userId, type: 'quote',
         title: 'Estimate accepted',
