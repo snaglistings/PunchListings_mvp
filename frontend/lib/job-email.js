@@ -10,7 +10,10 @@ export async function notifyJobUser(D,userId,name,eventId,path) {
 export async function notifyJobPosted(D,job) {
  await notifyJobUser(D,job.clientId,'job-posted',job.id,'/client/dashboard?tab=jobs');
  if(!job.zip||!job.skills?.length) return;
- const pros=await D.collection('pro_profiles').find({zip:job.zip,services:{$in:job.skills}}).limit(25).toArray();
+ const keys=job.skills.filter(s=>typeof s==='string').slice(0,50);
+ const services=await D.collection('services').find({$or:[{id:{$in:keys}},{slug:{$in:keys}}]}).toArray();
+ if(!services.length)return;
+ const pros=await D.collection('pro_profiles').find({zip:job.zip,$or:[{services:{$in:services.map(s=>s.slug)}},{serviceIds:{$in:services.map(s=>s.id)}}]}).sort({id:1}).limit(25).toArray();
  for(const pro of pros) {
  const user=await D.collection('users').findOne({id:pro.userId,role:'pro',emailVerified:true});
  if(!user) continue;
