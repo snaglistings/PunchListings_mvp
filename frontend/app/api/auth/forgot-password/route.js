@@ -31,6 +31,7 @@ export async function POST(req) {
       await D.collection('password_reset_tokens').insertOne({
         tokenHash,
         userId: user.id,
+        tokenVersion: user.tokenVersion ?? 0,
         used: false,
         expiresAt,
         createdAt: new Date(),
