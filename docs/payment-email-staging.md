@@ -1,0 +1,9 @@
+# Payment and email staging
+This branch combines PR #3 and the changed files from PR #1, not a merge into main. Original PRs remain draft.
+Use a separate Replit project and dedicated MongoDB Atlas cluster or replica set with test-only credentials. Do not use production data or credentials. Set APP_ORIGIN to the staging HTTPS origin, STRIPE_MODE=test, Stripe test API and signing secrets, DB_NAME=punchlistings_staging, TRANSACTIONAL_EMAIL_ENABLED=false. Set STAGING_MONGO_URL to the isolated test cluster, CONFIRM_STAGING=true only for explicit test runs. Test user must be permitted to create/drop randomly named punchlistings_test_* databases. Tests never contact Stripe or Resend.
+From backend: python -m unittest discover -s tests -p 'test_payment_settlement.py' -v
+Then: python -m unittest discover -s tests -p 'test_settlement_staging.py' -v
+From frontend: node --test tests/transactional-templates.test.mjs tests/auth-email-rate.test.mjs tests/auth-phase2.test.mjs tests/job-email.test.mjs tests/phase3-behavior.test.mjs tests/phase4-behavior.test.mjs
+Run npm ci and npm run build in isolated checkout.
+Legacy report: from backend python reconcile_legacy_payments.py (read-only). Review provider records, ledger and balances manually; never replay old paid rows blindly.
+Release gates: test signed Stripe webhook, simultaneous status polling, wrong amount/currency/mode, duplicate event, interrupted settlement, receipt opt-in and verified recipient, low balance lead reveal/admin adjustment, dispute authorization, scheduler, real test email to controlled inbox. Verify indexes on actual staging data; duplicates require manual reconciliation. Remaining credit mutation routes and admin audit/idempotency need review. Existing UI and legacy checkout compatibility require testing. No deployment or production data changes authorized.
