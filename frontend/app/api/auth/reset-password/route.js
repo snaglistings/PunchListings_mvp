@@ -1,3 +1,4 @@
+import { sendTransactional } from '@/lib/transactional-email';
 import { db } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
@@ -56,7 +57,9 @@ export async function POST(req) {
     await clearFailedAttempts(D, attemptIdentifier(user.email, ip)).catch(() => {});
 
     // Confirmation email
-    await sendEmail({
+    if (process.env.TRANSACTIONAL_EMAIL_ENABLED === 'true') {
+      await sendTransactional({name:'security-alert',eventId:'password-change:'+tokenHash,to:user.email,firstName:user.firstName,path:'/forgot-password'}).catch(()=>{});
+    } else await sendEmail({
       to: user.email,
       subject: 'Punchlistings: your password was changed',
       body: `Hi,\n\nYour Punchlistings password was just changed. If this wasn't you, please contact support immediately.\n\n– Punchlistings Security`,
