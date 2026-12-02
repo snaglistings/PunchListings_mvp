@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {notifyJobUser,notifyJobPosted} from '@/lib/job-email';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { broadcastToRoom } from '@/lib/chat-events';
@@ -19,6 +21,9 @@ export async function POST(req) {
     }
     const D = await db();
 
+    const actor=await getUserFromRequest(req,D);
+    const authorizedRoom=await D.collection('chat_rooms').findOne({id:roomId,participants:actor?.id || null});
+    if(!actor||actor.id!==senderId||actor.role!==senderRole||!authorizedRoom) return json({error:'forbidden'},403);
     // ── First-message lead-unlock gate (pros only) ──────────────────────────
     // If the sender is a pro AND the chat room is tied to a specific lead AND
     // the pro has not yet revealed that lead, block the message and surface a
@@ -80,6 +85,7 @@ export async function POST(req) {
       });
     }
 
+    for(const recipient of authorizedRoom.participants.filter(p=>p!==actor.id)) await notifyJobUser(D,recipient,'new-message',msg.id,'/chat?room='+encodeURIComponent(roomId)).catch(()=>{});
     // Broadcast to all SSE subscribers in this room (real-time delivery)
     // Strip MongoDB _id before broadcasting
     const { _id, ...msgForBroadcast } = msg;
