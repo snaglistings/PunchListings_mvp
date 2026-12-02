@@ -1,3 +1,4 @@
+import { allowAuthEmail } from '@/lib/auth-email-rate.mjs';
 import { db } from '@/lib/api-helpers';
 import { NextResponse } from 'next/server';
 import { sendEmail } from '@/lib/email';
@@ -11,11 +12,11 @@ import {
 export async function POST(req) {
   try {
     const body = await req.json();
-    const normalizedEmail = ((body?.email) || '').toLowerCase();
+    const normalizedEmail = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const D = await db();
     await ensureAuthIndexes(D);
 
-    if (!normalizedEmail) {
+    if (!normalizedEmail || normalizedEmail.length > 254 || !await allowAuthEmail(D,'reset',normalizedEmail)) {
       return NextResponse.json({ ok: true });
     }
 
