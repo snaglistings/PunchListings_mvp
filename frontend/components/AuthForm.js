@@ -73,7 +73,9 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       {/* Left panel — brand */}
       <div className="hidden lg:flex flex-col relative overflow-hidden bg-[#0d25c7]">
         <img
-          src="https://static.prod-images.emergentagent.com/jobs/c6aeb2f5-8a2b-4cc8-8cd1-c0f98c3d38ac/images/b7399c1fc89e10b59285a581a769e6f7d121b709b99a49d533bbf7a976d5eb1f.png"
+          src={role === 'admin'
+            ? '/images/blue-collar-workers.jpg'
+            : 'https://static.prod-images.emergentagent.com/jobs/c6aeb2f5-8a2b-4cc8-8cd1-c0f98c3d38ac/images/b7399c1fc89e10b59285a581a769e6f7d121b709b99a49d533bbf7a976d5eb1f.png'}
           alt=""
           className="absolute inset-0 w-full h-full object-cover opacity-30"
         />
