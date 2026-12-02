@@ -1,3 +1,4 @@
+import {appointmentInstant} from '@/lib/appointment-time.mjs';
 import {getUserFromRequest} from '@/lib/jwt';
 import {notifyJobUser,notifyJobPosted} from '@/lib/job-email';
 import { db, json, stripPwd } from '@/lib/api-helpers';
@@ -124,6 +125,10 @@ export async function PATCH(req, { params }) {
       }
     }
 
+    if(updates.date||updates.startTime){
+      try {updates.startsAt=appointmentInstant(updates.date||appt.date,updates.startTime||appt.startTime,body.utcOffset);updates.utcOffset=body.utcOffset;}
+      catch {return json({error:'Valid UTC offset required for rescheduling'},400);}
+    }
     await D.collection('appointments').updateOne({ id }, { $set: updates });
     const updated = await D.collection('appointments').findOne({ id });
     if(updated.status==='confirmed'&&(appt.status!=='confirmed'||appt.date!==updated.date||appt.startTime!==updated.startTime)) {
