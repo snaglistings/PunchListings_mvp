@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {notifyJobUser,notifyJobPosted} from '@/lib/job-email';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { getDb } from '@/lib/mongodb';
 import { sendEmail } from '@/lib/email';
@@ -31,12 +33,18 @@ export async function PATCH(req, { params }) {
     const job = await D.collection('jobs').findOne({ id });
     if (!job) return json({ error: 'job not found' }, 404);
 
+    const actor=await getUserFromRequest(req,rawDb);
+    if(!actor||actor.role!=='client'||actor.id!==job.clientId) return json({error:'forbidden'},403);
     const patch = { status };
     if (proId) patch.assignedProId = proId;
     if (status === 'completed') patch.completedAt = new Date();
     if (status === 'cancelled') patch.cancelledAt = new Date();
     await D.collection('jobs').updateOne({ id }, { $set: patch });
 
+    if(status==='completed' && job.status!=='completed' && job.assignedProId && !proId) {
+      await notifyJobUser(D,job.clientId,'job-completed',id,'/client/dashboard?tab=jobs').catch(()=>{});
+      await notifyJobUser(D,job.clientId,'review-request',id,'/client/dashboard?tab=jobs').catch(()=>{});
+    }
     // ── Hire event ────────────────────────────────────────────────────────
     if (HIRE_STATUSES.has(status)) {
       const resolvedProId = proId || job.assignedProId;
