@@ -1,3 +1,4 @@
+import { sendTransactional } from '@/lib/transactional-email';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
@@ -115,6 +116,7 @@ export async function POST(req) {
       await D.collection('client_profiles').insertOne(profile);
     }
 
+    await sendTransactional({name:role === 'pro' ? 'welcome-pro' : 'welcome-homeowner',eventId:id,to:user.email,firstName:firstName || displayName,path:role === 'pro' ? '/pro/dashboard' : '/'}).catch(() => console.warn('[email] welcome event failed'));
     const accessToken = signAccessToken(user);
     const refreshToken = signRefreshToken(user);
     const cleanUser = stripPwd(user);
