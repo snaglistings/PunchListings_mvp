@@ -33,7 +33,7 @@ export default function SharePage() {
     setLoading(true);
     try {
       const url = kind === 'invoice' ? `/api/invoices/${id}` : `/api/quotes/${id}`;
-      const r = await fetch(url);
+      const r = await fetch(url,{headers:{'x-estimate-token':new URLSearchParams(window.location.hash.slice(1)).get('token')||''},cache:'no-store'});
       if (!r.ok) { setDoc(null); return; }
       const d = await r.json();
       setDoc(d);
@@ -52,7 +52,7 @@ export default function SharePage() {
       const url = kind === 'invoice' ? `/api/invoices/${id}/accept` : `/api/quotes/${id}/accept`;
       const r = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','x-estimate-token':new URLSearchParams(window.location.hash.slice(1)).get('token')||'' },
         body: JSON.stringify({ actorRole: 'client', actorName: doc?.clientName }),
       });
       if (r.ok) { toast.success('Accepted — the pro has been notified'); load(); }
