@@ -77,7 +77,24 @@ try {
   const publicContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await publicContext.newPage();
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base);
+  // Delay the media API to reproduce the initial-load flash.
+  let releaseMedia;
+  const mediaGate = new Promise(resolve => { releaseMedia = resolve; });
+  await page.route('**/api/landing-media', async route => {
+    await mediaGate;
+    await route.continue();
+  });
+  try {
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('hero-search-card').waitFor({ state: 'visible' });
+    const background = page.getByTestId('landing-media-background');
+    assert.equal(await background.locator('img, video').count(), 0,
+      'no fallback image or video while configured media is loading');
+    assert.equal(await page.getByTestId('hero-zip-input').isEnabled(), true);
+  } finally {
+    releaseMedia();
+  }
+  await page.unroute('**/api/landing-media');
   await page.getByTestId('hero-service-select').click();
   await page.getByRole('option', { name: 'Plumbing', exact: true }).click();
   await page.getByTestId('hero-zip-input').fill('30309');

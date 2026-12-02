@@ -3,15 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_LANDING_MEDIA_SETTINGS } from '@/lib/landing-media-shared';
 
-const EXISTING_HERO_FALLBACK = 'https://static.prod-images.emergentagent.com/jobs/c6aeb2f5-8a2b-4cc8-8cd1-c0f98c3d38ac/images/efc474d3a86e95a57b663b2945ca1a44bcb25d724c61d759714ea5983bfb22a9.png';
-
 function mediaUrl(item) {
   return item?.mediaUrl || item?.url || '';
 }
 
 function MediaLayer({
   item,
-  fallbackImage,
   settings,
   isCurrent,
   zoom,
@@ -39,17 +36,7 @@ function MediaLayer({
     });
   }, [shouldPlay, item?.id, videoRef, onVideoFailure]);
 
-  if (!item || (isVideo && videoFailed)) {
-    return (
-      <img
-        src={item?.thumbnailUrl || fallbackImage || EXISTING_HERO_FALLBACK}
-        alt=""
-        aria-hidden="true"
-        className={`h-full w-full object-cover ${zoom ? 'hero-media-zoom' : ''}`}
-        style={{ objectPosition: position }}
-      />
-    );
-  }
+  if (!item || (isVideo && videoFailed)) return null;
 
   if (isVideo) {
     return (
@@ -59,11 +46,10 @@ function MediaLayer({
           if (videoRef) videoRef.current = node;
         }}
         src={mediaUrl(item)}
-        poster={item.thumbnailUrl || fallbackImage || EXISTING_HERO_FALLBACK}
         muted
         playsInline
         autoPlay={false}
-        preload={isCurrent ? 'metadata' : 'none'}
+        preload={isCurrent ? 'auto' : 'none'}
         onEnded={onVideoEnded}
         onTimeUpdate={onVideoTime}
         onError={() => {
@@ -85,7 +71,7 @@ function MediaLayer({
 
   return (
     <img
-      src={mediaUrl(item) || fallbackImage || EXISTING_HERO_FALLBACK}
+      src={mediaUrl(item)}
       alt=""
       aria-hidden="true"
       loading={isCurrent ? 'eager' : 'lazy'}
@@ -100,13 +86,13 @@ export function CinematicMediaBackground({
   media = [],
   settings = DEFAULT_LANDING_MEDIA_SETTINGS,
   className = '',
-  fallbackImage = EXISTING_HERO_FALLBACK,
 }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState(null);
   const [transitionStarted, setTransitionStarted] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(true);
   const [isMobile, setIsMobile] = useState(true);
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const [inViewport, setInViewport] = useState(true);
   const [pageVisible, setPageVisible] = useState(true);
   const [failedIds, setFailedIds] = useState([]);
@@ -128,6 +114,7 @@ export function CinematicMediaBackground({
     onMotionChange();
     onResize();
     onVisibility();
+    setPreferencesReady(true);
     motionQuery.addEventListener?.('change', onMotionChange);
     window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibility);
@@ -147,6 +134,7 @@ export function CinematicMediaBackground({
   }, []);
 
   const playableMedia = useMemo(() => {
+    if (!preferencesReady) return [];
     const active = (Array.isArray(media) ? media : []).filter((item) =>
       item?.isActive !== false && mediaUrl(item) && !failedIds.includes(item.id));
     const images = active.filter((item) => item.mediaType !== 'video' && item.type !== 'video');
@@ -157,17 +145,7 @@ export function CinematicMediaBackground({
     if (reducedMotion || !normalizedSettings.enabled) return selectedFallback ? [selectedFallback] : [];
     if (isMobile && normalizedSettings.mobileImageOnly) return images.length ? images : [];
     return active;
-  }, [failedIds, isMobile, media, normalizedSettings, reducedMotion]);
-
-  const fallbackMedia = useMemo(() => {
-    const images = (Array.isArray(media) ? media : []).filter((item) =>
-      item?.isActive !== false && item.mediaType !== 'video' && item.type !== 'video' && mediaUrl(item) && !failedIds.includes(item.id)
-    );
-    const fallbackId = reducedMotion
-      ? normalizedSettings.reducedMotionFallbackMediaId || normalizedSettings.fallbackMediaId
-      : normalizedSettings.fallbackMediaId;
-    return images.find((item) => item.id === fallbackId) || images[0] || null;
-  }, [media, normalizedSettings, reducedMotion, failedIds]);
+  }, [failedIds, isMobile, media, normalizedSettings, reducedMotion, preferencesReady]);
 
   useEffect(() => {
     setCurrentIndex(0);
@@ -233,7 +211,6 @@ export function CinematicMediaBackground({
     250,
     Number(current?.transitionDurationMs) || normalizedSettings.transitionDurationMs
   );
-  const fallbackSource = fallbackMedia?.mediaUrl || fallbackImage;
   const shouldPlay = inViewport && (!normalizedSettings.pauseWhenHidden || pageVisible) && normalizedSettings.enabled &&
     !normalizedSettings.paused && !reducedMotion && normalizedSettings.autoplayVideos;
   const fadeOnly = (current?.transitionType || normalizedSettings.transitionType) === 'fade';
@@ -276,13 +253,6 @@ export function CinematicMediaBackground({
       data-testid="landing-media-background"
     >
       <div className="absolute inset-0 bg-gradient-to-br from-[#040833] via-[#0d25c7] to-[#5cb4e8]" />
-      {!current && (
-        <img
-          src={fallbackSource || EXISTING_HERO_FALLBACK}
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-25 mix-blend-luminosity"
-        />
-      )}
       {[...(previous ? [{ item: previous, active: false }] : []), ...(current ? [{ item: current, active: true }] : [])].map(({ item, active }) => (
         <div
           key={`${item.id}-${item.updatedAt || ''}`}
@@ -295,7 +265,6 @@ export function CinematicMediaBackground({
         >
           <MediaLayer
             item={item}
-            fallbackImage={fallbackSource}
             settings={normalizedSettings}
             isCurrent={active}
             zoom={normalizedSettings.zoomEnabled && !reducedMotion}
