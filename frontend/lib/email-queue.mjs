@@ -1,8 +1,8 @@
 import {createHash,randomUUID} from 'node:crypto';
 export function queueKey(event){return createHash('sha256').update(JSON.stringify([event.name,event.eventId,event.userId])).digest('hex');}
-export async function enqueueEmail(D,event){
+export async function enqueueEmail(D,event,session){
  const now=new Date();
- await D.collection('email_outbox').updateOne({_id:queueKey(event)},{$setOnInsert:{...event,status:'pending',attempts:0,createdAt:now,nextAt:now}},{upsert:true});
+ await D.collection('email_outbox').updateOne({_id:queueKey(event)},{$setOnInsert:{...event,status:'pending',attempts:0,createdAt:now,nextAt:now}},{upsert:true,...(session?{session}:{})});
 }
 export async function drainEmail(D,deliver,limit=20){
  const c=D.collection('email_outbox');let processed=0;
