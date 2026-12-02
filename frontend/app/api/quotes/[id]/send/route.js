@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {notifyJobUser} from '@/lib/job-email';
 /**
  * POST /api/quotes/[id]/send  — see /api/invoices/[id]/send for full doc.
  */
@@ -27,6 +29,11 @@ export async function POST(req, { params }) {
     const D = await db();
     const q = await D.collection('quotes').findOne({ id });
     if (!q) return json({ error: 'not found' }, 404);
+    const actor=await getUserFromRequest(req,D);
+    const linkedJob=q.leadId ? await D.collection('jobs').findOne({leadId:q.leadId,assignedProId:q.proId}) : null;
+    const own=await D.collection('pro_profiles').findOne({id:q.proId,userId:actor?.id});
+    if(!actor||actor.role!=='pro'||!own) return json({error:'forbidden'},403);
+
 
     const pro = await D.collection('pro_profiles').findOne({ id: q.proId });
     const idShort = String(q.id).slice(0, 8).toUpperCase();
@@ -85,6 +92,7 @@ export async function POST(req, { params }) {
       { $set: { lastSentAt: new Date(), lastSentChannel: channel }, $push: { history: historyEntry } }
     );
 
+    if(channel!=='email'&&linkedJob?.clientId) await notifyJobUser(D,linkedJob.clientId,'quote-received',q.id,'/client/dashboard?tab=jobs').catch(()=>{});
     return json({ ok: true, channel, shareUrl, result });
   } catch (err) {
     return json({ error: err.message }, 500);
