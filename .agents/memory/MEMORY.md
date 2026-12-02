@@ -1,5 +1,5 @@
 - [Punchlistings architecture](punchlistings-arch.md) — Next.js on port 5000 (Turbopack dev) + FastAPI on port 8001 + local MongoDB; rewrites in next.config.js proxy FastAPI routes
-- [classify-job LLM provider](classify-job-llm-provider.md) — Groq (llama-3.1-8b-instant, GROQ_API_KEY); OpenAI+Google keys available but had no working quota
+- [Classification provider constraints](classify-job-llm-provider.md) — preserve Groq unless deliberately changing providers; confirm live model availability rather than trusting old names.
 - [Lead detail modal](lead-detail-modal.md) — lock/edit/cancel rules for client service request modal; IDOR fix pattern; atomic edit lock via MongoDB filter
 - [emergentintegrations shim](emergentintegrations-shim.md) — proprietary package replaced with openai+stripe shim in backend/emergentintegrations/
 - [MongoDB sparse-bitfield](mongo-deps.md) — mongodb 6.x requires sparse-bitfield as transitive dep; must install explicitly after npm install
@@ -9,3 +9,4 @@
 - [Taxonomy denormalization](taxonomy-denormalization.md) — Industry→Service→Skill refs are denormalized by id AND slug across collections; slug renames must cascade, hard-deletes must scrub id arrays, slug-keyed $setOnInsert must destructure id before spreading
 - [Frontend deps install location](frontend-deps-install.md) — npm deps for the app must be in frontend/package.json; root-level installs break fresh deploys
 - [Migrations run in-process](migrations-in-process.md) — cold-start migrate-bootstrap calls runMigrations(D) directly; never self-POST to admin-only /api/migrate (403 + wrong port = never ran)
+- [App Storage default discovery](app-storage-defaults.md) — a newly configured bucket may need explicit SDK bucket selection even when the project default exists.

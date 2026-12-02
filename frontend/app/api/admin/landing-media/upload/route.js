@@ -1,5 +1,5 @@
 import { db, json } from '@/lib/api-helpers';
-import { requireModerator } from '@/lib/rbac';
+import { requireAdminOrSubAdmin } from '@/lib/rbac';
 import { getLandingMediaStorage } from '@/lib/landing-media-storage';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -22,10 +22,17 @@ async function readFile(file) {
 }
 
 export async function POST(req) {
+  const created = [];
+  let pendingStorageKey;
+  let storage;
+  let collection;
   try {
     const D = await db();
-    const admin = await requireModerator(req, D);
+    const admin = await requireAdminOrSubAdmin(req, D);
     if (!admin) return json({ error: 'forbidden' }, 403);
+    if (Number(req.headers.get('content-length')) > MAX_BATCH_BYTES + 1024 * 1024) {
+      return json({ error: 'The total upload must be 120 MB or less.' }, 413);
+    }
 
     const form = await req.formData();
     const files = form.getAll('files').filter((entry) => typeof entry?.arrayBuffer === 'function');
@@ -41,11 +48,12 @@ export async function POST(req) {
     }
     if (largest > MAX_VIDEO_BYTES) return json({ error: 'Video files must be smaller than 50 MB.' }, 413);
 
-    const collection = D.collection(LANDING_MEDIA_COLLECTION);
-    const currentCount = await collection.countDocuments();
-    const storage = getLandingMediaStorage();
-    const created = [];
-    let displayOrder = currentCount;
+    collection = D.collection(LANDING_MEDIA_COLLECTION);
+    await collection.createIndex({ id: 1 }, { unique: true });
+    await collection.createIndex({ isActive: 1, displayOrder: 1 });
+    const lastItem = await collection.findOne({}, { sort: { displayOrder: -1 } });
+    storage = getLandingMediaStorage();
+    let displayOrder = (lastItem?.displayOrder ?? -1) + 1;
 
     for (const file of files) {
       const parsed = await readFile(file);
@@ -59,6 +67,7 @@ export async function POST(req) {
 
       const id = uuidv4();
       const storageKey = `landing-page/${id}.${parsed.ext}`;
+      pendingStorageKey = storageKey;
       const uploaded = await storage.uploadFromBytes(storageKey, parsed.buffer);
       if (!uploaded.ok) {
         for (const item of created) {
@@ -85,9 +94,10 @@ export async function POST(req) {
         thumbnailUrl: '',
         storageKey,
         sizeBytes: file.size,
-        durationSeconds: parsed.mediaType === 'video' ? 15 : 7,
-        transitionDurationMs: 1200,
-        transitionType: 'crossfade',
+        // Null means inherit the current global default; custom values override it.
+        durationSeconds: null,
+        transitionDurationMs: null,
+        transitionType: null,
         videoStartSeconds: 0,
         videoEndSeconds: 0,
         playbackMode: parsed.mediaType === 'video' ? 'timed' : 'timed',
@@ -100,11 +110,21 @@ export async function POST(req) {
       };
       await collection.insertOne(item);
       created.push(item);
+      pendingStorageKey = null;
     }
 
     return json({ ok: true, media: created.map(({ _id, ...item }) => item) }, 201);
   } catch (err) {
+    if (storage && collection) {
+      for (const item of created) {
+        await storage.delete(item.storageKey, { ignoreNotFound: true }).catch(() => {});
+        await collection.deleteOne({ id: item.id }).catch(() => {});
+      }
+      if (pendingStorageKey) await storage.delete(pendingStorageKey, { ignoreNotFound: true }).catch(() => {});
+    }
     console.error('[landing-media] upload failed:', err?.message);
-    return json({ error: 'Upload failed. Check the file and persistent storage setup, then retry.' }, 500);
+    return json({ error: /bucket name|bucket.*needed|not configured/i.test(err?.message || '')
+      ? 'Persistent media storage is not configured. Create or select an App Storage bucket, then retry.'
+      : 'Upload failed. Check the file and persistent storage setup, then retry.' }, 503);
   }
 }

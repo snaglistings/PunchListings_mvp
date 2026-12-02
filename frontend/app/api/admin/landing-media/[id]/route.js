@@ -1,5 +1,5 @@
 import { db, json } from '@/lib/api-helpers';
-import { requireModerator } from '@/lib/rbac';
+import { requireAdminOrSubAdmin } from '@/lib/rbac';
 import { getLandingMediaStorage } from '@/lib/landing-media-storage';
 import { LANDING_MEDIA_COLLECTION } from '@/lib/landing-media-shared';
 
@@ -16,10 +16,16 @@ const EDITABLE_FIELDS = new Set([
 ]);
 
 function validatePatch(body, current) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Provide a media settings object.' };
   const update = {};
   for (const [key, value] of Object.entries(body || {})) {
     if (!EDITABLE_FIELDS.has(key)) continue;
+    if (['durationSeconds', 'transitionDurationMs', 'transitionType'].includes(key) && value === null) {
+      update[key] = null;
+      continue;
+    }
     if (key === 'title') {
+      if (typeof value !== 'string') return { error: 'Title must be text.' };
       const title = String(value || '').trim();
       if (!title || title.length > 120) return { error: 'Title must be between 1 and 120 characters.' };
       update.title = title;
@@ -38,7 +44,7 @@ function validatePatch(body, current) {
       }
       update.focalPosition = value;
     } else {
-      const n = Number(value);
+      const n = typeof value === 'number' ? value : NaN;
       if (!Number.isFinite(n)) return { error: `${key} must be a number.` };
       if (key === 'durationSeconds' && (n < 3 || n > 60)) return { error: 'Display duration must be between 3 and 60 seconds.' };
       if (key === 'transitionDurationMs' && (n < 250 || n > 5000)) return { error: 'Transition duration must be between 250 and 5000 milliseconds.' };
@@ -50,7 +56,8 @@ function validatePatch(body, current) {
   if (current.mediaType === 'image' && ('videoStartSeconds' in update || 'videoEndSeconds' in update || 'playbackMode' in update)) {
     return { error: 'Video playback settings can only be set on video media.' };
   }
-  if (update.videoEndSeconds > 0 && update.videoEndSeconds <= (update.videoStartSeconds ?? current.videoStartSeconds ?? 0)) {
+  const endAt = update.videoEndSeconds ?? current.videoEndSeconds ?? 0;
+  if (endAt > 0 && endAt <= (update.videoStartSeconds ?? current.videoStartSeconds ?? 0)) {
     return { error: 'Video end position must be after its start position.' };
   }
   return { update };
@@ -59,7 +66,7 @@ function validatePatch(body, current) {
 export async function PATCH(req, { params }) {
   try {
     const D = await db();
-    const admin = await requireModerator(req, D);
+    const admin = await requireAdminOrSubAdmin(req, D);
     if (!admin) return json({ error: 'forbidden' }, 403);
     const { id } = await params;
     const collection = D.collection(LANDING_MEDIA_COLLECTION);
@@ -83,7 +90,7 @@ export async function PATCH(req, { params }) {
 export async function DELETE(req, { params }) {
   try {
     const D = await db();
-    const admin = await requireModerator(req, D);
+    const admin = await requireAdminOrSubAdmin(req, D);
     if (!admin) return json({ error: 'forbidden' }, 403);
     const { id } = await params;
     const collection = D.collection(LANDING_MEDIA_COLLECTION);
@@ -94,10 +101,11 @@ export async function DELETE(req, { params }) {
     const deleted = await storage.delete(media.storageKey, { ignoreNotFound: true });
     if (!deleted.ok) return json({ error: 'Could not remove the stored media file. The library item was kept.' }, 502);
     await collection.deleteOne({ id });
-    await D.collection('landing_page_media_settings').updateOne(
-      { id: 'global' },
-      { $unset: { fallbackMediaId: '', reducedMotionFallbackMediaId: '' } }
-    );
+    for (const field of ['fallbackMediaId', 'reducedMotionFallbackMediaId']) {
+      await D.collection('landing_page_media_settings').updateOne(
+        { id: 'global', [field]: id }, { $set: { [field]: '' } }
+      );
+    }
     return json({ ok: true });
   } catch (err) {
     console.error('[landing-media] delete failed:', err?.message);

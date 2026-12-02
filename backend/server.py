@@ -130,7 +130,7 @@ async def classify_job(request: Request):
             api_key=groq_key,
             session_id=str(uuid.uuid4()),
             system_message=SYSTEM_PROMPT,
-        ).with_model("groq", "llama-3.1-8b-instant")
+        ).with_model("groq", os.environ.get("GROQ_CLASSIFICATION_MODEL", "openai/gpt-oss-20b"))
 
         raw = await chat.send_message(UserMessage(text=description))
         result = parse_llm_response(raw, fallback_description=description)

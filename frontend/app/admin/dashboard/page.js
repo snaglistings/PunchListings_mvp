@@ -24,6 +24,7 @@ import SkillManagementTab from '@/components/admin-dashboard/SkillManagementTab'
 import CreditAdminTab from '@/components/admin-dashboard/CreditAdminTab';
 import BroadcastTab from '@/components/admin-dashboard/BroadcastTab';
 import CmsTab from '@/components/admin-dashboard/CmsTab';
+import LandingMediaTab from '@/components/admin-dashboard/LandingMediaTab';
 import GuaranteesTab from '@/components/admin-dashboard/GuaranteesTab';
 import PricingTab from '@/components/admin-dashboard/PricingTab';
 import GuaranteeBadges from '@/components/GuaranteeBadges';
@@ -165,6 +166,9 @@ export default function AdminDashboard() {
             <TabsTrigger value="pricing" data-testid="admin-tab-pricing">Pricing</TabsTrigger>
             <TabsTrigger value="broadcast" data-testid="admin-tab-broadcast">Broadcast</TabsTrigger>
             <TabsTrigger value="cms" data-testid="admin-tab-cms">CMS</TabsTrigger>
+            {['admin', 'subAdmin'].includes(user?.role) && (
+              <TabsTrigger value="landing-media" data-testid="admin-tab-landing-media">Landing Media</TabsTrigger>
+            )}
             <TabsTrigger value="disputes" data-testid="admin-tab-moderation">Help <Badge variant="secondary" className="ml-1">{disputes.filter(d => d.status === 'open').length}</Badge></TabsTrigger>
             <TabsTrigger value="coupons" data-testid="admin-tab-coupons">Coupons</TabsTrigger>
           </TabsList>
@@ -435,6 +439,9 @@ export default function AdminDashboard() {
           {/* CMS */}
           <TabsContent value="cms" className="mt-4" data-testid="admin-cms">
             <CmsTab adminId={user?.id} />
+          </TabsContent>
+          <TabsContent value="landing-media" className="mt-4">
+            <LandingMediaTab />
           </TabsContent>
         </Tabs>
       </div>

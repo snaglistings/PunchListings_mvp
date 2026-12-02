@@ -4,5 +4,7 @@
   "main": "index.js",
   "author": "Snaglistings <61800419-snaglistings@users.noreply.replit.com>",
   "license": "MIT",
-  "dependencies": {}
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
 }

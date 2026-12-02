@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/Header';
+import LandingHeroBackground from '@/components/CinematicMediaBackground';
 import MapView from '@/components/MapView';
 import ServiceRequestModal from '@/components/ServiceRequestModal';
 import { Button } from '@/components/ui/button';
@@ -178,12 +179,7 @@ export default function HomePage() {
 
       {/* HERO */}
       <section className="relative overflow-hidden min-h-[560px] flex items-center">
-        <div className="absolute inset-0 bg-gradient-to-br from-[#040833] via-[#0d25c7] to-[#5cb4e8]" />
-        <img
-          src="https://static.prod-images.emergentagent.com/jobs/c6aeb2f5-8a2b-4cc8-8cd1-c0f98c3d38ac/images/efc474d3a86e95a57b663b2945ca1a44bcb25d724c61d759714ea5983bfb22a9.png"
-          alt=""
-          className="absolute inset-0 w-full h-full object-cover opacity-20 mix-blend-luminosity"
-        />
+        <LandingHeroBackground />
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#040833]/60" />
         <div className="relative container mx-auto px-4 py-20 md:py-28 text-white">
           <div className="max-w-3xl">

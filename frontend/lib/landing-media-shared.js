@@ -3,6 +3,7 @@ export const LANDING_MEDIA_SETTINGS_COLLECTION = 'landing_page_media_settings';
 
 export const DEFAULT_LANDING_MEDIA_SETTINGS = Object.freeze({
   enabled: true,
+  paused: false,
   defaultImageDurationSeconds: 7,
   defaultVideoDurationSeconds: 15,
   transitionDurationMs: 1200,
@@ -40,6 +41,7 @@ export function normalizeSettings(input = {}) {
   };
   return {
     enabled: settings.enabled !== false,
+    paused: settings.paused === true,
     defaultImageDurationSeconds: Math.round(numberBetween(settings.defaultImageDurationSeconds, 3, 60, 7)),
     defaultVideoDurationSeconds: Math.round(numberBetween(settings.defaultVideoDurationSeconds, 3, 60, 15)),
     transitionDurationMs: Math.round(numberBetween(settings.transitionDurationMs, 250, 5000, 1200)),
@@ -66,7 +68,7 @@ export function publicLandingMedia(item) {
     mediaType: item.mediaType,
     mimeType: item.mimeType,
     mediaUrl: `/api/landing-media/assets/${encodeURIComponent(item.id)}?v=${encodeURIComponent(new Date(item.updatedAt || item.createdAt || Date.now()).getTime())}`,
-    thumbnailUrl: item.thumbnailUrl || '',
+    thumbnailUrl: '',
     durationSeconds: item.durationSeconds,
     transitionDurationMs: item.transitionDurationMs,
     transitionType: item.transitionType,
@@ -82,6 +84,7 @@ export function publicLandingMedia(item) {
 export function publicLandingSettings(settings) {
   const {
     enabled,
+    paused,
     defaultImageDurationSeconds,
     defaultVideoDurationSeconds,
     transitionDurationMs,
@@ -98,6 +101,7 @@ export function publicLandingSettings(settings) {
   } = normalizeSettings(settings);
   return {
     enabled,
+    paused,
     defaultImageDurationSeconds,
     defaultVideoDurationSeconds,
     transitionDurationMs,

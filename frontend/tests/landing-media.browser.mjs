@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { MongoClient } from 'mongodb';
+import bcrypt from 'bcryptjs';
+
+const base = `https://${process.env.REPLIT_DEV_DOMAIN}`;
+const artifacts = fileURLToPath(new URL('../../generated-artifacts/media-browser/', import.meta.url));
+const database = new MongoClient(process.env.MONGO_URL || 'mongodb://127.0.0.1:27017');
+const id = randomUUID();
+const email = `media-browser-${id}@example.invalid`;
+const password = randomBytes(24).toString('hex');
+let browser;
+let D;
+let originalSettings;
+let adminContext;
+const ownMedia = [];
+const errors = [];
+
+try {
+  await database.connect();
+  D = database.db(process.env.DB_NAME || 'punchlistings');
+  originalSettings = await D.collection('landing_page_media_settings').findOne({ id: 'global' });
+  await D.collection('users').insertOne({
+    id, email, password: await bcrypt.hash(password, 10),
+    name: 'Temporary browser test', role: 'admin', tokenVersion: 0, createdAt: new Date(),
+  });
+  await mkdir(artifacts, { recursive: true });
+  const png = `${artifacts}/acceptance-browser.png`;
+  await writeFile(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5E0AAAAASUVORK5CYII=', 'base64'));
+  const clip = `${artifacts}/acceptance-browser.mp4`;
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=navy:s=320x180:d=4', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', clip]);
+  const nixChromium = existsSync('/nix/store')
+    ? readdirSync('/nix/store').find(name => name.includes('-playwright-chromium-cjk-'))
+    : null;
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (nixChromium ? `/nix/store/${nixChromium}/chrome-linux/chrome` : chromium.executablePath()),
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  adminContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const admin = await adminContext.newPage();
+  admin.on('pageerror', error => errors.push(error.message));
+  await admin.goto(`${base}/admin/login`);
+  await admin.getByTestId('auth-email-input').fill(email);
+  await admin.getByTestId('auth-password-input').fill(password);
+  await admin.getByTestId('auth-submit-btn').click();
+  await admin.waitForURL('**/admin/dashboard', { timeout: 30000 });
+  await admin.getByTestId('admin-tab-landing-media').click();
+  await admin.getByTestId('admin-landing-media').waitFor();
+  const uploaded = admin.waitForResponse(response => response.url().endsWith('/api/admin/landing-media/upload') && response.request().method() === 'POST');
+  await admin.getByTestId('landing-media-upload-input').setInputFiles([png, clip]);
+  const uploadResult = await (await uploaded).json();
+  assert.equal(uploadResult.ok, true, uploadResult.error);
+  ownMedia.push(...uploadResult.media.map(item => item.id));
+  const [image, video] = uploadResult.media;
+  const card = admin.getByTestId(`landing-media-card-${image.id}`);
+  await card.getByLabel('Media title', { exact: true }).fill('Browser acceptance image');
+  await card.getByLabel('Display duration (seconds)', { exact: true }).fill('3');
+  await card.getByLabel('Transition (ms)', { exact: true }).fill('500');
+  const saved = admin.waitForResponse(response => response.url().endsWith(`/api/admin/landing-media/${image.id}`) && response.request().method() === 'PATCH');
+  await admin.getByTestId(`landing-media-save-${image.id}`).click();
+  assert.equal((await saved).status(), 200);
+  await admin.getByTestId('landing-media-save-settings').click();
+  await admin.getByText('Slideshow settings saved.', { exact: true }).waitFor();
+  await admin.reload();
+  await admin.getByTestId('admin-tab-landing-media').click();
+  assert.equal(await admin.getByTestId(`landing-media-card-${image.id}`).getByLabel('Media title', { exact: true }).inputValue(), 'Browser acceptance image');
+  await admin.screenshot({ path: `${artifacts}/admin-library.jpg`, fullPage: true });
+  console.log('PASS: signed-in media manager, image/video multi-upload, edit/save, live preview, and refresh persistence.');
+
+  const publicContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await publicContext.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(base);
+  await page.getByTestId('hero-service-select').click();
+  await page.getByRole('option', { name: 'Plumbing', exact: true }).click();
+  await page.getByTestId('hero-zip-input').fill('30309');
+  const searched = page.waitForResponse(response => response.url().includes('/api/pros?') && response.url().includes('zip=30309'));
+  await page.getByTestId('hero-find-pros-btn').click();
+  assert.equal((await searched).status(), 200);
+  await page.locator('#results').waitFor();
+  console.log('PASS: existing service dropdown, ZIP entry, Find Pros submission, and results region.');
+
+  // The existing AI endpoint intentionally requires a signed-in account.
+  const aiPage = await adminContext.newPage();
+  await aiPage.goto(base);
+  await aiPage.getByTestId('ai-describe-toggle').click();
+  await aiPage.getByTestId('ai-describe-input').fill('My kitchen sink is leaking and I need a plumber this week');
+  const classified = aiPage.waitForResponse(response => response.url().endsWith('/api/classify-job'), { timeout: 60000 });
+  await aiPage.getByTestId('ai-classify-btn').click();
+  const classification = await classified;
+  assert.equal(classification.status(), 200);
+  const classificationBody = await classification.json();
+  assert.ok(classificationBody.industry);
+  console.log(`PASS: AI classification responded with service ${classificationBody.industry}.`);
+  await aiPage.close();
+
+  // Check real autoplay/background timing without altering public business data.
+  await page.goto(base);
+  await page.waitForFunction(() => document.querySelector('[data-testid="landing-media-background"] img')?.complete);
+  await page.waitForTimeout(4500);
+  const videoNode = page.locator('[data-testid="landing-media-background"] video').first();
+  await videoNode.waitFor({ timeout: 10000 });
+  await page.waitForFunction(() => {
+    const video = document.querySelector('[data-testid="landing-media-background"] video');
+    return !!video && !video.paused && video.currentTime > 0;
+  }, { timeout: 10000 });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(700);
+  assert.equal(await videoNode.evaluate(video => video.paused), true);
+  console.log('PASS: slideshow advanced to muted video and paused it outside the hero viewport.');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(base);
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator('[data-testid="landing-media-background"] video').count(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base);
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator('[data-testid="landing-media-background"] video').count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.getByTestId('hero-zip-input').fill('30309');
+  await page.getByTestId('hero-find-pros-btn').click();
+  await page.locator('#results').waitFor();
+  await page.screenshot({ path: `${artifacts}/mobile-search.jpg` });
+  console.log('PASS: reduced motion and mobile use still images; mobile search remains usable without horizontal overflow.');
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(base);
+  await page.getByRole('button', { name: 'Toggle dark mode', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${artifacts}/dark-home.jpg` });
+  assert.equal(await page.locator('html').evaluate(html => html.classList.contains('dark')), true);
+  console.log('PASS: dark theme remains functional.');
+  assert.deepEqual(errors, [], 'no uncaught browser exceptions');
+} finally {
+  if (adminContext) {
+    for (const context of browser.contexts()) {
+      for (const page of context.pages()) await page.close();
+    }
+    for (const mediaId of ownMedia) {
+      await adminContext.request.delete(`${base}/api/admin/landing-media/${mediaId}`);
+    }
+  }
+  if (D) {
+    // Only remove the temporary account; restore the original slideshow settings.
+    await D.collection('users').deleteOne({ id });
+    if (originalSettings) await D.collection('landing_page_media_settings').replaceOne({ id: 'global' }, originalSettings, { upsert: true });
+    else await D.collection('landing_page_media_settings').deleteOne({ id: 'global' });
+  }
+  if (browser) await browser.close();
+  await database.close();
+}

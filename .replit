@@ -21,6 +21,7 @@ RESEND_FROM_EMAIL = "onboarding@resend.dev"
 SPOTLIGHT_CRON_DAY = "mon"
 SPOTLIGHT_CRON_HOUR = "3"
 STRIPE_ENABLE_CASHAPP = "1"
+LANDING_MEDIA_BUCKET_ID = "replit-objstore-136329f7-4a0a-4e58-878a-d4ed25e191a5"
 
 [workflows]
 runButton = "Project"
@@ -57,3 +58,6 @@ externalPort = 3000
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 180000
+
+[objectStorage]
+defaultBucketID = "replit-objstore-136329f7-4a0a-4e58-878a-d4ed25e191a5"

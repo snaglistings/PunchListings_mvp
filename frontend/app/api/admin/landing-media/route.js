@@ -1,5 +1,5 @@
 import { db, json } from '@/lib/api-helpers';
-import { requireModerator } from '@/lib/rbac';
+import { requireAdminOrSubAdmin } from '@/lib/rbac';
 import {
   DEFAULT_LANDING_MEDIA_SETTINGS,
   LANDING_MEDIA_COLLECTION,
@@ -10,7 +10,7 @@ import {
 export async function GET(req) {
   try {
     const D = await db();
-    const admin = await requireModerator(req, D);
+    const admin = await requireAdminOrSubAdmin(req, D);
     if (!admin) return json({ error: 'forbidden' }, 403);
 
     const [media, savedSettings] = await Promise.all([

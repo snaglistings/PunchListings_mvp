@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  Eye, Film, GripVertical, ImagePlus, Loader2, RefreshCw, Save, Trash2, Upload,
+  ArrowUp, ArrowDown, Eye, Film, GripVertical, ImagePlus, Loader2, RefreshCw, Save, Trash2, Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -48,10 +48,11 @@ function sendFiles(url, files, onProgress) {
 }
 
 function Field({ label, children, hint }) {
+  const fieldId = useId();
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs font-semibold">{label}</Label>
-      {children}
+      <Label htmlFor={fieldId} className="text-xs font-semibold">{label}</Label>
+      {isValidElement(children) ? cloneElement(children, { id: fieldId }) : children}
       {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
     </div>
   );
@@ -102,7 +103,9 @@ export default function LandingMediaTab() {
   };
 
   const saveMedia = async (item) => {
-    const patch = Object.fromEntries(EDITABLE_FIELDS.map((field) => [field, item[field]]));
+    const patch = Object.fromEntries(EDITABLE_FIELDS
+      .filter((field) => item.mediaType === 'video' || !['videoStartSeconds', 'videoEndSeconds', 'playbackMode'].includes(field))
+      .map((field) => [field, item[field]]));
     try {
       const response = await fetch(`/api/admin/landing-media/${encodeURIComponent(item.id)}`, {
         method: 'PATCH',
@@ -241,7 +244,7 @@ export default function LandingMediaTab() {
           </Button>
           <label className="inline-flex cursor-pointer">
             {uploadInput}
-            <span className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90">
+            <span className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:shadow-md">
               <Upload className="mr-1.5 h-3.5 w-3.5" />Add media
             </span>
           </label>
@@ -288,6 +291,10 @@ export default function LandingMediaTab() {
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={settings.enabled} onChange={(e) => updateSetting('enabled', e.target.checked)} data-testid="landing-media-enabled" />
             Enable background slideshow
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={settings.paused} onChange={(e) => updateSetting('paused', e.target.checked)} />
+            Pause slideshow and videos
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={settings.autoplayVideos} onChange={(e) => updateSetting('autoplayVideos', e.target.checked)} />
@@ -366,7 +373,7 @@ export default function LandingMediaTab() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="font-semibold">Media library</h3>
-            <p className="text-xs text-muted-foreground">Drag cards to reorder. Images: up to 15 MB. Videos: up to 50 MB. Eight files per batch, 120 MB total.</p>
+            <p className="text-xs text-muted-foreground">Drag cards or use their arrows to reorder. Images: up to 15 MB. Videos: up to 50 MB. Eight files per batch, 120 MB total.</p>
           </div>
           <Badge variant="secondary">{media.length} items</Badge>
         </div>
@@ -413,14 +420,35 @@ export default function LandingMediaTab() {
                   </div>
                   <Badge variant={item.isActive ? 'default' : 'outline'} className="mt-5 shrink-0">{item.isActive ? 'Active' : 'Inactive'}</Badge>
                 </div>
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>Slideshow position {media.indexOf(item) + 1}</span>
+                  <div className="flex gap-1">
+                    <Button size="icon" variant="outline" className="h-7 w-7" disabled={media.indexOf(item) === 0}
+                      aria-label={`Move ${item.title || item.filename} earlier`}
+                      onClick={() => reorder(item.id, media[media.indexOf(item) - 1]?.id)}><ArrowUp /></Button>
+                    <Button size="icon" variant="outline" className="h-7 w-7" disabled={media.indexOf(item) === media.length - 1}
+                      aria-label={`Move ${item.title || item.filename} later`}
+                      onClick={() => reorder(item.id, media[media.indexOf(item) + 1]?.id)}><ArrowDown /></Button>
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <Field label="Display duration (seconds)">
-                    <Input type="number" min="3" max="60" value={item.durationSeconds || 7}
-                      onChange={(e) => updateDraft(item.id, { durationSeconds: Number(e.target.value) })} />
+                  <Field label="Display duration (seconds)" hint="Blank uses the slideshow default.">
+                    <Input type="number" min="3" max="60" value={item.durationSeconds ?? ''}
+                      placeholder={String(item.mediaType === 'video' ? settings.defaultVideoDurationSeconds : settings.defaultImageDurationSeconds)}
+                      onChange={(e) => updateDraft(item.id, { durationSeconds: e.target.value === '' ? null : Number(e.target.value) })} />
                   </Field>
-                  <Field label="Transition (ms)">
-                    <Input type="number" min="250" max="5000" step="50" value={item.transitionDurationMs || 1200}
-                      onChange={(e) => updateDraft(item.id, { transitionDurationMs: Number(e.target.value) })} />
+                  <Field label="Transition (ms)" hint="Blank uses the global transition speed.">
+                    <Input type="number" min="250" max="5000" step="50" value={item.transitionDurationMs ?? ''}
+                      placeholder={String(settings.transitionDurationMs)}
+                      onChange={(e) => updateDraft(item.id, { transitionDurationMs: e.target.value === '' ? null : Number(e.target.value) })} />
+                  </Field>
+                  <Field label="Transition effect">
+                    <select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={item.transitionType || 'default'} onChange={(e) => updateDraft(item.id, { transitionType: e.target.value === 'default' ? null : e.target.value })}>
+                      <option value="default">Use slideshow setting</option>
+                      <option value="crossfade">Crossfade</option>
+                      <option value="fade">Fade</option>
+                    </select>
                   </Field>
                   {item.mediaType === 'video' ? (
                     <>
@@ -458,8 +486,8 @@ export default function LandingMediaTab() {
                     </Field>
                   )}
                 </div>
-                <div className="flex items-center justify-between border-t pt-3">
-                  <div className="flex gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                  <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={() => toggleActive(item)} data-testid={`landing-media-toggle-${item.id}`}>
                       {item.isActive ? 'Remove from slideshow' : 'Enable'}
                     </Button>

@@ -1,10 +1,10 @@
 import { db, json } from '@/lib/api-helpers';
-import { requireModerator } from '@/lib/rbac';
+import { requireAdminOrSubAdmin } from '@/lib/rbac';
 
 export async function POST(req) {
   try {
     const D = await db();
-    const admin = await requireModerator(req, D);
+    const admin = await requireAdminOrSubAdmin(req, D);
     if (!admin) return json({ error: 'forbidden' }, 403);
     const body = await req.json();
     const ids = body?.ids;
@@ -13,8 +13,11 @@ export async function POST(req) {
     }
     if (new Set(ids).size !== ids.length) return json({ error: 'Media IDs must be unique.' }, 400);
     const collection = D.collection('landing_page_media');
-    const existing = await collection.find({ id: { $in: ids } }, { projection: { id: 1 } }).toArray();
-    if (existing.length !== ids.length) return json({ error: 'Some media items no longer exist. Refresh and try again.' }, 409);
+    const existing = await collection.find({}, { projection: { id: 1 } }).toArray();
+    if (existing.length !== ids.length || existing.some((item) => !ids.includes(item.id))) {
+      return json({ error: 'The library changed. Refresh before saving its order.' }, 409);
+    }
+    if (!ids.length) return json({ ok: true });
     const now = new Date();
     await collection.bulkWrite(ids.map((id, displayOrder) => ({
       updateOne: { filter: { id }, update: { $set: { displayOrder, updatedAt: now } } },

@@ -56,7 +56,7 @@
     --muted-foreground: 215 16% 47%;
     --border: 214 32% 91%;
     --input: 214 32% 91%;
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 50%;
     --destructive-foreground: 0 0% 100%;
     --radius: 0.75rem;
 
@@ -93,7 +93,7 @@
     --secondary: 343 51% 82%;
     --secondary-foreground: 22 17% 16%;
     --accent: 208 47% 56%;
-    --accent-foreground: 0 0% 100%;
+    --accent-foreground: 22 17% 10%;
     --ring: 225 87% 31%;
     --brand-1: #5992c6;
     --brand-2: #31241f;
@@ -101,7 +101,7 @@
     --brand-4: #0a2a92;
   }
   [data-theme='green-envy'] {
-    --primary: 168 100% 28%;
+    --primary: 168 100% 26%;
     --primary-foreground: 0 0% 100%;
     --secondary: 60 39% 80%;
     --secondary-foreground: 167 100% 8%;
@@ -115,11 +115,11 @@
   }
   [data-theme='orange-new-black'] {
     --primary: 26 90% 52%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 0 0% 10%;
     --secondary: 182 79% 88%;
     --secondary-foreground: 207 22% 20%;
     --accent: 196 49% 50%;
-    --accent-foreground: 0 0% 100%;
+    --accent-foreground: 0 0% 10%;
     --ring: 26 90% 52%;
     --brand-1: #b0f5f7;
     --brand-2: #f27b18;
@@ -169,8 +169,17 @@
     --secondary: 196 30% 30%;
     --secondary-foreground: 0 0% 100%;
     --accent: 196 60% 50%;
-    --accent-foreground: 0 0% 100%;
+    --accent-foreground: 0 0% 10%;
   }
+}
+
+@keyframes heroMediaZoom {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+.hero-media-zoom { animation: heroMediaZoom 30s linear forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-media-zoom { animation: none; }
 }
 
 @layer base {
@@ -200,7 +209,7 @@
   transition: background 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
 }
 .btn-primary:hover {
-  background: color-mix(in srgb, hsl(var(--primary)) 85%, black);
+  background: hsl(var(--primary));
   box-shadow: 0 4px 14px hsl(var(--primary) / 0.35);
   transform: translateY(-1px);
 }

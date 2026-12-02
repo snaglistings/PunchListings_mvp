@@ -19,7 +19,9 @@ function MediaLayer({
   onVideoEnded,
   onVideoTime,
   onVideoFailure,
+  shouldPlay = false,
 }) {
+  const localVideoRef = useRef(null);
   const [videoFailed, setVideoFailed] = useState(false);
   const isVideo = item?.mediaType === 'video' || item?.type === 'video';
   const position = item?.focalPosition || '50% 50%';
@@ -27,6 +29,15 @@ function MediaLayer({
   useEffect(() => {
     setVideoFailed(false);
   }, [item?.id, item?.updatedAt]);
+
+  useEffect(() => {
+    const video = localVideoRef.current;
+    if (!video) return;
+    if (!shouldPlay) video.pause();
+    else video.play().catch((error) => {
+      if (error?.name !== 'AbortError') onVideoFailure?.();
+    });
+  }, [shouldPlay, item?.id, videoRef, onVideoFailure]);
 
   if (!item || (isVideo && videoFailed)) {
     return (
@@ -41,16 +52,17 @@ function MediaLayer({
   }
 
   if (isVideo) {
-    const shouldLoop = item.playbackMode === 'loop' || settings.loopVideos;
     return (
       <video
-        ref={videoRef}
+        ref={(node) => {
+          localVideoRef.current = node;
+          if (videoRef) videoRef.current = node;
+        }}
         src={mediaUrl(item)}
         poster={item.thumbnailUrl || fallbackImage || EXISTING_HERO_FALLBACK}
         muted
         playsInline
         autoPlay={false}
-        loop={shouldLoop}
         preload={isCurrent ? 'metadata' : 'none'}
         onEnded={onVideoEnded}
         onTimeUpdate={onVideoTime}
@@ -77,6 +89,7 @@ function MediaLayer({
       alt=""
       aria-hidden="true"
       loading={isCurrent ? 'eager' : 'lazy'}
+      onError={onVideoFailure}
       className={`h-full w-full object-cover ${zoom ? 'hero-media-zoom' : ''}`}
       style={{ objectPosition: position }}
     />
@@ -92,8 +105,8 @@ export function CinematicMediaBackground({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState(null);
   const [transitionStarted, setTransitionStarted] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(true);
+  const [isMobile, setIsMobile] = useState(true);
   const [inViewport, setInViewport] = useState(true);
   const [pageVisible, setPageVisible] = useState(true);
   const [failedIds, setFailedIds] = useState([]);
@@ -134,7 +147,8 @@ export function CinematicMediaBackground({
   }, []);
 
   const playableMedia = useMemo(() => {
-    const active = (Array.isArray(media) ? media : []).filter((item) => item?.isActive !== false && mediaUrl(item));
+    const active = (Array.isArray(media) ? media : []).filter((item) =>
+      item?.isActive !== false && mediaUrl(item) && !failedIds.includes(item.id));
     const images = active.filter((item) => item.mediaType !== 'video' && item.type !== 'video');
     const fallbackId = reducedMotion
       ? normalizedSettings.reducedMotionFallbackMediaId || normalizedSettings.fallbackMediaId
@@ -142,18 +156,18 @@ export function CinematicMediaBackground({
     const selectedFallback = images.find((item) => item.id === fallbackId) || images[0];
     if (reducedMotion || !normalizedSettings.enabled) return selectedFallback ? [selectedFallback] : [];
     if (isMobile && normalizedSettings.mobileImageOnly) return images.length ? images : [];
-    return active.filter((item) => !failedIds.includes(item.id));
+    return active;
   }, [failedIds, isMobile, media, normalizedSettings, reducedMotion]);
 
   const fallbackMedia = useMemo(() => {
     const images = (Array.isArray(media) ? media : []).filter((item) =>
-      item?.isActive !== false && item.mediaType !== 'video' && item.type !== 'video' && mediaUrl(item)
+      item?.isActive !== false && item.mediaType !== 'video' && item.type !== 'video' && mediaUrl(item) && !failedIds.includes(item.id)
     );
     const fallbackId = reducedMotion
       ? normalizedSettings.reducedMotionFallbackMediaId || normalizedSettings.fallbackMediaId
       : normalizedSettings.fallbackMediaId;
     return images.find((item) => item.id === fallbackId) || images[0] || null;
-  }, [media, normalizedSettings, reducedMotion]);
+  }, [media, normalizedSettings, reducedMotion, failedIds]);
 
   useEffect(() => {
     setCurrentIndex(0);
@@ -170,6 +184,7 @@ export function CinematicMediaBackground({
   }, []);
 
   const advance = useCallback(() => {
+    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
     if (playableMedia.length <= 1) return;
     const nextIndex = (currentIndex + 1) % playableMedia.length;
     setPreviousIndex(currentIndex);
@@ -181,18 +196,26 @@ export function CinematicMediaBackground({
   }, [currentIndex, normalizedSettings.transitionDurationMs, playableMedia]);
 
   useEffect(() => {
-    clearTimers();
+    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    const clearAdvance = () => {
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    };
     const current = playableMedia[currentIndex];
-    if (!current || playableMedia.length <= 1 || reducedMotion || !normalizedSettings.enabled) return clearTimers;
+    if (!current || reducedMotion || !normalizedSettings.enabled || normalizedSettings.paused ||
+      !inViewport || (normalizedSettings.pauseWhenHidden && !pageVisible)) return clearAdvance;
     const isVideo = current.mediaType === 'video' || current.type === 'video';
-    if (isVideo && current.playbackMode === 'full' && !normalizedSettings.loopVideos) return clearTimers;
+    if (isVideo && current.playbackMode === 'full' && normalizedSettings.autoplayVideos) return clearAdvance;
     const defaultDuration = isVideo
       ? normalizedSettings.defaultVideoDurationSeconds
       : normalizedSettings.defaultImageDurationSeconds;
     const seconds = Math.max(3, Number(current.durationSeconds) || defaultDuration);
-    advanceTimerRef.current = setTimeout(advance, seconds * 1000);
-    return clearTimers;
-  }, [advance, clearTimers, currentIndex, normalizedSettings, playableMedia, reducedMotion]);
+    advanceTimerRef.current = setTimeout(() => {
+      if (playableMedia.length === 1) videoRef.current?.pause();
+      else advance();
+    }, seconds * 1000);
+    return clearAdvance;
+  }, [advance, clearTimers, currentIndex, normalizedSettings, playableMedia, reducedMotion, inViewport, pageVisible]);
 
   useEffect(() => {
     const current = playableMedia[currentIndex];
@@ -202,31 +225,27 @@ export function CinematicMediaBackground({
     image.src = mediaUrl(next);
   }, [currentIndex, playableMedia]);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (!inViewport || (normalizedSettings.pauseWhenHidden && !pageVisible) || reducedMotion || !normalizedSettings.autoplayVideos) {
-      video.pause();
-      return;
-    }
-    video.play().catch(() => {
-      const current = playableMedia[currentIndex];
-      if (current?.id) setFailedIds((ids) => ids.includes(current.id) ? ids : [...ids, current.id]);
-    });
-  }, [currentIndex, inViewport, normalizedSettings, pageVisible, playableMedia, reducedMotion]);
-
   useEffect(() => () => clearTimers(), [clearTimers]);
 
-  const current = playableMedia[currentIndex];
+  const current = playableMedia[currentIndex] || playableMedia[0];
   const previous = previousIndex == null ? null : playableMedia[previousIndex];
   const transitionDuration = Math.max(
     250,
     Number(current?.transitionDurationMs) || normalizedSettings.transitionDurationMs
   );
   const fallbackSource = fallbackMedia?.mediaUrl || fallbackImage;
+  const shouldPlay = inViewport && (!normalizedSettings.pauseWhenHidden || pageVisible) && normalizedSettings.enabled &&
+    !normalizedSettings.paused && !reducedMotion && normalizedSettings.autoplayVideos;
+  const fadeOnly = (current?.transitionType || normalizedSettings.transitionType) === 'fade';
+  const markCurrentFailed = useCallback(() => {
+    if (!current?.id) return;
+    setFailedIds((ids) => ids.includes(current.id) ? ids : [...ids, current.id]);
+    setCurrentIndex(0);
+    setPreviousIndex(null);
+  }, [current?.id]);
 
   const handleVideoEnded = () => {
-    if (current?.playbackMode === 'loop' || normalizedSettings.loopVideos) {
+    if (current?.playbackMode === 'loop' || (normalizedSettings.loopVideos && current?.playbackMode !== 'full')) {
       const video = videoRef.current;
       const startAt = Math.max(0, Number(current.videoStartSeconds) || 0);
       if (video) {
@@ -235,17 +254,18 @@ export function CinematicMediaBackground({
       }
       return;
     }
-    advance();
+    if (playableMedia.length > 1) advance();
   };
 
   const handleVideoTime = (event) => {
     const endAt = Number(current?.videoEndSeconds) || 0;
     if (!endAt || event.currentTarget.currentTime < endAt) return;
-    if (current?.playbackMode === 'loop' || normalizedSettings.loopVideos) {
+    if (current?.playbackMode === 'loop' || (normalizedSettings.loopVideos && current?.playbackMode !== 'full')) {
       event.currentTarget.currentTime = Math.max(0, Number(current.videoStartSeconds) || 0);
       return;
     }
-    advance();
+    event.currentTarget.pause();
+    if (playableMedia.length > 1) advance();
   };
 
   return (
@@ -263,43 +283,30 @@ export function CinematicMediaBackground({
           className="absolute inset-0 h-full w-full object-cover opacity-25 mix-blend-luminosity"
         />
       )}
-      {previous && (
+      {[...(previous ? [{ item: previous, active: false }] : []), ...(current ? [{ item: current, active: true }] : [])].map(({ item, active }) => (
         <div
-          className="absolute inset-0"
-          style={{ opacity: transitionStarted ? 0 : 1, transitionDuration: `${transitionDuration}ms` }}
-        >
-          <MediaLayer
-            item={previous}
-            fallbackImage={fallbackSource}
-            settings={normalizedSettings}
-            isCurrent={false}
-            zoom={normalizedSettings.zoomEnabled && !reducedMotion}
-            videoRef={null}
-          />
-        </div>
-      )}
-      {current && (
-        <div
+          key={`${item.id}-${item.updatedAt || ''}`}
           className="absolute inset-0 transition-opacity ease-in-out"
           style={{
-            opacity: previousIndex == null || transitionStarted ? 1 : 0,
-            transitionDuration: `${transitionDuration}ms`,
+            opacity: active ? (previousIndex == null || transitionStarted ? 1 : 0) : (transitionStarted ? 0 : 1),
+            transitionDuration: `${fadeOnly ? transitionDuration / 2 : transitionDuration}ms`,
+            transitionDelay: active && previousIndex != null && fadeOnly ? `${transitionDuration / 2}ms` : '0ms',
           }}
         >
           <MediaLayer
-            key={`${current.id}-${current.updatedAt || ''}`}
-            item={current}
+            item={item}
             fallbackImage={fallbackSource}
             settings={normalizedSettings}
-            isCurrent
+            isCurrent={active}
             zoom={normalizedSettings.zoomEnabled && !reducedMotion}
-            videoRef={videoRef}
-            onVideoEnded={handleVideoEnded}
-            onVideoTime={handleVideoTime}
-            onVideoFailure={() => setFailedIds((ids) => ids.includes(current.id) ? ids : [...ids, current.id])}
+            videoRef={active ? videoRef : null}
+            onVideoEnded={active ? handleVideoEnded : undefined}
+            onVideoTime={active ? handleVideoTime : undefined}
+            onVideoFailure={active ? markCurrentFailed : undefined}
+            shouldPlay={active && shouldPlay}
           />
         </div>
-      )}
+      ))}
       {normalizedSettings.overlayEnabled && (
         <div
           className="absolute inset-0 bg-black"
