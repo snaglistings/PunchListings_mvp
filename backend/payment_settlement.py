@@ -29,7 +29,12 @@ def verify_payment(order, status, live):
         or type(order["credits"]) is not int or order["credits"] <= 0):
         raise ValueError("payment verification failed")
 
+async def ensure_payment_indexes(D):
+    await D["payment_transactions"].create_index("sessionId", unique=True, partialFilterExpression={"sessionId":{"$type":"string"}}, name="uniq_payment_session")
+    await D["credits_transactions"].create_index("stripeSessionId", unique=True, partialFilterExpression={"stripeSessionId":{"$type":"string"}}, name="uniq_stripeSessionId")
+
 async def settle(D, status, live):
+    await ensure_payment_indexes(D)
     async def work(session):
         order = await D["payment_transactions"].find_one({"sessionId": status.session_id}, session=session)
         if not order:
