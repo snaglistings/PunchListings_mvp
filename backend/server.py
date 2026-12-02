@@ -17,7 +17,7 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage
 from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionRequest
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from payment_settlement import trusted_origin, live_mode, settle
+from payment_settlement import trusted_origin, live_mode, settle, ensure_payment_indexes
 from classify import SYSTEM_PROMPT, parse_llm_response
 
 ROOT_DIR = Path(__file__).parent
@@ -247,6 +247,7 @@ async def create_checkout(request: Request):
                 "internalId": session_id,
             },
         )
+        await ensure_payment_indexes(get_mongo())
         session = await sc.create_checkout_session(checkout_req)
 
         # Record pending transaction
