@@ -1,3 +1,6 @@
+import {appointmentInstant} from '@/lib/appointment-time.mjs';
+import {getUserFromRequest} from '@/lib/jwt';
+import {notifyJobUser,notifyJobPosted} from '@/lib/job-email';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -23,6 +26,11 @@ export async function PATCH(req, { params }) {
     const appt = await D.collection('appointments').findOne({ id });
     if (!appt) return json({ error: 'not found' }, 404);
 
+    const actor=await getUserFromRequest(req,D);
+    const owner=await D.collection('pro_profiles').findOne({id:appt.proId});
+    if(!actor||!((actor.role==='client'&&actor.id===appt.clientId)||(actor.role==='pro'&&actor.id===owner?.userId))) return json({error:'forbidden'},403);
+    if(requesterRole&&requesterRole!==actor.role) return json({error:'forbidden'},403);
+    if(['reschedule_approved','reschedule_rejected'].includes(status)&&actor.role!=='client') return json({error:'forbidden'},403);
     const updates = { updatedAt: new Date() };
     if (notes   !== undefined) updates.notes  = notes;
     if (jobId   !== undefined) updates.jobId  = jobId;
@@ -117,8 +125,17 @@ export async function PATCH(req, { params }) {
       }
     }
 
+    if(updates.date||updates.startTime){
+      try {updates.startsAt=appointmentInstant(updates.date||appt.date,updates.startTime||appt.startTime,body.utcOffset);updates.utcOffset=body.utcOffset;}
+      catch {return json({error:'Valid UTC offset required for rescheduling'},400);}
+    }
     await D.collection('appointments').updateOne({ id }, { $set: updates });
     const updated = await D.collection('appointments').findOne({ id });
+    if(updated.status==='confirmed'&&(appt.status!=='confirmed'||appt.date!==updated.date||appt.startTime!==updated.startTime)) {
+      const eventId=id+':'+updated.date+':'+updated.startTime;
+      await notifyJobUser(D,updated.clientId,'appointment-confirmed',eventId,'/client/dashboard?tab=appointments').catch(()=>{});
+      await notifyJobUser(D,owner?.userId,'appointment-confirmed',eventId,'/pro/dashboard?tab=schedule').catch(()=>{});
+    }
     return json({ ok: true, appointment: stripPwd(updated) });
   } catch (err) {
     return json({ error: err.message }, 500);

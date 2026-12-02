@@ -1,126 +1,48 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
-import { v4 as uuidv4 } from 'uuid';
-import { sendEmail } from '@/lib/email';
-
-const VALID_STATUSES = ['open', 'in_review', 'resolved', 'closed'];
-
-// GET /api/disputes/[id] — full dispute with timeline
-export async function GET(_req, { params }) {
-  try {
-    const { id } = await params;
-    const D = await db();
-    const d = await D.collection('disputes').findOne({ id }, { projection: { _id: 0 } });
-    if (!d) return json({ error: 'not found' }, 404);
-    return json(stripPwd(d));
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+import {json,stripPwd} from '@/lib/api-helpers';
+import {getDb,withDbTransaction} from '@/lib/mongodb';
+import {getUserFromRequest} from '@/lib/jwt';
+import {disputeAccess,disputeEvents} from '@/lib/phase4-events.mjs';
+import {enqueueEmail,queueKey} from '@/lib/email-queue.mjs';
+import {randomUUID} from 'node:crypto';
+const transitions={open:['in_review','resolved','closed'],in_review:['resolved','closed'],resolved:['closed'],closed:[]};
+export async function GET(req,{params}){
+ const {id}=await params,D=await getDb(),actor=await getUserFromRequest(req,D);
+ if(!actor)return json({error:'unauthorized'},401);
+ const d=await D.collection('disputes').findOne({id});
+ const pro=d&&await D.collection('pro_profiles').findOne({id:d.proId});
+ if(!d||!disputeAccess(actor,d,pro))return json({error:'not found'},404);
+ return json(stripPwd(d));
 }
-
-async function notifyParties(D, dispute, event) {
-  const lookups = [];
-  if (dispute.clientId) lookups.push(D.collection('users').findOne({ id: dispute.clientId }));
-  if (dispute.proId) {
-    // proId may be a pro_profiles.id; resolve to user via userId
-    lookups.push(D.collection('pro_profiles').findOne({ id: dispute.proId }).then(async (pp) => {
-      if (!pp) return null;
-      return D.collection('users').findOne({ id: pp.userId });
-    }));
-  }
-  const recipients = (await Promise.all(lookups)).filter(Boolean);
-  const subject = `[Punchlistings] Dispute "${dispute.subject}" — ${event}`;
-  const body = `Hi,\n\nThere is an update on your dispute "${dispute.subject}".\n\nEvent: ${event}\nStatus: ${dispute.status}\n${dispute.resolution ? `\nResolution: ${dispute.resolution}\n` : ''}\nView details in your dashboard.\n\n— Punchlistings Support`;
-  // In-app notification for each recipient
-  for (const u of recipients) {
-    await D.collection('notifications').insertOne({
-      id: uuidv4(),
-      userId: u.id,
-      type: 'dispute',
-      title: `Dispute update — ${event}`,
-      body: `"${dispute.subject}" → ${dispute.status}`,
-      link: `/dispute/${dispute.id}`,
-      read: false,
-      createdAt: new Date(),
-    });
-    if (u.email) {
-      // Best-effort; sendEmail itself falls back to mock when RESEND_API_KEY unset
-      sendEmail({ to: u.email, subject, body }).catch(() => {});
-    }
-  }
-}
-
-// PATCH /api/disputes/[id]
-// body may include: status, resolution, adminNote, evidenceUrl, adminId
-export async function PATCH(req, { params }) {
-  try {
-    const { id } = await params;
-    const body = await req.json();
-    const { status, resolution, adminNote, evidenceUrl, adminId } = body || {};
-    const D = await db();
-    const existing = await D.collection('disputes').findOne({ id });
-    if (!existing) return json({ error: 'not found' }, 404);
-
-    if (status && !VALID_STATUSES.includes(status)) {
-      return json({ error: `invalid status. Allowed: ${VALID_STATUSES.join(', ')}` }, 400);
-    }
-
-    const now = new Date();
-    const update = { updatedAt: now };
-    const timelinePush = [];
-
-    if (status && status !== existing.status) {
-      update.status = status;
-      if (status === 'resolved' && resolution !== undefined) update.resolution = String(resolution || '');
-      if (status === 'closed') update.closedAt = now;
-      timelinePush.push({
-        id: uuidv4(),
-        type: 'status_change',
-        from: existing.status,
-        to: status,
-        actorId: adminId || 'admin',
-        at: now,
-      });
-    }
-    if (resolution !== undefined && (!status || status !== 'resolved')) {
-      // explicit resolution edit
-      update.resolution = String(resolution || '');
-    }
-    if (adminNote && String(adminNote).trim()) {
-      timelinePush.push({
-        id: uuidv4(),
-        type: 'note',
-        body: String(adminNote).trim(),
-        actorId: adminId || 'admin',
-        at: now,
-      });
-    }
-    if (evidenceUrl && String(evidenceUrl).trim()) {
-      timelinePush.push({
-        id: uuidv4(),
-        type: 'evidence',
-        url: String(evidenceUrl).trim(),
-        actorId: adminId || 'admin',
-        at: now,
-      });
-    }
-
-    const ops = { $set: update };
-    if (timelinePush.length) ops.$push = { timeline: { $each: timelinePush } };
-    await D.collection('disputes').updateOne({ id }, ops);
-    const dispute = await D.collection('disputes').findOne({ id }, { projection: { _id: 0 } });
-
-    // Notify parties only on meaningful events
-    const event = status && status !== existing.status
-      ? `status changed to ${status}`
-      : adminNote ? 'admin added a note'
-      : evidenceUrl ? 'evidence attached'
-      : null;
-    if (event) {
-      try { await notifyParties(D, dispute, event); } catch (e) { console.error('notifyParties:', e.message); }
-    }
-
-    return json({ ok: true, dispute: stripPwd(dispute) });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+export async function PATCH(req,{params}){
+ try{
+ const {id}=await params,D=await getDb(),actor=await getUserFromRequest(req,D);
+ if(!actor||!['admin','subAdmin'].includes(actor.role))return json({error:'forbidden'},403);
+ const {status,resolution,adminNote,evidenceUrl}=await req.json();
+ for(const value of [resolution,adminNote,evidenceUrl])if(value!==undefined&&(typeof value!=='string'||value.length>10000))return json({error:'invalid update'},400);
+ if(evidenceUrl&&!/^https:\/\//i.test(evidenceUrl))return json({error:'invalid evidence URL'},400);
+ const result=await withDbTransaction(async(D,session)=>{
+ const c=D.collection('disputes'),d=await c.findOne({id},{session});
+ if(!d)return {code:404,error:'not found'};
+ if(status&&status!==d.status&&!transitions[d.status]?.includes(status))return {code:409,error:'invalid transition'};
+ const now=new Date(),update={updatedAt:now},timeline=[];
+ if(status&&status!==d.status){
+ update.status=status;
+ if(status==='closed')update.closedAt=now;
+ timeline.push({id:randomUUID(),type:'status_change',from:d.status,to:status,actorId:actor.id,at:now});
+ }
+ if(resolution!==undefined)update.resolution=resolution;
+ if(adminNote)timeline.push({id:randomUUID(),type:'note',body:adminNote,actorId:actor.id,at:now});
+ if(evidenceUrl)timeline.push({id:randomUUID(),type:'evidence',url:evidenceUrl,actorId:actor.id,at:now});
+ await c.updateOne({_id:d._id},{$set:update,...(timeline.length?{$push:{timeline:{$each:timeline}}}:{})},{session});
+ if(status==='resolved'&&d.status!=='resolved'){
+ const pro=await D.collection('pro_profiles').findOne({id:d.proId},{session});
+ for(const event of disputeEvents(d,pro,'dispute-resolved')){
+ await D.collection('notifications').updateOne({_id:queueKey(event)},{$setOnInsert:{id:queueKey(event),userId:event.userId,type:'dispute',title:'Dispute resolved',body:'View the resolution in your dashboard.',link:event.path,read:false,createdAt:now}},{upsert:true,session});
+ if(process.env.TRANSACTIONAL_EMAIL_ENABLED==='true')await enqueueEmail(D,event,session);
+ }
+ }
+ return {dispute:stripPwd(await c.findOne({_id:d._id},{session}))};
+ });
+ return result.code?json({error:result.error},result.code):json({ok:true,dispute:result.dispute});
+ }catch{return json({error:'dispute unavailable'},503);}
 }

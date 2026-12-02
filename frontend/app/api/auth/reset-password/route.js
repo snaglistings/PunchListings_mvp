@@ -1,3 +1,4 @@
+import { sendTransactional } from '@/lib/transactional-email';
 import { db } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
@@ -10,7 +11,7 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const { token, newPassword } = body || {};
-    if (!token || !newPassword || newPassword.length < 8) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) || typeof newPassword !== 'string' || newPassword.length < 8 || Buffer.byteLength(newPassword)>72) {
       return NextResponse.json({ error: 'Token and a password of 8+ characters are required.' }, { status: 400 });
     }
     const D = await db();
@@ -35,11 +36,14 @@ export async function POST(req) {
 
     const passwordHash = bcrypt.hashSync(newPassword, 10);
 
-    await D.collection('users').updateOne(
-      { id: user.id },
+    const version = record.tokenVersion;
+    if (!Number.isInteger(version) || version !== (user.tokenVersion ?? 0)) return NextResponse.json({error:'Invalid or expired reset link.'},{status:400});
+    const changed = await D.collection('users').updateOne(
+      { id: user.id, ...(version===0 ? {$or:[{tokenVersion:0},{tokenVersion:{$exists:false}}]} : {tokenVersion:version}) },
       { $set: { password: passwordHash, passwordChangedAt: new Date() }, $inc: { tokenVersion: 1 } }
     );
 
+    if (!changed.modifiedCount) return NextResponse.json({error:'Invalid or expired reset link.'},{status:400});
     await D.collection('password_reset_tokens').updateOne(
       { tokenHash },
       { $set: { used: true, usedAt: new Date() } }
@@ -56,7 +60,9 @@ export async function POST(req) {
     await clearFailedAttempts(D, attemptIdentifier(user.email, ip)).catch(() => {});
 
     // Confirmation email
-    await sendEmail({
+    if (process.env.TRANSACTIONAL_EMAIL_ENABLED === 'true') {
+      await sendTransactional({name:'security-alert',eventId:'password-change:'+tokenHash,to:user.email,firstName:user.firstName,path:'/forgot-password'}).catch(()=>{});
+    } else await sendEmail({
       to: user.email,
       subject: 'Punchlistings: your password was changed',
       body: `Hi,\n\nYour Punchlistings password was just changed. If this wasn't you, please contact support immediately.\n\n– Punchlistings Security`,

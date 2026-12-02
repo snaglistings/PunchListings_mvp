@@ -1,3 +1,4 @@
+import { sendTransactional } from '@/lib/transactional-email';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { signAccessToken, signRefreshToken, buildAuthCookies } from '@/lib/jwt';
@@ -48,7 +49,9 @@ export async function POST(req) {
       const rec = await recordFailedAttempt(D, identifier);
       // Notify the account holder on lockout trigger
       if (rec.locked && user?.email) {
-        await sendEmail({
+        if (process.env.TRANSACTIONAL_EMAIL_ENABLED === 'true') {
+          await sendTransactional({name:'security-alert',eventId:'lockout:'+user.id+':'+Math.floor(Date.now()/900000),to:user.email,firstName:user.firstName,path:'/forgot-password'}).catch(()=>{});
+        } else await sendEmail({
           to: user.email,
           subject: 'Punchlistings: your account is temporarily locked',
           body: `We detected ${MAX_FAILED_ATTEMPTS} failed sign-in attempts to your account from IP ${ip}. As a precaution, sign-in has been disabled for 15 minutes. If this wasn't you, please reset your password immediately at /forgot-password.\n\n– Punchlistings Security`,
