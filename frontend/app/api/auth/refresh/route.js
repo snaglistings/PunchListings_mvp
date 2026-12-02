@@ -19,6 +19,7 @@ export async function POST(req) {
     const D = await db();
     const user = await D.collection('users').findOne({ id: payload.sub });
     if (!user) return NextResponse.json({ error: 'user not found' }, { status: 401 });
+    if ((payload.tv ?? 0) !== (user.tokenVersion ?? 0)) return NextResponse.json({error:'invalid refresh token'},{status:401});
     const accessToken = signAccessToken(user);
     const res = NextResponse.json({ token: accessToken });
     const cookies = buildAuthCookies(accessToken, token);
