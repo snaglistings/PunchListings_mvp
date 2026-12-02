@@ -364,19 +364,21 @@ async def stripe_webhook(request: Request):
       - When STRIPE_WEBHOOK_SECRET is set, emergentintegrations.handle_webhook
         calls stripe.Webhook.construct_event(payload, signature, secret) which
         verifies the HMAC and raises on mismatch — we return 400 in that case.
-      - When unset (dev/local), library falls back to parsing the JSON payload
-        without verification. We log a warning so this is visible in prod.
+      - When unset, reject webhook delivery without processing.
     """
     try:
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "") or None
         if not webhook_secret:
-            logger.warning("STRIPE_WEBHOOK_SECRET not set — webhook signature NOT verified")
+            logger.error("Stripe webhook verification is not configured")
+            return Response(content='{"error":"webhook unavailable"}', status_code=503, media_type="application/json")
 
         sc = StripeCheckout(api_key=stripe_key, webhook_secret=webhook_secret, webhook_url="")
         body = await request.body()
         sig = request.headers.get("Stripe-Signature", "")
 
+        if not sig:
+            return Response(content='{"error":"signature required"}', status_code=400, media_type="application/json")
         try:
             event = await sc.handle_webhook(body, sig)
         except Exception as ve:
@@ -387,11 +389,12 @@ async def stripe_webhook(request: Request):
 
         if event and event.payment_status == "paid":
             session_id = event.session_id
-            meta = event.metadata or {}
-            pro_id  = meta.get("proId", "")
-            credits = int(meta.get("credits", 0))
-
             D = get_mongo()
+            txn = await D["payment_transactions"].find_one({"sessionId": session_id})
+            if not txn:
+                return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
+            pro_id = txn["proId"]
+            credits = txn["credits"]
             result = await D["payment_transactions"].update_one(
                 {"sessionId": session_id, "paymentStatus": {"$ne": "paid"}},
                 {"$set": {"status": "complete", "paymentStatus": "paid", "updatedAt": datetime.now(UTC)}},
