@@ -1,3 +1,4 @@
+import {validEstimate} from '@/lib/estimate-share.mjs';
 import {getUserFromRequest} from '@/lib/jwt';
 import {notifyJobUser} from '@/lib/job-email';
 /**
@@ -19,31 +20,32 @@ export async function POST(req, { params }) {
     if (!q) return json({ error: 'not found' }, 404);
     const actor=await getUserFromRequest(req,D);
     const linkedJob=q.leadId ? await D.collection('jobs').findOne({leadId:q.leadId,assignedProId:q.proId}) : null;
-    if(!actor||actor.role!=='client'||!linkedJob||linkedJob.clientId!==actor.id) return json({error:'forbidden'},403);
+    if(!(actor?.role==='client'&&linkedJob?.clientId===actor.id)&&!validEstimate(id,req.headers.get('x-estimate-token'),process.env.ESTIMATE_SHARE_SECRET)) return json({error:'forbidden'},403);
 
 
     const historyEntry = {
       id: uuidv4(),
       type: 'accepted',
       at: new Date(),
-      actorRole: body.actorRole || 'client',
-      actorId: body.actorId || null,
-      actorName: body.actorName || q.clientName || null,
+      actorRole: 'client',
+      actorId: actor?.id || null,
+      actorName: q.clientName || null,
       note: body.note || null,
     };
 
     const $set = {
       acceptedAt: new Date(),
-      acceptedBy: body.actorId || body.actorName || q.clientName || null,
-      acceptedByRole: body.actorRole || 'client',
+      acceptedBy: actor?.id || q.clientName || null,
+      acceptedByRole: 'client',
     };
     // Only flip status to 'accepted' if not already approved (post-conversion).
     if (q.status !== 'approved') $set.status = 'accepted';
 
-    await D.collection('quotes').updateOne(
-      { id },
+    const changed=await D.collection('quotes').updateOne(
+      { id, acceptedAt:{$exists:false} },
       { $set, $push: { history: historyEntry } }
     );
+    if(!changed.modifiedCount)return json({ok:true,alreadyAccepted:true});
     const updated = await D.collection('quotes').findOne({ id });
 
     // Notify the pro
