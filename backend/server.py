@@ -17,6 +17,7 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage
 from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionRequest
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from payment_settlement import trusted_origin, live_mode, settle
 from classify import SYSTEM_PROMPT, parse_llm_response
 
 ROOT_DIR = Path(__file__).parent
@@ -212,7 +213,14 @@ async def create_checkout(request: Request):
         if not origin_url:
             return Response(content='{"error":"originUrl required"}', status_code=400, media_type="application/json")
 
+        try:
+            origin_url = trusted_origin(origin_url)
+            live = live_mode()
+        except (ValueError, AttributeError):
+            return Response(content='{"error":"checkout configuration or origin invalid"}', status_code=400, media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
+        if not stripe_key.startswith(("sk_live_", "rk_live_") if live else ("sk_test_", "rk_test_")):
+            return Response(content='{"error":"Stripe mode mismatch"}', status_code=503, media_type="application/json")
         host_url = origin_url.rstrip("/") + "/"
         webhook_url = f"{str(request.base_url)}api/webhook/stripe"
 
@@ -246,6 +254,8 @@ async def create_checkout(request: Request):
         await D["payment_transactions"].insert_one({
             "id": session_id,
             "sessionId": session.session_id,
+            "userId": user["id"],
+            "livemode": live,
             "proId": pro_id,
             "packageId": package_id,
             "credits": pkg["credits"],
@@ -266,7 +276,7 @@ async def create_checkout(request: Request):
         )
     except Exception as e:
         logger.error(f"checkout error: {e}")
-        return Response(content=_json.dumps({"error": str(e)}), status_code=500, media_type="application/json")
+        return Response(content='{"error":"payment unavailable"}', status_code=503, media_type="application/json")
 
 
 # ── Stripe: poll checkout status ─────────────────────────────────────────────
@@ -287,46 +297,8 @@ async def checkout_status(request: Request, session_id: str):
         if not await D["pro_profiles"].find_one({"id": txn["proId"], "userId": user["id"]}):
             return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
         status = await sc.get_checkout_status(session_id)
-        already_credited = txn.get("paymentStatus") == "paid"
-
-        if status.payment_status == "paid" and not already_credited:
-            pro_id = txn["proId"]
-            credits = txn["credits"]
-
-            result = await D["payment_transactions"].update_one(
-                {"sessionId": session_id, "paymentStatus": {"$ne": "paid"}},
-                {"$set": {"status": "complete", "paymentStatus": "paid", "updatedAt": datetime.now(UTC)}},
-            )
-            if result.modified_count == 1:
-                try:
-                    await D["credits_transactions"].insert_one({
-                        "id": str(uuid.uuid4()),
-                        "proId": pro_id,
-                        "amount": credits,
-                        "type": "purchase",
-                        "cost": txn["amount"],
-                        "packageId": txn["packageId"],
-                        "stripeSessionId": session_id,
-                        "status": "paid",
-                        "source": "status_poll",
-                        "createdAt": datetime.now(UTC),
-                    })
-                    await D["pro_profiles"].update_one({"id": pro_id}, {"$inc": {"credits": credits}})
-                    logger.info(f"status_poll credited {credits} to pro={pro_id} session={session_id}")
-                except Exception as dup:
-                    logger.info(f"status_poll duplicate credit suppressed for session={session_id}: {dup}")
-                pro = await D["pro_profiles"].find_one({"id": pro_id})
-                if pro:
-                    await D["notifications"].insert_one({
-                        "id": str(uuid.uuid4()),
-                        "userId": pro["userId"],
-                        "type": "credit",
-                        "title": f"{credits} credits added",
-                        "body": f"Payment confirmed — {credits} credits ({txn['packageId']} pack, ${txn['amount']:.2f}) added to your wallet.",
-                        "link": "/pro/wallet",
-                        "read": False,
-                        "createdAt": datetime.now(UTC),
-                    })
+        if status.payment_status == "paid":
+            await settle(D, status, live_mode())
 
         txn = await D["payment_transactions"].find_one({"sessionId": session_id}, {"_id": 0})
         pro = await D["pro_profiles"].find_one({"id": txn["proId"]}, {"_id": 0, "password": 0}) if txn else None
@@ -344,7 +316,7 @@ async def checkout_status(request: Request, session_id: str):
         )
     except Exception as e:
         logger.error(f"checkout status error: {e}")
-        return Response(content=_json.dumps({"error": str(e)}), status_code=500, media_type="application/json")
+        return Response(content='{"error":"payment unavailable"}', status_code=503, media_type="application/json")
 
 
 # ── Stripe: webhook ───────────────────────────────────────────────────────────
@@ -388,38 +360,13 @@ async def stripe_webhook(request: Request):
                             status_code=400, media_type="application/json")
 
         if event and event.payment_status == "paid":
-            session_id = event.session_id
-            D = get_mongo()
-            txn = await D["payment_transactions"].find_one({"sessionId": session_id})
-            if not txn:
-                return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
-            pro_id = txn["proId"]
-            credits = txn["credits"]
-            result = await D["payment_transactions"].update_one(
-                {"sessionId": session_id, "paymentStatus": {"$ne": "paid"}},
-                {"$set": {"status": "complete", "paymentStatus": "paid", "updatedAt": datetime.now(UTC)}},
-            )
-            if result.modified_count == 1 and pro_id and credits > 0:
-                try:
-                    await D["credits_transactions"].insert_one({
-                        "id": str(uuid.uuid4()), "proId": pro_id,
-                        "amount": credits, "type": "purchase",
-                        "stripeSessionId": session_id, "status": "paid",
-                        "source": "webhook",
-                        "createdAt": datetime.now(UTC),
-                    })
-                    await D["pro_profiles"].update_one({"id": pro_id}, {"$inc": {"credits": credits}})
-                    logger.info(f"webhook credited {credits} to pro={pro_id} session={session_id}")
-                except Exception as dup:
-                    # Unique index on stripeSessionId — duplicate suppressed
-                    logger.info(f"webhook duplicate credit suppressed for session={session_id}: {dup}")
-            else:
-                logger.info(f"webhook idempotent skip: session={session_id} already credited (or no metadata)")
+            status = await sc.get_checkout_status(event.session_id)
+            await settle(get_mongo(), status, live_mode())
 
         return Response(content='{"ok":true}', status_code=200, media_type="application/json")
     except Exception as e:
         logger.warning(f"webhook error: {e}")
-        return Response(content=_json.dumps({"error": str(e)}), status_code=400, media_type="application/json")
+        return Response(content='{"error":"settlement unavailable"}', status_code=503, media_type="application/json")
 
 
 def _is_sse_request(request: Request, path: str) -> bool:
