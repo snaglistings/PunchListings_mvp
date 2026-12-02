@@ -1,3 +1,4 @@
+import {signEstimate} from '@/lib/estimate-share.mjs';
 import {getUserFromRequest} from '@/lib/jwt';
 import {notifyJobUser} from '@/lib/job-email';
 /**
@@ -10,9 +11,9 @@ import { buildDocPdf } from '@/lib/pdf';
 import { v4 as uuidv4 } from 'uuid';
 
 function shareUrlFor(kind, id, req) {
-  const proto = req.headers.get('x-forwarded-proto') || 'https';
-  const host  = req.headers.get('x-forwarded-host')  || req.headers.get('host');
-  return `${proto}://${host}/share/${kind}/${id}`;
+  const base=new URL(process.env.APP_ORIGIN);
+  if(base.protocol!=='https:'||base.username||base.password)throw Error('Invalid application origin');
+  return new URL('/share/'+kind+'/'+encodeURIComponent(id),base).href+'#token='+signEstimate(id,Date.now()+7*86400000,process.env.ESTIMATE_SHARE_SECRET);
 }
 
 function escapeHtml(s) {
@@ -43,7 +44,8 @@ export async function POST(req, { params }) {
 
     let result;
     if (channel === 'email') {
-      if (!to) return json({ error: 'recipient email required' }, 400);
+      const recipient=linkedJob?.clientId ? await D.collection('users').findOne({id:linkedJob.clientId,emailVerified:true}) : null;
+      if(!recipient||to.toLowerCase()!==recipient.email.toLowerCase())return json({error:'Verified linked recipient required'},403);
       const subject = body.subject || `Estimate #${idShort} from ${bizName}`;
       const intro = body.message
         ? `<p style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body.message)}</p>`
@@ -92,7 +94,7 @@ export async function POST(req, { params }) {
       { $set: { lastSentAt: new Date(), lastSentChannel: channel }, $push: { history: historyEntry } }
     );
 
-    if(channel!=='email'&&linkedJob?.clientId) await notifyJobUser(D,linkedJob.clientId,'quote-received',q.id,'/client/dashboard?tab=jobs').catch(()=>{});
+    if(linkedJob?.clientId) await notifyJobUser(D,linkedJob.clientId,'quote-received',q.id,'/client/dashboard?tab=jobs').catch(()=>{});
     return json({ ok: true, channel, shareUrl, result });
   } catch (err) {
     return json({ error: err.message }, 500);
