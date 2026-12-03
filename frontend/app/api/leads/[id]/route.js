@@ -15,8 +15,7 @@ export async function PATCH(req, { params }) {
     if (!lead) return json({ error: 'Lead not found' }, 404);
 
     // ── Ownership: clientId match, or email fallback for legacy anonymous leads ─
-    const isOwner = lead.clientId === user.id
-      || (!lead.clientId && (lead.email || '').toLowerCase() === (user.email || '').toLowerCase());
+    const isOwner = user.role==='client' && (lead.clientId === user.id || (!lead.clientId && user.verifiedEmail===true && !!user.email && (lead.email||'').toLowerCase()===user.email.toLowerCase()));
     if (!isOwner) return json({ error: 'Forbidden' }, 403);
 
     const body = await req.json();
