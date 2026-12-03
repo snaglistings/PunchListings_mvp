@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 /**
  * POST /api/leads/[id]/read   — Client marks a message as read
  * POST /api/leads/[id]/respond — Client logs a response to a pro
@@ -19,7 +21,7 @@ async function logEvent(req, params, eventType) {
   if (!lead) return json({ error: 'lead not found' }, 404);
 
   // For respond/read: client must own the lead
-  if (user && user.role === 'client' && lead.clientId && lead.clientId !== user.id) {
+  if (!ownsJob(user,lead)||(proId&&!lead.revealedBy?.includes(proId))) {
     return json({ error: 'not your lead' }, 403);
   }
 
