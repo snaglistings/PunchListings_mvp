@@ -4,11 +4,27 @@ export const ownsJob=(u,j)=>!!u&&u.role==='client'&&u.id===j.clientId;
 export const pick=(obj,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj||{},k)).map(k=>[k,obj[k]]));
 export const profileFields=['firstName','lastName','ownerName','businessName','bio','description','phone','website','street','city','state','zip','zipcode','businessStreet','businessCity','businessState','businessZipcode','sameAsHomeAddress','services','serviceRadius','radiusMiles','yearsExperience','profileImage','avatar','logo','portfolio','proInsurances','proLicenses','proCertificates','businessPhone','businessEmail'];
 export const profilePatch=b=>pick(b,profileFields);
-export const publicProfile=p=>pick(p,['id','businessName','ownerName','bio','description','city','state','zip','services','rating','reviewCount','yearsExperience','profileImage','avatar','logo','portfolio','verifiedEmail','verifiedPhone','industryId','skillIds']);
+export const publicProfile=p=>pick(p,['id','businessName','ownerName','bio','description','city','state','zip','services','rating','reviewCount','yearsExperience','profileImage','avatar','logo','avatarUrl','verifiedEmail','verifiedPhone','industryId','skillIds']);
 export const publicJob=j=>pick(j,['id','title','skills','zip','budget','timing','status','createdAt','leadId']);
 export const publicLead=l=>pick(l,['id','zip','serviceId','serviceSlug','budget','preferredDate','status','createdAt','expiresAt','creditCost','basePrice','priceReason','leadType','isGuaranteed']);
 export const canSeeLead=(u,l,p)=>isAdmin(u)||ownsJob(u,l)||(ownsPro(u,p)&&Array.isArray(l.revealedBy)&&l.revealedBy.includes(p.id));
 export async function ownedProfile(D,u,id){
  if(!u||u.role!=='pro'||typeof id!=='string')return null;
  return D.collection('pro_profiles').findOne({userId:u.id,$or:[{id},{userId:id}]});
+}
+
+export function settingsPatch(body,current){
+ if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('invalid settings');
+ const result={};
+ for(const [key,value] of Object.entries(body)){
+  if(['id','_id','updatedAt'].includes(key))continue;
+  if(!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key)||!Object.hasOwn(current||{},key))throw new Error('unknown setting');
+  const old=current[key];
+  if(typeof value!==typeof old||value===null||typeof value==='object'||(typeof value==='number'&&!Number.isFinite(value)))throw new Error('invalid setting type');
+  result[key]=value;
+ }
+ return result;
+}
+export function publicProject(p){
+ return {...pick(p,['id','title','description','date']),address:pick(p.address,['city','state','zip']),images:(Array.isArray(p.images)?p.images:[]).map(i=>pick(i,['url','before','after','title']))};
 }
