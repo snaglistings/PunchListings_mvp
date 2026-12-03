@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 
 export async function GET() {
@@ -10,6 +12,7 @@ export async function PUT(req) {
   try {
     const body = await req.json();
     const D = await db();
+    if(!isAdmin(await actorFrom(req,D)))return json({error:'forbidden'},403);
     const update = { ...body, updatedAt: new Date() };
     delete update._id; delete update.id;
     await D.collection('settings').updateOne({ id: 'global' }, { $set: update }, { upsert: true });
