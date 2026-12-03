@@ -6,14 +6,10 @@ import { ZIPS, ATLANTA_CENTER } from '@/lib/zips';
 import { sendLeadNotificationSms } from '@/lib/sms';
 import { publishLeadEvent } from '@/lib/realtime';
 import { getQueue } from '@/lib/queue';
-import { bootQueueWorkers } from '@/lib/queue-bootstrap';
-import { bootMigrations } from '@/lib/migrate-bootstrap';
 import { bestEffortGeocode } from '@/lib/geocode';
 import { computeServicePricing } from '@/lib/pricing';
 import { sendEmail } from '@/lib/email';
 
-bootQueueWorkers();
-bootMigrations();
 
 const MAX_UNLOCKS = 5;
 
