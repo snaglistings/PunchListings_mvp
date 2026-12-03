@@ -27,7 +27,7 @@ export async function GET(req, { params }) {
       ...(await ownedProfile(D,await actorFrom(req,D),id)?stripPwd(pro):publicProfile(pro)),
       industry,
       skills,
-      reviews: reviews.map(stripPwd),
+      reviews: reviews.map(r=>({id:r.id,rating:r.rating,comment:r.comment,authorName:r.authorName,createdAt:r.createdAt,source:r.source})),
       homeProScore: homeProScore(pro),
       appointmentCount: appointments.length,
     });
@@ -64,8 +64,8 @@ export async function PUT(req, { params }) {
       update.ownerName = `${update.firstName || ''} ${update.lastName || ''}`.trim();
     }
 
-    await D.collection('pro_profiles').updateOne({ id }, { $set: update });
-    const pro = await D.collection('pro_profiles').findOne({ id });
+    await D.collection('pro_profiles').updateOne({ id:owner.id,userId:owner.userId }, { $set: update });
+    const pro = await D.collection('pro_profiles').findOne({ id:owner.id });
     return json({ ok: true, pro: { ...stripPwd(pro), homeProScore: homeProScore(pro) } });
   } catch (err) {
     return json({ error: err.message }, 500);
