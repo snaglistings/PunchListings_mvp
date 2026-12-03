@@ -1,12 +1,18 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { sendEmail } from '@/lib/email';
 
 // POST /api/leads/[id]/request-photos  — pro requests more photos from client
 export async function POST(req, { params }) {
   try {
+    const {id}=await params;
     const D = await db();
-    const lead = await D.collection('leads').findOne({ id: params.id });
+    const lead = await D.collection('leads').findOne({ id: id });
     if (!lead) return json({ error: 'Lead not found' }, 404);
+    const actor=await actorFrom(req,D);
+    const pro=actor?.role==='pro'?await D.collection('pro_profiles').findOne({userId:actor.id}):null;
+    if(!pro||!lead.revealedBy?.includes(pro.id))return json({error:'forbidden'},403);
     if (!lead.email) return json({ error: 'No client email on file' }, 400);
 
     const serviceLabel = lead.serviceSlug || 'Home Service';
@@ -33,7 +39,7 @@ export async function POST(req, { params }) {
 
     // Log the request on the lead
     await D.collection('leads').updateOne(
-      { id: params.id },
+      { id: id },
       { $push: { photoRequests: { requestedAt: new Date() } } }
     );
 
