@@ -1,3 +1,4 @@
+import { assertRuntime } from './build-safety.mjs';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { seedDatabase } from '@/lib/seed';
@@ -8,6 +9,7 @@ import { seedDatabase } from '@/lib/seed';
 let seedPromise = null;
 
 export async function db() {
+  assertRuntime('Database initialization');
   const d = await getDb();
   const count = await d.collection('settings').countDocuments();
   if (count === 0) {
