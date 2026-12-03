@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
 
 export async function POST(req) {
@@ -6,6 +8,8 @@ export async function POST(req) {
     const { userId } = body;
     if (userId) {
       const D = await db();
+      const actor=await actorFrom(req,D);
+      if(!actor||actor.id!==userId)return json({error:'forbidden'},403);
       await D.collection('notifications').updateMany({ userId }, { $set: { read: true } });
     }
     return json({ ok: true });
