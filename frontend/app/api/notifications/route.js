@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 
 // GET /api/notifications?userId=&unread=true|false&type=&limit=
@@ -19,6 +21,8 @@ export async function GET(req) {
     const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 50;
 
     const D = await db();
+    const actor=await actorFrom(req,D);
+    if(!actor||actor.id!==userId)return json({error:'forbidden'},403);
     const notifs = await D.collection('notifications')
       .find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
     return json(notifs.map(stripPwd));
