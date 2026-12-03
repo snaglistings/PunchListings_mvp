@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { getDb } from '@/lib/mongodb';
 import { sendEmail } from '@/lib/email';
@@ -9,7 +11,9 @@ export async function GET(req, { params }) {
     const D = await db();
     const job = await D.collection('jobs').findOne({ id });
     if (!job) return json({ error: 'not found' }, 404);
-    return json(stripPwd(job));
+    const actor=await actorFrom(req,D);
+    if(isAdmin(actor)||ownsJob(actor,job)||await ownedProfile(D,actor,job.assignedProId))return json(stripPwd(job));
+    return job.status==='open'?json(publicJob(job)):json({error:'not found'},404);
   } catch (err) {
     return json({ error: err.message }, 500);
   }
@@ -31,6 +35,9 @@ export async function PATCH(req, { params }) {
     const job = await D.collection('jobs').findOne({ id });
     if (!job) return json({ error: 'job not found' }, 404);
 
+    if(!ownsJob(await actorFrom(req,D),job))return json({error:'forbidden'},403);
+    if(!['accepted','hired','completed','cancelled','open','assigned'].includes(status))return json({error:'invalid status'},400);
+    if(proId&&(typeof proId!=='string'||!await D.collection('pro_profiles').findOne({id:proId})))return json({error:'invalid professional'},400);
     const patch = { status };
     if (proId) patch.assignedProId = proId;
     if (status === 'completed') patch.completedAt = new Date();
@@ -54,8 +61,8 @@ export async function PATCH(req, { params }) {
           body:  `${job.clientName} ${status === 'hired' ? 'hired' : 'accepted'} you for "${job.title}"`,
           link:  '/pro/dashboard?tab=leads', read: false, createdAt: new Date(),
         });
-        await sendEmail({
-          to:      proUser?.email || 'pro@example.com',
+        if(proUser?.email)await sendEmail({
+          to: proUser.email,
           subject: "You've Been Hired on Punchlistings!",
           body:    `Hi ${pro.ownerName || 'Pro'},\n\nGreat news — ${job.clientName} selected you for "${job.title}".\n\nLog in to get started.\n\n– Punchlistings`,
         }).catch(() => {});
@@ -69,8 +76,8 @@ export async function PATCH(req, { params }) {
           body:  `${pro?.businessName || 'A pro'} accepted "${job.title}"`,
           link:  '/client/dashboard?tab=jobs', read: false, createdAt: new Date(),
         });
-        await sendEmail({
-          to:      clientUser?.email || 'client@example.com',
+        if(clientUser?.email)await sendEmail({
+          to: clientUser.email,
           subject: `Job Accepted — ${job.title}`,
           body:    `Hi ${job.clientName},\n\n${pro?.businessName || 'A pro'} accepted your job "${job.title}".\n\nLog in to chat and coordinate.\n\n– Punchlistings`,
         }).catch(() => {});
@@ -94,6 +101,7 @@ export async function DELETE(req, { params }) {
     const rawDb = await getDb();
     const job = await D.collection('jobs').findOne({ id });
     if (!job) return json({ error: 'job not found' }, 404);
+    if(!ownsJob(await actorFrom(req,D),job))return json({error:'forbidden'},403);
     if (['completed', 'cancelled'].includes(job.status)) {
       return json({ error: `cannot cancel a ${job.status} job` }, 400);
     }
@@ -115,8 +123,8 @@ export async function DELETE(req, { params }) {
           link: '/pro/dashboard?tab=leads', read: false, createdAt: new Date(),
         });
         const proUser = await rawDb.collection('users').findOne({ id: pro.userId });
-        await sendEmail({
-          to: proUser?.email || 'pro@example.com',
+        if(proUser?.email)await sendEmail({
+          to: proUser.email,
           subject: `Job Cancelled — ${job.title}`,
           body: `Hi ${pro.ownerName || 'Pro'},\n\n${job.clientName || 'The client'} cancelled the job "${job.title}".\n\n– Punchlistings`,
         }).catch(() => {});
