@@ -12,7 +12,7 @@ export async function GET(req, { params }) {
     const job = await D.collection('jobs').findOne({ id });
     if (!job) return json({ error: 'not found' }, 404);
     const actor=await actorFrom(req,D);
-    if(isAdmin(actor)||ownsJob(actor,job)||await ownedProfile(D,actor,job.assignedProId))return json(stripPwd(job));
+    if(isAdmin(actor)||ownsJob(actor,job)||(job.assignedProId&&await ownedProfile(D,actor,job.assignedProId)))return json(stripPwd(job));
     return job.status==='open'?json(publicJob(job)):json({error:'not found'},404);
   } catch (err) {
     return json({ error: err.message }, 500);
