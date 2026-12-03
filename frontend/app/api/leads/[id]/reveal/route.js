@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { sendLeadNotificationSms } from '@/lib/sms';
@@ -17,7 +19,8 @@ export async function POST(req, { params }) {
     const body = await req.json();
     const { proId } = body;
     const D = await db();
-    const pro = await D.collection('pro_profiles').findOne({ id: proId });
+    const pro = await ownedProfile(D,await actorFrom(req,D),proId);
+    if(!pro||pro.id!==proId)return json({error:'forbidden'},403);
     const settings = await D.collection('settings').findOne({ id: 'global' });
     const lead = await D.collection('leads').findOne({ id });
     if (!lead) return json({ error: 'lead not found' }, 404);
