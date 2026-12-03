@@ -5,10 +5,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { sendLeadNotificationSms } from '@/lib/sms';
 import { publishLeadEvent } from '@/lib/realtime';
 import { getQueue } from '@/lib/queue';
-import { bootQueueWorkers } from '@/lib/queue-bootstrap';
 import { SLA } from '@/lib/guarantee';
 
-bootQueueWorkers();
 
 // Default cap when the lead has no score yet.
 const DEFAULT_MAX_UNLOCKS = 5;
