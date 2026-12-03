@@ -45,7 +45,7 @@ export async function GET(req) {
       const maxBuyers = sc?.maxBuyers ?? MAX_UNLOCKS;
       return {
         ...(canSeeLead(actor,l,pro)?stripPwd(l):publicLead(l)),
-        revealedBy:canSeeLead(actor,l,pro)?l.revealedBy:[],
+        revealedBy:isAdmin(actor)||ownsJob(actor,l)?l.revealedBy:(pro&&l.revealedBy?.includes(pro.id)?[pro.id]:[]),
         service: sMap[l.serviceId] || null,
         unlockCount,
         maxUnlocks: maxBuyers,
