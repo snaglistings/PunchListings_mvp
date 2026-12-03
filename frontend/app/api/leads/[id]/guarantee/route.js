@@ -12,6 +12,8 @@ export async function GET(req, { params }) {
     const lead = await D.collection('leads').findOne({ id });
     if (!lead) return json({ error: 'lead not found' }, 404);
 
+    const actor=await getUserFromRequest(req,D);
+    if(!actor||(!['admin','subAdmin','pro'].includes(actor.role)&&!(actor.role==='client'&&actor.id===lead.clientId)))return json({error:'forbidden'},403);
     const score   = await D.collection('lead_scores').findOne({ leadId: id });
     const verif   = await D.collection('lead_verifications').find({ leadId: id }).toArray();
     const flag    = await D.collection('guarantee_flags').findOne({ targetId: id, targetType: 'lead' });
