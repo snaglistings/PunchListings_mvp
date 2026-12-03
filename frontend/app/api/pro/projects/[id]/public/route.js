@@ -1,3 +1,4 @@
+import {publicProject} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 
 /**
@@ -29,7 +30,7 @@ export async function GET(_req, { params }) {
       };
     }
 
-    return json({ project: stripPwd(project), pro: pro ? stripPwd(pro) : null });
+    return json({ project: publicProject(project), pro: pro ? stripPwd(pro) : null });
   } catch (err) {
     return json({ error: err.message }, 500);
   }
