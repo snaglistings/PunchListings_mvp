@@ -1,8 +1,9 @@
+import { isBuildPhase } from './build-safety.mjs';
 /**
  * lib/queue-bootstrap.js
  *
- * Module-side-effect: registers the in-process workers for the mock queues.
- * Imported once from any API route — Next.js caches modules per-process so
+ * Runtime-only: registers the in-process workers for the mock queues.
+ * Called from server instrumentation — Next.js caches modules per-process so
  * registration happens exactly once per server instance.
  */
 import { registerWorker } from '@/lib/queue';
@@ -15,7 +16,7 @@ import { v4 as uuidv4 } from 'uuid';
 let booted = false;
 
 export function bootQueueWorkers() {
-  if (booted) return;
+  if (isBuildPhase() || booted) return;
   booted = true;
 
   // ── Existing workers ─────────────────────────────────────────────────────
