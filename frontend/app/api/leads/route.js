@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd, milesBetween } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { ZIPS, ATLANTA_CENTER } from '@/lib/zips';
@@ -15,10 +17,13 @@ bootMigrations();
 
 const MAX_UNLOCKS = 5;
 
-export async function GET() {
+export async function GET(req) {
   try {
     const D = await db();
-    const leads = await D.collection('leads').find({}).sort({ createdAt: -1 }).toArray();
+    const actor=await actorFrom(req,D);
+    if(!actor||(!isAdmin(actor)&&!['client','pro'].includes(actor.role)))return json({error:'unauthorized'},401);
+    const pro=actor.role==='pro'?await D.collection('pro_profiles').findOne({userId:actor.id}):null;
+    const leads = await D.collection('leads').find(actor.role==='client'?{clientId:actor.id}:{}).sort({ createdAt: -1 }).toArray();
     const services = await D.collection('services').find({}).toArray();
     const sMap = Object.fromEntries(services.map(({ _id, ...s }) => [s.id, s]));
 
@@ -39,7 +44,8 @@ export async function GET() {
       const sc = scoreMap[l.id] || null;
       const maxBuyers = sc?.maxBuyers ?? MAX_UNLOCKS;
       return {
-        ...stripPwd(l),
+        ...(canSeeLead(actor,l,pro)?stripPwd(l):publicLead(l)),
+        revealedBy:canSeeLead(actor,l,pro)?l.revealedBy:[],
         service: sMap[l.serviceId] || null,
         unlockCount,
         maxUnlocks: maxBuyers,
@@ -67,6 +73,8 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const D = await db();
+    const actor=await actorFrom(req,D);
+    if(actor&&actor.role!=='client')return json({error:'forbidden'},403);
     const services = await D.collection('services').find({}).toArray();
     const svc = services.find(s => s.id === body.serviceId || s.slug === body.serviceSlug);
     const serviceSlug = body.serviceSlug || svc?.slug || null;
@@ -103,7 +111,7 @@ export async function POST(req) {
       verifiedPhone: false,
       isExclusive: false,
       expiresAt,
-      clientId: body.clientId || null,
+      clientId: actor?.id || null,
       createdAt: new Date()
     };
     await D.collection('leads').insertOne(lead);
@@ -188,7 +196,7 @@ export async function POST(req) {
     const notifDocs = matchingPros.map(p => ({
       id: uuidv4(), userId: p.userId, type: 'lead_new',
       title: 'New lead in your area',
-      body: `${body.name || 'Client'} needs ${serviceSlug || 'service'} near ${body.zip}`,
+      body: `A client needs ${serviceSlug || 'service'} near ${body.zip}`,
       link: '/pro/dashboard?tab=leads', read: false, createdAt: new Date()
     }));
     if (notifDocs.length > 0) await D.collection('notifications').insertMany(notifDocs);
@@ -284,12 +292,12 @@ export async function POST(req) {
       publishLeadEvent({
         type: 'lead_new',
         proId: p.id,
-        lead: stripPwd(await D.collection('leads').findOne({ id: leadId })),
+        lead: publicLead(await D.collection('leads').findOne({ id: leadId })),
       });
       pushQueue.add({
         userId: p.userId,
         title: 'New lead in your area',
-        body: `${body.name || 'Client'} needs ${serviceSlug || 'service'} near ${body.zip}`,
+        body: `A client needs ${serviceSlug || 'service'} near ${body.zip}`,
         url: '/pro/dashboard?tab=leads',
       }).catch(() => {});
     }
@@ -297,7 +305,7 @@ export async function POST(req) {
     // ── Mirror into jobs collection ──────────────────────────────────
     await D.collection('jobs').insertOne({
       id: uuidv4(),
-      clientId:    body.clientId || null,
+      clientId:    actor?.id || null,
       clientName:  body.name || 'Anonymous',
       title:       svc ? svc.name : 'Home Service Job',
       description: body.details || '',
