@@ -11,6 +11,7 @@ async function route(path,actor,records={}){
   updateOne:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
   updateMany:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
   insertOne:async (...args)=>{writes.push([name,...args])},
+  deleteOne:async (...args)=>{writes.push([name,...args])},
  })};
  const ctx=vm.createContext({URL,Date,console,Response,Request});
  const source=await readFile(new URL('../app/api/'+path+'/route.js',import.meta.url),'utf8');
@@ -21,6 +22,11 @@ async function route(path,actor,records={}){
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
  '@/lib/mongodb':{getDb:async()=>D},
  '@/lib/email':{sendEmail:async()=>{}},
+ '@/lib/realtime':{publishLeadEvent:()=>{}},
+ '@/lib/sms':{sendLeadNotificationSms:async()=>{}},
+ '@/lib/queue':{getQueue:()=>({add:async()=>{}})},
+ '@/lib/queue-bootstrap':{bootQueueWorkers:()=>{}},
+ '@/lib/guarantee':{SLA:{}},
  'uuid':{v4:()=> 'fixture'},
  };
  await m.link(async spec=>{
@@ -63,4 +69,18 @@ test('notification read constrains mutation to actor',async()=>{
  const owner=await route('notifications/[id]/read',{id:'u',role:'client'});
  assert.equal((await owner.api.PATCH(req({}),params('n'))).status,200);
  assert.equal(owner.writes[0][1].userId,'u');
+});
+
+test('lead reveal denies impersonation before any accounting write',async()=>{
+ const {api,writes}=await route('leads/[id]/reveal',{id:'other',role:'pro'},{pro_profiles:[{id:'p',userId:'u'}]});
+ assert.equal((await api.POST(req({proId:'p'}),params('l'))).status,403);assert.equal(writes.length,0);
+});
+test('private note deletion denies cross-account access',async()=>{
+ const {api,writes}=await route('pro/notes/[id]',{id:'other',role:'pro'},{pro_notes:[{id:'n',proId:'p'}],pro_profiles:[{id:'p',userId:'u'}]});
+ assert.equal((await api.DELETE(req({}),params('n'))).status,404);assert.equal(writes.length,0);
+});
+test('public project omits financial and address details',async()=>{
+ const {api}=await route('pro/projects/[id]/public',null,{pro_projects:[{id:'p',budget:100,actualPrice:200,address:{street:'private',city:'Atlanta'},images:[{url:'https://example.test/image',privateNote:'secret'}]}]});
+ const result=await api.GET(req({}),params('p'));
+ assert.equal(result.status,200);assert.equal(result.body.project.budget,undefined);assert.equal(result.body.project.address.street,undefined);assert.equal(result.body.project.images[0].privateNote,undefined);
 });
