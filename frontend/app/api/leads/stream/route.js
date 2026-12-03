@@ -1,3 +1,6 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
+import {db} from '@/lib/api-helpers';
 /**
  * GET /api/leads/stream?proId=<id>
  *
@@ -28,6 +31,8 @@ export async function GET(req) {
     return new Response('proId required', { status: 400 });
   }
 
+  const D=await db();
+  if(!await ownedProfile(D,await actorFrom(req,D),proId))return new Response('Forbidden',{status:403});
   let cleanup;
 
   const stream = new ReadableStream({
@@ -35,7 +40,7 @@ export async function GET(req) {
       try { controller.enqueue(sse({ type: 'connected', proId })); } catch { return; }
 
       const unsub = subscribePro(proId, (payload) => {
-        try { controller.enqueue(sse(payload)); } catch { /* disconnected */ }
+        try { controller.enqueue(sse(payload.lead?{...payload,lead:publicLead(payload.lead)}:payload)); } catch { /* disconnected */ }
       });
 
       const heartbeat = setInterval(() => {
