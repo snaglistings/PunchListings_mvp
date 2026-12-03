@@ -14,5 +14,8 @@ export function shouldInitializeRuntime(env = process.env) {
 }
 
 export function buildEnvironment(env = process.env) {
-  return { ...env, NODE_ENV: 'production', PUNCHLISTINGS_BUILD: '1' };
+  return { ...env, NODE_ENV: 'production', PUNCHLISTINGS_BUILD: '1',
+    // Defense in depth: never expose the configured MongoDB URI to the build child.
+    MONGO_URL: 'mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1000',
+    DB_NAME: '__punchlistings_build_blocked__' };
 }
