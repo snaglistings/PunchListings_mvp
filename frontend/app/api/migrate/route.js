@@ -1,3 +1,4 @@
+import { assertRuntime } from '@/lib/build-safety.mjs';
 /**
  * POST /api/migrate
  *
@@ -684,6 +685,7 @@ const MIGRATIONS = [
  * bootstrap (lib/migrate-bootstrap.js) as well as by the admin POST handler.
  */
 export async function runMigrations(D) {
+  assertRuntime('Database migrations');
   const results = [];
   for (const migration of MIGRATIONS) {
     const already = await D.collection('migrations').findOne({ name: migration.name });
