@@ -1,3 +1,4 @@
+import { assertRuntime } from './build-safety.mjs';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { ZIPS } from './zips.js';
@@ -35,6 +36,7 @@ function proAvatar(seed) {
 }
 
 export async function seedDatabase(db) {
+  assertRuntime('Database seeding');
   // Settings
   await db.collection('settings').deleteMany({});
   await db.collection('settings').insertOne({
