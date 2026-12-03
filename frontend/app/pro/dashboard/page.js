@@ -523,7 +523,7 @@ export default function ProDashboard() {
                           compact
                         />
                       </div>
-                      <p className="text-sm mt-2 line-clamp-2 text-muted-foreground">{l.details}</p>
+                      <p className="text-sm mt-2 line-clamp-2 text-muted-foreground">{l.details || 'Purchase this lead to view request details.'}</p>
                       {/* Photos strip */}
                       {Array.isArray(l.photos) && l.photos.length > 0 && (
                         <div className="flex gap-1.5 mt-2 flex-wrap" data-testid={`lead-photos-${l.id}`}>
@@ -624,7 +624,7 @@ export default function ProDashboard() {
                                     method: 'POST',
                                     headers: { Authorization: `Bearer ${token}` },
                                   });
-                                  toast.success(r.ok ? 'Photo request sent to client' : 'Failed to send');
+                                  if(r.ok)toast.success('Photo request sent to client');else toast.error('Purchase the lead before requesting photos');
                                 } catch { toast.error('Failed to send'); }
                               }}
                               title="Ask client for more photos"
