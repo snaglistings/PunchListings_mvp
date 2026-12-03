@@ -1,3 +1,4 @@
+import { assertRuntime } from './build-safety.mjs';
 import { MongoClient } from 'mongodb';
 
 const uri = process.env.MONGO_URL;
@@ -9,6 +10,7 @@ if (!cached) {
 }
 
 export async function getDb() {
+  assertRuntime('MongoDB connection');
   if (!cached.client) {
     cached.client = new MongoClient(uri);
     await cached.client.connect();
