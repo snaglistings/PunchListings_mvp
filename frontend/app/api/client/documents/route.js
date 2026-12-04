@@ -1,6 +1,7 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {clientOwnsDocument,visibleDocument,canReview,clientDocument} from '@/lib/client-documents.mjs';
+import {notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import {v4 as uuid} from 'uuid';
 export async function GET(req) {
   try {
@@ -40,11 +41,12 @@ export async function POST(req){
     const now=new Date(),event={id:uuid(),type:action==='approve'?'accepted':'modification_requested',at:now,actorRole:'client',actorId:actor.id,...(action==='modify'?{note}:{})};
     const patch={updatedAt:now,reviewStatus:action==='approve'?'accepted':'modification_requested'};
     if(action==='approve'){Object.assign(patch,{acceptedAt:now,acceptedBy:actor.id,acceptedByRole:'client'});if(kind==='quotes')patch.status='accepted';}
-    const changed=await col.updateOne({id,proId:doc.proId,clientId:doc.clientId??null,leadId:doc.leadId??null,status:doc.status??null,updatedAt:doc.updatedAt??null,acceptedAt:null},{$set:patch,$push:{history:event}});
-    if(!changed.matchedCount)return json({error:'Document changed; refresh and review again'},409);
     const pro=await D.collection('pro_profiles').findOne({id:doc.proId});
+    const notification=notificationEvent(pro?.userId,{id:event.id,type:kind==='quotes'?'quote':'invoice',title:action==='approve'?'Document accepted':'Document modification requested',body:(kind==='quotes'?'Estimate ':'Invoice ')+id.slice(0,8),link:'/pro/dashboard?tab='+kind});
+    const changed=await col.updateOne({id,proId:doc.proId,clientId:doc.clientId??null,leadId:doc.leadId??null,status:doc.status??null,updatedAt:doc.updatedAt??null,acceptedAt:null},{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
+    if(!changed.matchedCount)return json({error:'Document changed; refresh and review again'},409);
     let notified=false;
-    if(pro?.userId){try{await D.collection('notifications').insertOne({id:uuid(),userId:pro.userId,type:kind==='quotes'?'quote':'invoice',title:action==='approve'?'Document accepted':'Document modification requested',body:(kind==='quotes'?'Estimate ':'Invoice ')+id.slice(0,8),link:'/pro/dashboard?tab='+kind,read:false,createdAt:now});notified=true;}catch{}}
+    if(notification){try{await flushDocumentNotifications(D,notification.userId);notified=true;}catch{}}
     return json({ok:true,notified});
   } catch {return json({error:'Could not complete document review; refresh before retrying'},500);}
 }
