@@ -23,6 +23,7 @@ export default function Header({ variant = 'client' }) {
     const controller = new AbortController();
     let active = true;
     let timer;
+    let failureDelay=30000;
     setUnread(0);
     setUser(null);
     const stop = () => {
@@ -35,28 +36,32 @@ export default function Header({ variant = 'client' }) {
         if (!active) return;
         if (r.status === 401 || r.status === 403) { stop(); return; }
         if (r.ok) {
+          failureDelay=30000;
           const notifs = await r.json();
           if (!active) return;
           if (Array.isArray(notifs)) {
             setUnread(notifs.filter(n => !n.read).length);
             firePushForNewNotifications(notifs);
           }
-        }
+        } else failureDelay=Math.min(300000,failureDelay*2);
       } catch (err) {
+        failureDelay=Math.min(300000,failureDelay*2);
         if (active && err.name !== 'AbortError') console.warn('Failed to fetch notifications:', err.message);
       }
-      if (active) timer = setTimeout(() => poll(id), 30000);
+      if (active) timer = setTimeout(() => poll(id), failureDelay);
     };
     const initialize = async () => {
       try {
         const r = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-        if (!active || !r.ok) return;
+        if (!active) return;
+        if(r.status===401||r.status===403)return;
+        if(!r.ok){timer=setTimeout(initialize,60000);return;}
         const data = await r.json();
         if (!active || !data.user?.id) return;
         setUser(data.user);
         await poll(data.user.id);
       } catch (err) {
-        if (active && err.name !== 'AbortError') console.warn('Session check failed:', err.message);
+        if (active && err.name !== 'AbortError'){console.warn('Session check failed:', err.message);timer=setTimeout(initialize,60000);}
       }
     };
     const cancel=()=>{active=false;controller.abort();clearTimeout(timer);};
