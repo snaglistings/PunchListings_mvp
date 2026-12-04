@@ -1,3 +1,4 @@
+import {currentPolicies,acceptancePatch,archivePolicies} from '@/lib/legal-policies.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
@@ -17,6 +18,10 @@ export async function POST(req) {
     if (!email || !password) return NextResponse.json({ error: 'email and password required' }, { status: 400 });
     if (password.length < 6) return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
     const D = await db();
+    const policies=await currentPolicies(D);
+    const acceptance=acceptancePatch(body.agreements,policies);
+    if(!acceptance)return NextResponse.json({error:'Review and accept all three current policies before signing up',code:'POLICY_ACCEPTANCE_REQUIRED'},{status:409});
+    await archivePolicies(D,policies);
     const exists = await D.collection('users').findOne({ email: email.toLowerCase() });
     if (exists) return NextResponse.json({ error: 'email already registered' }, { status: 409 });
 
@@ -26,7 +31,6 @@ export async function POST(req) {
       : (firstName || lastName || name || email);
 
     const id = uuidv4();
-    const { acceptedTos, acceptedPrivacy } = body;
     const now = new Date();
     const user = {
       id, name: displayName, email: email.toLowerCase(),
@@ -36,9 +40,7 @@ export async function POST(req) {
       ...(phone     ? { phone     } : {}),
       verifiedEmail:false,verifiedPhone:false,
       isModerator: false,
-      acceptedTos:        acceptedTos        ? { at: now, version: '2026-01-01' } : null,
-      acceptedPrivacy:    acceptedPrivacy    ? { at: now, version: '2026-01-01' } : null,
-      acceptedGuidelines: null,
+      ...acceptance,
       createdAt: now
     };
     await D.collection('users').insertOne(user);
