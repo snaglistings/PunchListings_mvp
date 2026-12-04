@@ -44,3 +44,10 @@ test('owner auto-match edits survive the profile allowlist without privilege fie
   assert.deepEqual(patch,{autoMatch:{enabled:true,services:['plumbing'],radiusMiles:20,maxCreditCost:10}});
   assert.deepEqual(profilePatch({autoMatch:{enabled:'true',services:[{}],radiusMiles:-1}}),{autoMatch:{}});
 });
+
+test('offline capability read is exempt, participant operations remain protected',()=>{
+ assert.equal(needsPolicySession('/api/shared-documents','POST'),false);
+ for(const method of ['GET','PUT','PATCH','DELETE'])assert.equal(needsPolicySession('/api/shared-documents',method),true);
+ assert.equal(needsPolicySession('/api/pro/documents/share','POST'),true);
+ assert.equal(needsPolicySession('/api/invoices/fixture/accept','POST'),true);
+});
