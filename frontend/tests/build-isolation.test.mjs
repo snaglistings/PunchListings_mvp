@@ -99,6 +99,7 @@ test('actual MongoDB helper rejects before constructing client or creating index
 
 test('actual API database helper rejects before getDb or seedDatabase', async () => {
   const { api } = await load('lib/api-helpers.js', build, {
+    './account-verification.mjs': { professionalVerification: fail },
     'next/server': { NextResponse: {} },
     '@/lib/mongodb': { getDb: fail },
     '@/lib/seed': { seedDatabase: fail },
