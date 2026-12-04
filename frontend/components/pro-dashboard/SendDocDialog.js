@@ -85,6 +85,16 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
     } catch { toast.error('Could not reach the server. Check your connection and delivery history before retrying.'); } finally { setSending(false); }
   };
 
+  const manageShare = async (revoke=false) => {
+    setSending(true);
+    try {
+      const r=await fetch('/api/pro/documents/share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:isInvoice?'invoices':'quotes',id:doc.id,revoke})});
+      const data=await r.json();
+      if(!r.ok||!data.ok)throw Error(data.error||'Link operation failed');
+      setShareUrl(revoke?'':window.location.origin+'/share/'+(isInvoice?'invoice':'estimate')+'/'+encodeURIComponent(doc.id)+'#token='+encodeURIComponent(data.token));
+      toast.success(revoke?'Offline link revoked':'Read-only link created (expires in seven days)');
+    }catch(e){toast.error(e.message);}finally{setSending(false);}
+  };
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -150,8 +160,9 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground mt-2">
-                The registered homeowner must sign in to view this document. Deliver it to their dashboard first.
+                Registered homeowners must sign in. For offline customers, create a seven-day read-only link below.
               </p>
+              {!doc?.clientId&&!doc?.leadId&&<div className="flex gap-2 mt-2"><Button disabled={sending} onClick={()=>manageShare(false)}>Create offline link</Button><Button variant="outline" disabled={sending} onClick={()=>manageShare(true)}>Revoke link</Button></div>}
             </div>
           </TabsContent>
         </Tabs>
