@@ -32,10 +32,12 @@ export default function SharePage() {
     setLoading(true);
     try {
       const url = kind === 'invoice' ? `/api/invoices/${id}` : `/api/quotes/${id}`;
-      const r = await fetch(url);
+      const token=new URLSearchParams(window.location.hash.slice(1)).get('token');
+      const r = token?await fetch('/api/shared-documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:kind==='invoice'?'invoices':'quotes',id,token}),cache:'no-store'}):await fetch(url,{cache:'no-store'});
       if (!r.ok) { setDoc(null); return; }
       const d = await r.json();
       setDoc(d);
+      if(d.businessName)setPro({businessName:d.businessName});
       if (d?.proId) {
         const rp = await fetch(`/api/pros/${d.proId}`);
         if (rp.ok) setPro(await rp.json().then(x => x.pro || x));
@@ -156,7 +158,7 @@ export default function SharePage() {
               data-testid={`share-${kind}-pdf`}>
               <Download className="h-4 w-4 mr-1.5" />Download PDF
             </Button>
-            {!isAccepted && (
+            {!isAccepted && doc.canReview!==false && (
               <Button className="btn-primary" onClick={accept} disabled={accepting}
                 data-testid={`share-${kind}-accept`}>
                 {accepting ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <CheckCircle2 className="h-4 w-4 mr-1.5" />}
