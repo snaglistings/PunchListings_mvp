@@ -26,7 +26,8 @@ function getClient() {
 
 export async function sendSms({ to, body, from, sensitive = false }) {
   const sender = from || FROM;
-  const client = getClient();
+  // Default to simulation until campaign approval and consent enforcement are ready.
+  const client = process.env.TWILIO_MODE === 'live' && process.env.SMS_LIVE_APPROVED === 'true' ? getClient() : null;
   const useMock = !client || !sender;
   const log = {
     to: to || 'unknown',
@@ -52,7 +53,7 @@ export async function sendSms({ to, body, from, sensitive = false }) {
   } else {
     sid = 'SM' + Math.random().toString(36).slice(2, 14).toUpperCase() +
                 Math.random().toString(36).slice(2, 6).toUpperCase();
-    console.log(`[SMS MOCK] To: ${log.to} | "${sensitive?'[redacted]':body?.slice(0, 80)}..." | SID: ${sid}`);
+    console.log('[SMS MOCK] Simulated message; no provider delivery');
   }
 
   if(sensitive && log.error)log.error='Provider rejected verification message';
