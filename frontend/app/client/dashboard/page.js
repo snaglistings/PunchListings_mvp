@@ -25,6 +25,7 @@ import LeadDetailModal from '@/components/LeadDetailModal';
 export default function ClientDashboard() {
   const router = useRouter();
   const [user, setUser] = useState(null);
+  const [sessionError,setSessionError]=useState('');
   const [profile, setProfile] = useState(null);
   const [favorites, setFavorites] = useState([]);
   const [appointments, setAppointments] = useState([]);
@@ -44,17 +45,29 @@ export default function ClientDashboard() {
   const MOOD_INDUSTRIES = ['general', 'kitchen', 'bathroom', 'lawn', 'painting', 'flooring', 'roofing', 'exterior', 'interior'];
 
   useEffect(() => {
-    const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
-    const p = JSON.parse(localStorage.getItem('pl_profile') || 'null');
-    if (!u || u.role !== 'client') { router.push('/login'); return; }
-    setUser(u); setProfile(p);
-    loadAll(u).catch(() => toast.error('Could not load dashboard. Check your connection and reload.'));
+    const controller=new AbortController();
+    let active=true;
+    (async()=>{
+      try{
+        const r=await fetch('/api/auth/me',{cache:'no-store',signal:controller.signal});
+        if(!active)return;
+        if(r.status===401||r.status===403){setSessionError('Sign in to access your homeowner dashboard.');return;}
+        if(!r.ok)throw Error('Could not load your account.');
+        const {user:u,profile:p}=await r.json();
+        if(!active)return;
+        if(u?.role!=='client'){setSessionError('A homeowner account is required.');return;}
+        setUser(u);setProfile(p);
+        try{localStorage.setItem('pl_user',JSON.stringify(u));localStorage.setItem('pl_profile',JSON.stringify(p));}catch{}
+        loadAll(u).catch(()=>{if(active)toast.error('Could not load dashboard data.');});
+      }catch(e){if(active&&e.name!=='AbortError')setSessionError('Could not load your account. Please retry.');}
+    })();
     fetch('/api/services').then(r => {if(!r.ok)throw Error('Services unavailable');return r.json();}).then(setServices).catch(() => toast.error('Could not load services.'));
     // Read tab from URL (avoids useSearchParams suspense issue in prod build)
     if (typeof window !== 'undefined') {
       const t = new URLSearchParams(window.location.search).get('tab');
       if (t) setTab(t);
     }
+    return ()=>{active=false;controller.abort();};
   }, []);
 
   const loadAll = async (u) => {
@@ -135,7 +148,7 @@ export default function ClientDashboard() {
 
   const filteredMood = moodFilter === 'all' ? moodboard : moodboard.filter((m) => (m.industry || 'general') === moodFilter);
 
-  if (!user) return <div className="p-10 text-center">Loading…</div>;
+  if (!user) return <div><Header variant="client"/><main className="p-10 text-center space-y-3"><p role="status">{sessionError||'Loading your account…'}</p>{sessionError&&<div className="flex justify-center gap-2"><Button onClick={()=>router.push('/login')}>Sign in</Button><Button variant="outline" onClick={()=>window.location.reload()}>Retry</Button></div>}</main></div>;
 
   return (
     <div className="min-h-screen">
@@ -148,7 +161,7 @@ export default function ClientDashboard() {
             <p className="text-sm text-muted-foreground">Manage your projects, pros, and appointments</p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={()=>setTab('profile')} data-testid="edit-client-profile"><Pencil className="h-4 w-4 mr-2"/>My Profile</Button>
+            <Button variant="outline" onClick={()=>router.push('/client/profile')} data-testid="edit-client-profile"><Pencil className="h-4 w-4 mr-2"/>My Profile</Button>
             <Button onClick={() => setModalOpen(true)} className="btn-primary">+ New request</Button>
             <Button variant="outline" onClick={() => setDisputeModal(true)}>Help!</Button>
           </div>
