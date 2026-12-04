@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import {readAuthResponse} from '@/lib/auth-response.mjs';
 import { Shield, Briefcase, User, Lock, Gift, Eye, EyeOff } from 'lucide-react';
 
 const TITLES = {
@@ -42,10 +43,10 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/signup';
       const body = mode === 'login' ? { email: form.email, password: form.password, role } : { ...form, role };
       const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'failed');
+      const data = await readAuthResponse(res);
       localStorage.setItem('pl_user', JSON.stringify(data.user));
       if (data.profile) localStorage.setItem('pl_profile', JSON.stringify(data.profile));
+      else localStorage.removeItem('pl_profile');
       // Tokens are already stored as httpOnly cookies by the auth route.
       // Same-origin requests send cookies automatically, so no localStorage copy needed.
       toast.success(mode === 'login' ? 'Signed in' : 'Account created');
