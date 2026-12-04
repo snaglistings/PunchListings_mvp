@@ -56,5 +56,5 @@ if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; t
   npm install --legacy-peer-deps 2>&1 | tail -5
 fi
 
-echo "Starting Next.js on port 5000 (Turbopack)..."
-exec npm run dev -- -p 5000 --turbopack
+echo "Starting Next.js on port 5000 (Webpack)..."
+exec npm run dev -- -p 5000
