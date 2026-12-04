@@ -22,7 +22,7 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   const searchParams = useSearchParams();
   const meta = TITLES[role];
   const Icon = meta.icon;
-  const [form, setForm] = useState({ name: '', email: '', password: '', zip: '', businessName: '', referralCode: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', phone: '', zip: '', businessName: '', referralCode: '' });
   const [loading, setLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -139,6 +139,7 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
                   <Input data-testid="auth-name-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Your name" className="mt-1.5" />
                 </div>
               )}
+              {mode === 'signup' && role === 'client' && (<div><Label htmlFor="auth-phone">Phone number (optional)</Label><Input id="auth-phone" type="tel" autoComplete="tel" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} placeholder="+1 404 555 0123"/><p className="text-xs text-muted-foreground mt-1">Verify your email and phone from your dashboard after signing up.</p></div>)}
               {mode === 'signup' && role === 'pro' && (
                 <>
                   <div>
