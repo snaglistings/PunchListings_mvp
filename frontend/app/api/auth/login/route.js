@@ -1,3 +1,4 @@
+import {professionalVerification} from '@/lib/account-verification.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { signAccessToken, signRefreshToken, buildAuthCookies } from '@/lib/jwt';
@@ -69,6 +70,7 @@ export async function POST(req) {
 
     let profile = null;
     if (user.role === 'pro') profile = await D.collection('pro_profiles').findOne({ userId: user.id });
+    if (user.role === 'pro' && profile) profile = professionalVerification(profile);
     if (user.role === 'client') profile = await D.collection('client_profiles').findOne({ userId: user.id });
 
     const accessToken = signAccessToken(user);
