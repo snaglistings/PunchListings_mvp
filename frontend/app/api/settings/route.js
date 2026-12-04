@@ -4,9 +4,14 @@ import {settingsPatch} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 
 export async function GET() {
-  const D = await db();
-  const s = await D.collection('settings').findOne({ id: 'global' });
-  return json(stripPwd(s));
+  try {
+    const D = await db();
+    const s = await D.collection('settings').findOne({ id: 'global' });
+    return json(stripPwd(s));
+  } catch (err) {
+    console.warn('[settings] read failed',err?.name);
+    return json({error:'Site settings temporarily unavailable'},503);
+  }
 }
 
 export async function PUT(req) {
