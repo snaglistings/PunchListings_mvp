@@ -20,6 +20,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
   };
 
   let msgId;
+  let failureCode = !resend ? 'EMAIL_PROVIDER_NOT_CONFIGURED' : null;
   if (resend) {
     try {
       const payload = { from: sender, to: [to], subject, html: htmlBody, text: body };
@@ -32,14 +33,17 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
       const res = await resend.emails.send(payload);
       if (res?.error) {
         log.status = 'error';
+        const kind=String(res.error.name||'');
+        failureCode= ['validation_error','invalid_from_address','invalid_parameter','missing_required_field'].includes(kind)?'EMAIL_CONFIGURATION_OR_REQUEST_REJECTED':['invalid_api_key','missing_api_key','restricted_api_key'].includes(kind)?'EMAIL_PROVIDER_AUTH_FAILED':['rate_limit_exceeded','daily_quota_exceeded','monthly_quota_exceeded'].includes(kind)?'EMAIL_PROVIDER_LIMIT': 'EMAIL_PROVIDER_REJECTED';
         log.error = res.error.message || String(res.error);
         console.error('[EMAIL Resend error]', sensitive ? '[redacted]' : log.error);
       } else {
         msgId = res?.data?.id;
-        if (!msgId) { log.status = 'error'; log.error = 'Provider returned no message ID'; }
+        if (!msgId) { log.status = 'error'; failureCode='EMAIL_PROVIDER_NO_MESSAGE_ID'; log.error = 'Provider returned no message ID'; }
       }
     } catch (e) {
       log.status = 'error';
+      failureCode='EMAIL_PROVIDER_EXCEPTION';
       log.error = e.message;
       console.error('[EMAIL Resend exception]', sensitive ? '[redacted]' : e.message);
     }
@@ -50,7 +54,8 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
     console.log(`[EMAIL MOCK] To: ${to} | Subject: "${subject}" | msgId: ${msgId}${attNote}`);
   }
 
-  if(sensitive && log.error)log.error='Provider rejected verification message';
+  if(failureCode)log.failureCode=failureCode;
+  if(sensitive && log.error){log.error='Provider rejected verification message';console.warn('[email verification]',failureCode);}
   log.msgId = msgId || null;
   try {
     const d = await getDb();
@@ -62,7 +67,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
     console.warn('[email] failed to persist email_logs row:', err?.message || err);
   }
 
-  return { msgId: log.msgId, status: log.status, mock: log.mock };
+  return { msgId: log.msgId, status: log.status, mock: log.mock, ...(failureCode?{failureCode}:{}) };
 }
 
 function escapeHtml(s) {
