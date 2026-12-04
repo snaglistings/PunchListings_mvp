@@ -1,10 +1,11 @@
+import {professionalVerification} from './account-verification.mjs';
 export const isAdmin=u=>!!u&&['admin','subAdmin'].includes(u.role);
 export const ownsPro=(u,p)=>!!u&&!!p&&u.role==='pro'&&u.id===p.userId;
 export const ownsJob=(u,j)=>!!u&&u.role==='client'&&u.id===j.clientId;
 export const pick=(obj,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj||{},k)).map(k=>[k,obj[k]]));
-export const profileFields=['firstName','lastName','ownerName','businessName','bio','description','phone','website','street','city','state','zip','zipcode','businessStreet','businessCity','businessState','businessZipcode','sameAsHomeAddress','services','serviceRadius','radiusMiles','yearsExperience','profileImage','avatar','logo','portfolio','proInsurances','proLicenses','proCertificates','businessPhone','businessEmail','avatarUrl','hourlyRate'];
+export const profileFields=['firstName','lastName','ownerName','businessName','bio','description','website','street','city','state','zip','zipcode','businessStreet','businessCity','businessState','businessZipcode','sameAsHomeAddress','services','serviceRadius','radiusMiles','yearsExperience','profileImage','avatar','logo','portfolio','proInsurances','proLicenses','proCertificates','businessPhone','businessEmail','avatarUrl','hourlyRate'];
 export const profilePatch=b=>{const p=pick(b,profileFields);if('hourlyRate' in p&&(!Number.isFinite(p.hourlyRate)||p.hourlyRate<0))delete p.hourlyRate;return p;};
-export const publicProfile=p=>({...pick(p,['id','businessName','ownerName','bio','description','city','state','zip','services','rating','reviewCount','yearsExperience','profileImage','avatar','logo','avatarUrl','verifiedEmail','verifiedPhone','industryId','skillIds','hourlyRate']),portfolio:(Array.isArray(p.portfolio)?p.portfolio:[]).filter(v=>typeof v==='string'&&/^https:\/\//i.test(v))});
+export const publicProfile=p=>({...pick(professionalVerification(p),['id','businessName','ownerName','bio','description','city','state','zip','services','rating','reviewCount','yearsExperience','profileImage','avatar','logo','avatarUrl',...(['verifiedEmail','verifiedPhone'].filter(k=>Object.hasOwn(p,k))),'industryId','skillIds','hourlyRate']),portfolio:(Array.isArray(p.portfolio)?p.portfolio:[]).filter(v=>typeof v==='string'&&/^https:\/\//i.test(v))});
 export const publicJob=j=>pick(j,['id','title','skills','zip','budget','timing','status','createdAt','leadId']);
 export const publicLead=l=>pick(l,['id','zip','serviceId','serviceSlug','budget','preferredDate','status','createdAt','expiresAt','creditCost','basePrice','priceReason','leadType','isGuaranteed']);
 export const canSeeLead=(u,l,p)=>isAdmin(u)||ownsJob(u,l)||(ownsPro(u,p)&&Array.isArray(l.revealedBy)&&l.revealedBy.includes(p.id));
