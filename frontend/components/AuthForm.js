@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import {PolicyChecks} from '@/components/PolicyGate';
 import {readAuthResponse} from '@/lib/auth-response.mjs';
 import { Shield, Briefcase, User, Lock, Gift, Eye, EyeOff } from 'lucide-react';
 
@@ -24,6 +25,10 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   const meta = TITLES[role];
   const Icon = meta.icon;
   const [form, setForm] = useState({ name: '', email: '', password: '', phone: '', zip: '', businessName: '', referralCode: '' });
+  const [policies,setPolicies]=useState([]),[agreements,setAgreements]=useState({}),[policyError,setPolicyError]=useState('');
+  async function loadPolicies(){try{const r=await fetch('/api/legal',{cache:'no-store'}),d=await r.json();if(!r.ok||!Array.isArray(d.policies)||d.policies.length!==3)throw Error();setPolicies(d.policies);setAgreements({});setPolicyError('');}catch{setPolicies([]);setPolicyError('Policies unavailable. Retry before signing up.');}}
+  useEffect(()=>{if(mode==='signup')loadPolicies();},[mode]);
+  const allAccepted=policies.length===3&&policies.every(p=>agreements[p.slug]===p.version);
   const [loading, setLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -38,11 +43,13 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
 
   const submit = async () => {
     if (!form.email || !form.password) { toast.error('Email & password required'); return; }
+    if(mode==='signup'&&!allAccepted){toast.error('Accept all three current policies');return;}
     setLoading(true);
     try {
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/signup';
-      const body = mode === 'login' ? { email: form.email, password: form.password, role } : { ...form, role };
+      const body = mode === 'login' ? { email: form.email, password: form.password, role } : { ...form, role, agreements };
       const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if(mode==='signup'&&res.status===409)await loadPolicies();
       const data = await readAuthResponse(res);
       localStorage.setItem('pl_user', JSON.stringify(data.user));
       if (data.profile) localStorage.setItem('pl_profile', JSON.stringify(data.profile));
@@ -57,6 +64,7 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       const safeRedirect = redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//')
         ? redirectTarget
         : null;
+      if(data.policyAcceptanceRequired){window.location.assign(meta.dest);return;}
       router.push(safeRedirect || meta.dest);
     } catch (e) { toast.error(e.message); } finally { setLoading(false); }
   };
@@ -203,7 +211,8 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
                   </Link>
                 </div>
               )}
-              <Button type="submit" disabled={loading} className="w-full btn-primary h-11 font-semibold text-base" data-testid="auth-submit-btn">
+              {mode==='signup'&&<div className="space-y-2">{policyError&&<p role="alert">{policyError} <button type="button" className="underline" onClick={loadPolicies}>Retry</button></p>}<PolicyChecks policies={policies} agreements={agreements} onChange={setAgreements} disabled={loading}/></div>}
+              <Button type="submit" disabled={loading||(mode==='signup'&&!allAccepted)} className="w-full btn-primary h-11 font-semibold text-base" data-testid="auth-submit-btn">
                 <Lock className="h-4 w-4 mr-2" />{loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
               </Button>
             </form>
