@@ -14,6 +14,7 @@ for port in (5000, 8001):
 PY
 BACKEND_PID=''
 FRONTEND_PID=''
+PID_FILE="$ROOT/.git/punchlistings-start.pid"
 cleanup() {
   trap - EXIT INT TERM
   for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
@@ -22,10 +23,21 @@ cleanup() {
   for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
     if [ -n "$pid" ]; then wait "$pid" 2>/dev/null || true; fi
   done
+  rm -f -- "$PID_FILE"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Record Linux process identity, not just PID, to protect against PID reuse.
+python3 - "$" "$PID_FILE" <<'PY'
+import os, sys
+pid, path = sys.argv[1:]
+start = open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split()[19]
+tmp = path + '.tmp'
+with open(tmp, 'w') as f:
+    f.write(f'{pid} {start}\n')
+os.replace(tmp, path)
+PY
 command -v setsid >/dev/null || { echo 'setsid is required for process cleanup'; exit 1; }
 
 echo "=== Starting Punchlistings ==="
