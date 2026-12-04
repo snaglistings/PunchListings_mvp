@@ -1,3 +1,5 @@
+import {documentAmounts} from '@/lib/document-amounts.mjs';
+import {clientDocument} from '@/lib/client-documents.mjs';
 /**
  * GET / PATCH / DELETE /api/invoices/[id]
  *
@@ -18,9 +20,13 @@ export async function GET(req, { params }) {
     if (!inv) return json({ error: 'not found' }, 404);
     const actor=await getUserFromRequest(req,D);
     if(!await canReadDocument(D,actor,inv,'invoices'))return json({error:'not found'},404);
+    if(actor.role==='client'){
+      const pro=await D.collection('pro_profiles').findOne({id:inv.proId});
+      return json(clientDocument(inv,'invoices',pro));
+    }
     return json(stripPwd(inv));
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Document operation failed' }, 500);
   }
 }
 
@@ -43,22 +49,11 @@ export async function PATCH(req, { params }) {
     const patch = { updatedAt: new Date(), reviewStatus:'awaiting_review' };
     const changedFields = [];
     for (const k of EDITABLE) if (body[k] !== undefined) { patch[k] = body[k]; changedFields.push(k); }
-    if (Array.isArray(patch.lineItems)) {
-      patch.lineItems = patch.lineItems
-        .map(li => ({
-          _id: li._id || undefined,
-          desc: String(li.desc || li.description || '').slice(0, 500),
-          qty: Number(li.qty || 0),
-          unitPrice: Number(li.unitPrice || li.price || 0),
-        }))
-        .filter(li => li.desc || li.qty > 0 || li.unitPrice > 0);
-    }
-    if (patch.markup !== undefined) patch.markup = Math.max(0, Number(patch.markup) || 0);
-    if (patch.tax    !== undefined) patch.tax    = Math.max(0, Number(patch.tax)    || 0);
-
-    const merged = { ...existing, ...patch };
-    const totals = quoteTotals(merged);
-    Object.assign(patch, totals);
+    try{
+      Object.assign(patch,documentAmounts({...existing,...patch},quoteTotals));
+      if(patch.notes!==undefined){if(typeof patch.notes!=='string')throw Error('Invalid notes');patch.notes=patch.notes.slice(0,10000);}
+      if(patch.clientName!==undefined){if(typeof patch.clientName!=='string')throw Error('Invalid client name');patch.clientName=patch.clientName.slice(0,120);}
+    }catch(e){return json({error:e.message},400);}
 
     const historyEntry = {
       id: uuidv4(),
@@ -81,7 +76,7 @@ export async function PATCH(req, { params }) {
     if(notification){try{await flushDocumentNotifications(D,notification.userId);}catch{}}
     return json({ ok: true, invoice: stripPwd(updated) });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Document operation failed' }, 500);
   }
 }
 
@@ -94,9 +89,10 @@ export async function DELETE(req, { params }) {
     if(!await documentOwner(D,await getUserFromRequest(req,D),inv))return json({error:'not found'},404);
     if(inv.lastSentAt || inv.acceptedAt)return json({error:'Delivered documents cannot be deleted'},409);
     if (inv.status === 'paid') return json({ error: 'Paid invoices cannot be deleted' }, 409);
-    await D.collection('invoices').deleteOne(revisionFilter(inv));
+    const deleted=await D.collection('invoices').deleteOne(revisionFilter(inv));
+    if(!deleted.deletedCount)return json({error:'Document changed; reload'},409);
     return json({ ok: true });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Document operation failed' }, 500);
   }
 }
