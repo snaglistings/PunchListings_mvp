@@ -7,7 +7,7 @@ const PUBLIC_AUTH = new Set([
   '/api/legal', '/api/tos',
 ]);
 const PUBLIC_READS = [
-  /^\/api\/(?:health|stats|cms|settings|industries|services|skills|search|landing-media|leads|jobs|reviews|forum\/posts|pros|pro\/spotlight|map\/jobs|credits\/packages)$/,
+  /^\/api\/(?:health|ready|stats|cms|settings|industries|services|skills|search|landing-media|leads|jobs|reviews|forum\/posts|pros|pro\/spotlight|map\/jobs|credits\/packages)$/,
   /^\/api\/(?:industries|services|skills|jobs|pros|forum\/posts)\/[^/]+$/,
   /^\/api\/landing-media\/assets\/[^/]+$/,
   /^\/api\/pro\/projects\/[^/]+\/public$/,
