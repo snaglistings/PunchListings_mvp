@@ -15,7 +15,8 @@ const DUMMY_HASH = '$2a$10$abcdefghijklmnopqrstuv0123456789AbCdEfGhIjKlMnOpQrSt'
 
 export async function POST(req) {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(()=>null);
+    if(!body||typeof body.email!=='string'||typeof body.password!=='string'||!body.email.trim()||!body.password)return NextResponse.json({error:'Email and password required'},{status:400});
     const { email, password, role } = body || {};
     const D = await db();
     await ensureAuthIndexes(D);
@@ -83,6 +84,7 @@ export async function POST(req) {
     cookies.forEach((c) => res.headers.append('Set-Cookie', c));
     return res;
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[auth login] request failed',err?.name,err?.code);
+    return NextResponse.json({ error: 'Authentication service unavailable. Please retry or contact support.' }, { status: 500 });
   }
 }
