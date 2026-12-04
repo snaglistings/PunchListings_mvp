@@ -127,8 +127,13 @@ if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; t
   npm install --legacy-peer-deps 2>&1 | tail -5
 fi
 
-echo "Starting Next.js on port 5000 (Webpack)..."
-setsid npm run dev -- -p 5000 9>&- &
+if [ "${PUNCHLISTINGS_START_MODE:-development}" = production ]; then
+  echo "Starting production Next.js build on port 5000..."
+  setsid npm run start -- -p 5000 9>&- &
+else
+  echo "Starting Next.js on port 5000 (Webpack)..."
+  setsid npm run dev -- -p 5000 9>&- &
+fi
 FRONTEND_PID=$!
 SERVICE_PIDS=("$BACKEND_PID" "$FRONTEND_PID")
 if [ -n "$DATABASE_WATCH_PID" ]; then SERVICE_PIDS+=("$DATABASE_WATCH_PID"); fi

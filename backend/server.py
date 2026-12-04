@@ -18,6 +18,7 @@ from emergentintegrations.payments.stripe.checkout import StripeCheckout, Checko
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from classify import SYSTEM_PROMPT, parse_llm_response
+from policy_access import protected_native_route, policy_session
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -43,6 +44,16 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 NEXTJS_URL = "http://localhost:3000"
+
+
+@app.middleware("http")
+async def enforce_native_policy_acceptance(request: Request, call_next):
+    if protected_native_route(request.url.path, request.method):
+        denied = await policy_session(request.headers)
+        if denied:
+            status, body = denied
+            return Response(content=_json.dumps(body), status_code=status, media_type="application/json")
+    return await call_next(request)
 
 # ── MongoDB (async, shared client) ──────────────────────────────────────────
 _mongo_client: AsyncIOMotorClient | None = None
@@ -180,11 +191,18 @@ async def list_packages():
 @app.post("/api/credits/checkout")
 async def create_checkout(request: Request):
     try:
+        actor = _get_jwt_payload(request)
+        if not actor or actor.get("role") != "pro":
+            return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
         body = await request.json()
         package_id = body.get("packageId", "")
         pro_id = body.get("proId", "")
         origin_url = body.get("originUrl", "")
         coupon_code = str(body.get("couponCode", "") or "").strip().upper()
+
+        profile = await get_mongo()["pro_profiles"].find_one({"id": pro_id, "userId": actor["sub"]})
+        if not profile:
+            return Response(content='{"error":"profile not owned by account"}', status_code=403, media_type="application/json")
 
         pkg = CREDIT_PACKAGES.get(package_id)
         if not pkg:
@@ -258,6 +276,13 @@ async def create_checkout(request: Request):
 @app.get("/api/credits/checkout/status/{session_id}")
 async def checkout_status(request: Request, session_id: str):
     try:
+        actor = _get_jwt_payload(request)
+        if not actor:
+            return Response(content='{"error":"authentication required"}', status_code=401, media_type="application/json")
+        D = get_mongo()
+        txn = await D["payment_transactions"].find_one({"sessionId": session_id})
+        if not txn or not await D["pro_profiles"].find_one({"id": txn["proId"], "userId": actor["sub"]}):
+            return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         sc = StripeCheckout(api_key=stripe_key, webhook_url="")
         status = await sc.get_checkout_status(session_id)

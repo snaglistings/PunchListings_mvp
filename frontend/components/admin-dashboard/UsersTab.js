@@ -208,8 +208,9 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
         )}
         {filtered.map(u => (
           <div key={u.id} data-testid={`user-row-${u.id}`}>
-            <button
+            <div role="button" tabIndex={0}
               className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 transition-colors"
+              onKeyDown={e => { if(e.target===e.currentTarget&&['Enter',' '].includes(e.key)){e.preventDefault();setExpanded(expanded === u.id ? null : u.id);} }}
               onClick={() => setExpanded(expanded === u.id ? null : u.id)}
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -233,7 +234,7 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
                 <button onClick={e => { e.stopPropagation(); openEdit(u); }} className="p-1 rounded hover:bg-muted/60" data-testid={`edit-user-${u.id}`}><Pencil className="h-3 w-3 text-muted-foreground" /></button>
                 {expanded === u.id ? <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
               </div>
-            </button>
+            </div>
             {expanded === u.id && (
               <div className="px-4 pb-3 pt-1 bg-muted/20 text-xs space-y-1 border-t">
                 <div className="grid gap-2 md:grid-cols-3">{(u.policyStatus||[]).map(p=><div key={p.slug} className="border rounded p-2"><strong>{p.title}</strong><div>{p.accepted?'Current acceptance':p.acceptedAt?'Outdated or unverified acceptance':'Not accepted'}</div><div>{p.acceptedAt?new Date(p.acceptedAt).toLocaleString():'No recorded date'}</div><div>Accepted version: {p.acceptedVersion?.slice(0,12)||'—'}</div><div>Current version: {p.version.slice(0,12)}</div></div>)}</div>

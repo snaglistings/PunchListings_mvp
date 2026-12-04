@@ -54,7 +54,10 @@ export async function PUT(req) {
     if(previous&&!result.matchedCount)return json({error:'Page changed. Reload before publishing.'},409);
     await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: 'cms.update', target: { slug }, ip: ipFromReq(req), ua: req.headers.get('user-agent') });
     return json({ ok: true, slug, title });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) {
+    if (err.code === 11000) return json({error:'Page changed. Reload before publishing.'},409);
+    return json({ error: err.message }, 500);
+  }
 }
 
 export async function DELETE(req) {

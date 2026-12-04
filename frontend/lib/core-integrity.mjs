@@ -4,7 +4,20 @@ export const ownsPro=(u,p)=>!!u&&!!p&&u.role==='pro'&&u.id===p.userId;
 export const ownsJob=(u,j)=>!!u&&u.role==='client'&&u.id===j.clientId;
 export const pick=(obj,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj||{},k)).map(k=>[k,obj[k]]));
 export const profileFields=['firstName','lastName','ownerName','businessName','bio','description','website','street','city','state','zip','zipcode','businessStreet','businessCity','businessState','businessZipcode','sameAsHomeAddress','services','serviceRadius','radiusMiles','yearsExperience','profileImage','avatar','logo','portfolio','proInsurances','proLicenses','proCertificates','businessPhone','businessEmail','avatarUrl','hourlyRate'];
-export const profilePatch=b=>{const p=pick(b,profileFields);if('hourlyRate' in p&&(!Number.isFinite(p.hourlyRate)||p.hourlyRate<0))delete p.hourlyRate;return p;};
+export const profilePatch=b=>{
+ const p=pick(b,profileFields);
+ if('hourlyRate' in p&&(!Number.isFinite(p.hourlyRate)||p.hourlyRate<0))delete p.hourlyRate;
+ if(b?.autoMatch&&typeof b.autoMatch==='object'&&!Array.isArray(b.autoMatch)){
+  const a=b.autoMatch,settings={};
+  if(typeof a.enabled==='boolean')settings.enabled=a.enabled;
+  const services=a.services??a.skills;
+  if(Array.isArray(services)&&services.every(s=>typeof s==='string'))settings.services=services.slice(0,100);
+  if(Array.isArray(a.zipCodes)&&a.zipCodes.every(s=>typeof s==='string'))settings.zipCodes=a.zipCodes.slice(0,100);
+  for(const key of ['radius','radiusMiles','maxCreditCost'])if(Number.isFinite(a[key])&&a[key]>=0&&a[key]<=10000)settings[key]=a[key];
+  p.autoMatch=settings;
+ }
+ return p;
+};
 export const publicProfile=p=>({...pick(professionalVerification(p),['id','businessName','ownerName','bio','description','city','state','zip','services','rating','reviewCount','yearsExperience','profileImage','avatar','logo','avatarUrl',...(['verifiedEmail','verifiedPhone'].filter(k=>Object.hasOwn(p,k))),'industryId','skillIds','hourlyRate']),portfolio:(Array.isArray(p.portfolio)?p.portfolio:[]).filter(v=>typeof v==='string'&&/^https:\/\//i.test(v))});
 export const publicJob=j=>pick(j,['id','title','skills','zip','budget','timing','status','createdAt','leadId']);
 export const publicLead=l=>pick(l,['id','zip','serviceId','serviceSlug','budget','preferredDate','status','createdAt','expiresAt','creditCost','basePrice','priceReason','leadType','isGuaranteed']);

@@ -9,7 +9,7 @@ with socket.socket() as s:
 PY
 }
 
-ensure_local_mongo() {
+_ensure_local_mongo() {
   if mongo_ready; then return 0; fi
   # Do not launch a second daemon while the previous one is shutting down.
   if pgrep -x mongod >/dev/null; then
@@ -24,6 +24,10 @@ ensure_local_mongo() {
       return 1
     fi
   fi
+  if [ "${1:-startup}" = recover ] && [ ! -d /tmp/mongodb/data ]; then
+    echo "[database] Existing data directory missing; refusing automatic initialization"
+    return 1
+  fi
   mkdir -p /tmp/mongodb/data
   echo "[database] Starting MongoDB with its existing data directory..."
   if ! mongod \
@@ -33,7 +37,7 @@ ensure_local_mongo() {
       --fork \
       --logpath /tmp/mongodb/mongod.log \
       --logappend \
-      --quiet; then
+      --quiet 8>&-; then
     echo "[database] MongoDB startup failed; see /tmp/mongodb/mongod.log"
     return 1
   fi
@@ -47,6 +51,15 @@ ensure_local_mongo() {
   echo "[database] MongoDB did not become ready; see /tmp/mongodb/mongod.log"
   return 1
 }
+
+# Shared with the compatibility entry point so concurrent callers cannot fork
+# competing daemons. Neither the daemon nor app children inherit this lock.
+ensure_local_mongo() (
+  mkdir -p /tmp/mongodb
+  exec 8>/tmp/mongodb/recovery.lock
+  flock -x 8
+  _ensure_local_mongo "${1:-startup}"
+)
 
 watch_local_mongo() {
   local recovery_times=() recent=() stamp
@@ -63,7 +76,7 @@ watch_local_mongo() {
     fi
     recovery_times+=("$SECONDS")
     echo "[database] MongoDB connection lost; attempting recovery"
-    if ! ensure_local_mongo; then
+    if ! ensure_local_mongo recover; then
       echo "[database] Recovery failed; stopping the app instead of leaving broken API routes running"
       return 1
     fi

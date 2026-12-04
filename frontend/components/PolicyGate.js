@@ -11,7 +11,7 @@ export function PolicyChecks({policies,agreements,onChange,disabled=false}){
  </div>;
 }
 export default function PolicyGate({children}){
- const path=usePathname(),publicPolicy=['/terms','/privacy','/guidelines'].includes(path);
+ const path=usePathname(),publicPolicy=['/terms','/privacy','/guidelines','/support','/forgot-password','/reset-password','/login','/pro/login','/admin/login','/signup','/pro/signup'].includes(path);
  const [state,setState]=useState(null),[agreements,setAgreements]=useState({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  async function check(signal){
   try{
