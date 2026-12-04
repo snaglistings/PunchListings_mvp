@@ -7,6 +7,7 @@ import * as workflow from '../lib/document-workflow.mjs';
 import * as clients from '../lib/client-documents.mjs';
 import * as integrity from '../lib/core-integrity.mjs';
 import * as share from '../lib/document-share.mjs';
+import * as amounts from '../lib/document-amounts.mjs';
 function database(){
  const data={users:[{id:'c',role:'client',email:'c@example.test',verifiedEmail:true},{id:'other',role:'client'}],pro_profiles:[{id:'p',userId:'u',businessName:'Test Pro'}],quotes:[],invoices:[],leads:[],notifications:[]};
  const eq=(a,b)=>a==null&&b==null||a instanceof Date&&b instanceof Date&&+a===+b||a===b;
@@ -28,7 +29,7 @@ async function setup(){
  const helperSource=await readFile(new URL('../lib/api-helpers.js',import.meta.url),'utf8');
  const totalsSource=helperSource.slice(helperSource.indexOf('export function quoteTotals'),helperSource.indexOf('// Haversine distance'));
  const totalsModule=new vm.SourceTextModule(totalsSource,{context});await totalsModule.link(()=>{});await totalsModule.evaluate();
- const deps={'@/lib/api-helpers':{db:async()=>fixture.db,json:(b,s=200)=>Response.json(b,{status:s}),stripPwd:d=>{const {_id,...rest}=d;return rest;},quoteTotals:totalsModule.namespace.quoteTotals},'@/lib/jwt':{getUserFromRequest:async req=>{const id=req.headers.get('x-fixture-actor');return id==='u'?{id,role:'pro'}:id==='c'||id==='other'?{id,role:'client'}:null;}},'@/lib/document-workflow.mjs':workflow,'@/lib/client-documents.mjs':clients,'@/lib/core-integrity.mjs':integrity,'@/lib/document-share.mjs':share,uuid:{v4:randomUUID},'node:crypto':{createHash}};
+ const deps={'@/lib/api-helpers':{db:async()=>fixture.db,json:(b,s=200)=>Response.json(b,{status:s}),stripPwd:d=>{const {_id,...rest}=d;return rest;},quoteTotals:totalsModule.namespace.quoteTotals},'@/lib/jwt':{getUserFromRequest:async req=>{const id=req.headers.get('x-fixture-actor');return id==='u'?{id,role:'pro'}:id==='c'||id==='other'?{id,role:'client'}:null;}},'@/lib/document-amounts.mjs':amounts,'@/lib/document-workflow.mjs':workflow,'@/lib/client-documents.mjs':clients,'@/lib/core-integrity.mjs':integrity,'@/lib/document-share.mjs':share,uuid:{v4:randomUUID},'node:crypto':{createHash}};
  const cache=new Map();
  async function call(path,method,actor,body,id){
  if(!cache.has(path)){const src=await readFile(new URL('../app/api/'+path+'/route.js',import.meta.url),'utf8');const m=new vm.SourceTextModule(src,{context});await m.link(s=>{const d=deps[s];if(!d)throw Error('Missing mock '+s);return new vm.SyntheticModule(Object.keys(d),function(){for(const [k,v] of Object.entries(d))this.setExport(k,v);},{context});});await m.evaluate();cache.set(path,m.namespace);}
@@ -73,3 +74,32 @@ test('registered homeowner lifecycle through actual route handlers',async()=>{
  assert.equal((await call('client/documents','GET','c')).body.invoices[0].status,'paid');
 });
 test('offline capability expires and cannot access linked records',()=>{const s=share.newShareToken(1000);const d={shareTokenHash:s.hash,shareExpiresAt:s.expiresAt};assert.equal(share.validShareToken(d,s.token,1001),true);assert.equal(share.validShareToken(d,s.token,+s.expiresAt),false);assert.equal(share.validShareToken({...d,clientId:'c'},s.token,1001),false);assert.equal(share.validShareToken(d,'wrong',1001),false);});
+
+test('creation and revision reject malformed financial data without mutation',async()=>{
+ const {call,data}=await setup();
+ for(const kind of ['quotes','invoices']){
+  const valid={proId:'p',lineItems:[{desc:'Labor',qty:2,unitPrice:100}],markup:10,tax:5};
+  for(const lineItems of [{},[],[null],[{qty:-1,unitPrice:100}],[{qty:1e12,unitPrice:1e12}],[{qty:'Infinity',unitPrice:1}]]){
+   assert.equal((await call(kind,'POST','u',{...valid,lineItems})).status,400);
+  }
+  const created=await call(kind,'POST','u',valid);assert.equal(created.status,200);
+  const doc=created.body[kind==='quotes'?'quote':'invoice'];
+  const before=structuredClone(data[kind][0]);
+  for(const patch of [{lineItems:{}},{lineItems:[null]},{lineItems:[{qty:-1,unitPrice:100}]},{markup:-5},{tax:'Infinity'},{lineItems:[{qty:1e12,unitPrice:1e12}]}]){
+   assert.equal((await call(kind+'/[id]','PATCH','u',patch,doc.id)).status,400);
+   assert.deepEqual(data[kind][0],before);
+  }
+ }
+});
+test('homeowner detail excludes internal document metadata',async()=>{
+ const {call,data}=await setup();
+ const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]});
+ const id=created.body.quote.id;
+ await call('pro/documents/deliver','POST','u',{kind:'quotes',id});
+ data.quotes[0].shareTokenHash='internal-fixture';
+ data.quotes[0].notificationOutbox=[{userId:'c',id:'private-event'}];
+ const result=await call('quotes/[id]','GET','c',undefined,id);
+ assert.equal(result.status,200);assert.equal(result.body.total,100);
+ for(const key of ['shareTokenHash','notificationOutbox','clientEmail','proId','acceptedBy'])assert.equal(Object.hasOwn(result.body,key),false);
+ assert.equal((await call('quotes/[id]','GET','other',undefined,id)).status,404);
+});
