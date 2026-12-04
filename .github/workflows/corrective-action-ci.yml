@@ -1,0 +1,65 @@
+name: Corrective action CI
+on:
+  push:
+    branches: [fix/ncr-2026-12-04]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ncr-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+      RESEND_API_KEY: ''
+      TWILIO_ACCOUNT_SID: ''
+      TWILIO_AUTH_TOKEN: ''
+      TWILIO_FROM_NUMBER: ''
+      STRIPE_API_KEY: ''
+      STRIPE_SECRET_KEY: ''
+      OPENAI_API_KEY: ''
+      MONGO_URL: mongodb://127.0.0.1:1/ci_blocked
+      DB_NAME: ci_blocked
+      JWT_SECRET: ci-fixture-not-a-deployment-secret
+      APP_ORIGIN: https://example.test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --legacy-peer-deps
+      - run: node --experimental-vm-modules --experimental-default-type=module --test tests/*.test.mjs
+      - run: npm run build
+  supervisor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash -n start.sh stop.sh scripts/local-mongo.sh scripts/mongo-watchdog.sh
+      - run: python3 -m unittest discover -s scripts/tests -v
+  backend-policy-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pytest==8.3.5 httpx==0.28.1
+      - run: python -m pytest backend/tests/test_policy_access.py -q
