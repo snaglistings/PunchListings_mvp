@@ -41,7 +41,18 @@ export async function POST(req){
    result=channel==='email'?await sendEmail({to:destination,subject:'PunchListings account verification',body:message,sensitive:true}):await sendSms({to:destination,body:message,sensitive:true});
   }catch{}
   const accepted=channel==='email'?result?.status==='sent'&&!!result?.msgId:['accepted','queued','sending','sent','delivered'].includes(result?.status)&&!!result?.sid;
-  if(!accepted||result.mock){await col.updateOne({_id:id,nonce:record.nonce},{$set:{state:'failed'},$unset:{hash:''}});return json({error:channel==='email'?'Email verification delivery unavailable. Please contact support.':'SMS verification delivery unavailable. Please contact support.'},503);}
+  if(!accepted||result.mock){
+   const reason=channel==='email'?(result?.mock?'EMAIL_PROVIDER_NOT_CONFIGURED':result?.failureCode||'EMAIL_PROVIDER_UNAVAILABLE'):'SMS_PROVIDER_UNAVAILABLE';
+   await col.updateOne({_id:id,nonce:record.nonce},{$set:{state:'failed',failureCode:reason},$unset:{hash:''}});
+   const messages={
+    EMAIL_PROVIDER_NOT_CONFIGURED:'Email verification is not configured. Ask support to enable the email provider.',
+    EMAIL_PROVIDER_AUTH_FAILED:'Email provider authentication failed. Please contact support.',
+    EMAIL_CONFIGURATION_OR_REQUEST_REJECTED:'Email provider rejected the sender or request configuration. Please contact support.',
+    EMAIL_PROVIDER_LIMIT:'Email provider limit reached. Try again later.',
+    EMAIL_PROVIDER_REJECTED:'Email provider rejected the verification message. Please contact support.'
+   };
+   return json({error:messages[reason]||(channel==='email'?'Email verification temporarily unavailable. Please contact support.':'SMS verification delivery unavailable. Please contact support.'),code:reason},503);
+  }
   const ready=await col.updateOne({_id:id,nonce:record.nonce,state:'sending'},{$set:{state:'ready'}});
   if(!ready.matchedCount)return json({error:'Code superseded. Request a new code.'},409);
   return json({ok:true,expiresIn:600});
