@@ -36,6 +36,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments }) 
         console.error('[EMAIL Resend error]', log.error);
       } else {
         msgId = res?.data?.id;
+        if (!msgId) { log.status = 'error'; log.error = 'Provider returned no message ID'; }
       }
     } catch (e) {
       log.status = 'error';
