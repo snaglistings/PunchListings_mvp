@@ -34,6 +34,7 @@ export async function POST(req) {
       ...(firstName ? { firstName } : {}),
       ...(lastName  ? { lastName  } : {}),
       ...(phone     ? { phone     } : {}),
+      ...(role==='client'?{verifiedEmail:false,verifiedPhone:false}:{}),
       isModerator: false,
       acceptedTos:        acceptedTos        ? { at: now, version: '2026-01-01' } : null,
       acceptedPrivacy:    acceptedPrivacy    ? { at: now, version: '2026-01-01' } : null,
