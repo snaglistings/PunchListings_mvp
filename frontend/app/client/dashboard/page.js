@@ -168,7 +168,7 @@ export default function ClientDashboard() {
         </div>
 
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
+          <TabsList className="flex w-full justify-start overflow-x-auto whitespace-nowrap">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="map" data-testid="tab-map">Map</TabsTrigger>
             <TabsTrigger value="favorites" data-testid="tab-favorites">My Team</TabsTrigger>
