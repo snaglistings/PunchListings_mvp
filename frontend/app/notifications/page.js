@@ -47,6 +47,7 @@ export default function NotificationsPage() {
         if (!r.ok) throw Error('Session check failed');
         const data = await r.json();
         if (!active) return;
+        if(!data.user?.id)throw Error('Invalid session response');
         setUser(data.user);
         await loadNotifs(controller.signal);
       } catch(e) { if(active && e.name !== 'AbortError'){setError('Could not load notifications. Refresh to retry.');setLoading(false);} }
@@ -81,7 +82,7 @@ export default function NotificationsPage() {
     setLoading(true);
     try {
       const r = await fetch('/api/notifications',{signal,cache:'no-store'});
-      if (r.status === 401 || r.status === 403) {setNotifs([]);router.push('/login');return;}
+      if (r.status === 401 || r.status === 403) {setNotifs([]);setUser(null);setError('Session expired. Sign in again.');return;}
       if (!r.ok) throw Error('Notifications unavailable');
       const data = await r.json();
       if (!signal?.aborted) setNotifs(Array.isArray(data)?data:[]);
@@ -107,12 +108,12 @@ export default function NotificationsPage() {
 
   const handleClick = (notif) => {
     markRead(notif.id);
-    if (notif.link) router.push(notif.link);
+    if (typeof notif.link==='string' && /^\/(?![\/\\])/.test(notif.link)) router.push(notif.link);
   };
 
   const unreadCount = notifs.filter(n => !n.read).length;
 
-  if (!user) return <div className="min-h-screen"><Header/><main className="container mx-auto p-8"><h1 className="text-2xl font-bold">Notifications</h1><p role="status">{loading?'Checking session…':error||'Sign in to view notifications.'}</p><Button onClick={()=>window.location.reload()}>Retry</Button></main></div>;
+  if (!user) return <div className="min-h-screen"><Header/><main className="container mx-auto p-8"><h1 className="text-2xl font-bold">Notifications</h1><p role="status">{loading?'Checking session…':error||'Sign in to view notifications.'}</p><div className="flex gap-2 mt-3"><Button onClick={()=>router.push('/login')}>Sign in</Button><Button variant="outline" onClick={()=>window.location.reload()}>Retry</Button></div></main></div>;
 
   return (
     <div className="min-h-screen">
@@ -133,7 +134,7 @@ export default function NotificationsPage() {
           )}
         </div>
 
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{error} <Button variant="outline" onClick={()=>window.location.reload()}>Retry</Button></p>}
         {loading && <div className="py-8 text-center text-sm text-muted-foreground">Loading…</div>}
 
         {/* Browser push notifications opt-in card */}
@@ -163,7 +164,7 @@ export default function NotificationsPage() {
           </div>
         </Card>
 
-        {!loading && notifs.length === 0 && (
+        {!loading && !error && notifs.length === 0 && (
           <Card className="p-8 text-center">
             <Bell className="h-8 w-8 mx-auto mb-2 opacity-30" />
             <p className="text-sm text-muted-foreground">No notifications yet.</p>
