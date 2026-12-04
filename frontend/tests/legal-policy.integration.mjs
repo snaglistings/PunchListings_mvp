@@ -14,6 +14,22 @@ const base = 'http://127.0.0.1:5000';
 const mongo = new MongoClient('mongodb://127.0.0.1:27017');
 const checks = [];
 const accounts = {};
+const legacyEvidence={
+  acceptedTos:{at:new Date('2026-01-02T03:04:05.678Z'),version:'2026-01-01',note:'original terms evidence'},
+  acceptedPrivacy:{at:new Date('2026-01-03T04:05:06.789Z'),version:'legacy-privacy'},
+  acceptedGuidelines:{at:new Date('2026-01-04T05:06:07.890Z'),version:'legacy-guidelines'},
+};
+async function assertLegacyPreserved(D){
+  const user=await D.collection('users').findOne({id:accounts.client.id});
+  for(const [field,value] of Object.entries(legacyEvidence)){
+    const rows=user.policyAcceptanceHistory.filter(r=>r.field===field&&r.evidence?.version===value.version);
+    assert.equal(rows.length,1,`one original ${field} snapshot`);
+    assert.deepEqual(rows[0].evidence,value);
+    assert.equal(rows[0].at.getTime(),value.at.getTime());
+    assert.equal(rows[0].version,value.version);
+  }
+  return user;
+}
 const cookieFor = response => response.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
 async function api(path, cookie, body, method = body ? 'POST' : 'GET', direct = false) {
   const response = await fetch((direct ? 'http://127.0.0.1:8001' : base) + path, {
@@ -63,7 +79,7 @@ try {
 
   for (const role of ['client','pro','moderator','subAdmin','admin']) {
     const id=randomUUID(), email=`policy-${role.toLowerCase()}-${id}@example.invalid`, password=randomBytes(20).toString('hex');
-    await D.collection('users').insertOne({id,email,name:`Policy fixture ${role}`,role,password:await bcrypt.hash(password,10),tokenVersion:0,createdAt:new Date()});
+    await D.collection('users').insertOne({id,email,name:`Policy fixture ${role}`,role,password:await bcrypt.hash(password,10),tokenVersion:0,createdAt:new Date(),...(role==='client'?legacyEvidence:{})});
     const signed=await api('/api/auth/login',null,{email,password,role:role==='pro'?'pro':role==='client'?'client':'admin'});
     assert.equal(signed.response.status,200,JSON.stringify(signed.data));
     accounts[role]={id,email,password,cookie:cookieFor(signed.response)};
@@ -72,11 +88,19 @@ try {
     assert.equal((await api('/api/favorites',accounts[role].cookie)).response.status,428);
     assert.equal((await api('/api/classify-job',accounts[role].cookie,{description:''},'POST',true)).response.status,428);
     assert.equal((await api('/api/legal',accounts[role].cookie,{tos:true,privacy:true,guidelines:true})).response.status,409);
-    await accept(accounts[role]);
+    if(role==='client'){
+      const request={agreements:agreements(status.data.policies)};
+      const concurrent=await Promise.all([api('/api/legal',accounts.client.cookie,request),api('/api/legal',accounts.client.cookie,request)]);
+      assert.ok(concurrent.every(r=>r.response.status===200),JSON.stringify(concurrent.map(r=>r.data)));
+      const beforeRetry=await assertLegacyPreserved(D);
+      await accept(accounts.client);
+      assert.deepEqual((await assertLegacyPreserved(D)).policyAcceptanceHistory,beforeRetry.policyAcceptanceHistory);
+    }else await accept(accounts[role]);
     assert.equal((await api('/api/legal',accounts[role].cookie)).data.required,false);
     assert.equal((await api('/api/auth/me',accounts[role].cookie)).response.status,200);
   }
   check('all five account roles are gated, including direct FastAPI access, and can accept');
+  check('dated pre-existing evidence survives concurrent first acceptance and an idempotent retry');
 
   const victimBefore=await D.collection('users').findOne({id:accounts.pro.id});
   assert.equal((await api('/api/legal',accounts.client.cookie,{userId:accounts.pro.id,agreements:agreements(initial)})).response.status,200);
@@ -102,6 +126,7 @@ try {
     assert.equal((await api('/api/legal',accounts.client.cookie,{agreements:agreements(before)})).response.status,409);
     await accept(accounts.admin);
     await accept(accounts.client);
+    await assertLegacyPreserved(D);
     const archived=await D.collection('policy_versions').findOne({_id:page.version});
     assert.equal(archived.content,page.content);
   }

@@ -25,6 +25,20 @@ export function acceptancePatch(agreements,policies,now=new Date()){
  if(!agreements||typeof agreements!=='object'||Array.isArray(agreements)||policies.length!==3||!policies.every(p=>agreements[p.slug]===p.version))return null;
  return Object.fromEntries(policies.map(p=>[POLICY_FIELDS[p.slug],{at:now,version:p.version}]));
 }
+// Snapshot the actual prior value, not a normalized or upgraded interpretation
+// of it. Legacy dates/versions may be valid historical evidence but never prove
+// acceptance of today's policy. Stable keys prevent preserving a snapshot twice.
+export function acceptanceEvidenceToPreserve(user,now=new Date()){
+ const history=Array.isArray(user.policyAcceptanceHistory)?user.policyAcceptanceHistory:[];
+ return Object.entries(POLICY_FIELDS).flatMap(([slug,field])=>{
+  const value=user[field];
+  if(value===undefined||value===null)return [];
+  const evidenceKey=createHash('sha256').update(JSON.stringify([slug,value])).digest('hex');
+  if(history.some(record=>record?.evidenceKey===evidenceKey))return [];
+  return [{slug,field,version:value?.version??null,at:value?.at??null,
+    evidence:value,evidenceKey,evidenceSource:'previousAcceptanceField',preservedAt:now}];
+ });
+}
 export async function archivePolicy(D,p){
  await D.collection('policy_versions').updateOne({_id:p.version},{$setOnInsert:{...p,archivedAt:new Date()}},{upsert:true});
 }
