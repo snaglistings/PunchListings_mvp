@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {documentOwner} from '@/lib/document-workflow.mjs';
 import { db, json, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -15,7 +17,7 @@ export async function POST(req, { params }) {
     const { id } = await params;
     const D = await db();
     const s = await D.collection('recurring_invoices').findOne({ id });
-    if (!s) return json({ error: 'not found' }, 404);
+    if (!s || !await documentOwner(D,await getUserFromRequest(req,D),s)) return json({ error: 'not found' }, 404);
     const totals = quoteTotals(s);
     const inv = {
       id: uuidv4(),
