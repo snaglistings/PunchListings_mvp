@@ -63,13 +63,14 @@ for port in (5000, 8001):
 PY
 BACKEND_PID=''
 FRONTEND_PID=''
+DATABASE_WATCH_PID=''
 PID_FILE="$ROOT/.git/punchlistings-start.pid"
 cleanup() {
   trap - EXIT INT TERM
-  for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
+  for pid in "$FRONTEND_PID" "$BACKEND_PID" "$DATABASE_WATCH_PID"; do
     if [ -n "$pid" ]; then kill -TERM -- "-$pid" 2>/dev/null || true; fi
   done
-  for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
+  for pid in "$FRONTEND_PID" "$BACKEND_PID" "$DATABASE_WATCH_PID"; do
     if [ -n "$pid" ]; then wait "$pid" 2>/dev/null || true; fi
   done
   rm -f -- "$PID_FILE"
@@ -92,55 +93,16 @@ command -v setsid >/dev/null || { echo 'setsid is required for process cleanup';
 echo "=== Starting Punchlistings ==="
 
 # ── MongoDB ──────────────────────────────────────────────────────────────────
-mkdir -p /tmp/mongodb/data
-mongo_ready() {
-  python3 - <<'PY'
-import socket, sys
-with socket.socket() as s:
-    s.settimeout(0.5)
-    sys.exit(0 if s.connect_ex(('127.0.0.1', 27017)) == 0 else 1)
-PY
-}
+source "$ROOT/scripts/local-mongo.sh"
 if ! mongod --version &>/dev/null; then
   echo "⚠  mongod not found — skipping local MongoDB startup"
   echo "   Set MONGO_URL to a MongoDB Atlas connection string to use an external DB"
 else
-  # A mongod process can still exist briefly while shutting down. Confirm that
-  # it accepts connections before treating it as ready for the application.
-  if pgrep -x mongod &>/dev/null && ! mongo_ready; then
-    echo "MongoDB process exists but is not accepting connections; waiting for shutdown..."
-    for _ in $(seq 1 15); do
-      mongo_ready && break
-      pgrep -x mongod &>/dev/null || break
-      sleep 1
-    done
-  fi
-
-  if mongo_ready; then
-    echo "✓ MongoDB already accepting connections"
-  elif pgrep -x mongod &>/dev/null; then
-    echo "✗ MongoDB process is still running but not accepting connections; refusing to start the app without its database."
-    exit 1
-  else
-    echo "Starting MongoDB..."
-    mongod \
-      --dbpath /tmp/mongodb/data \
-      --bind_ip 127.0.0.1 \
-      --port 27017 \
-      --fork \
-      --logpath /tmp/mongodb/mongod.log \
-      --quiet 9>&-
-    # Wait for the database socket, not just the daemon process, to be ready.
-    for _ in $(seq 1 15); do
-      if mongo_ready; then break; fi
-      sleep 1
-    done
-    if ! mongo_ready; then
-      echo "✗ MongoDB did not accept connections after startup; see /tmp/mongodb/mongod.log"
-      exit 1
-    fi
-    echo "✓ MongoDB started and accepting connections (PID $(pgrep -x mongod))"
-  fi
+  ensure_local_mongo 9>&-
+  echo "✓ MongoDB accepting connections; enabling runtime recovery"
+  setsid bash -c 'set -euo pipefail; source "$1"; watch_local_mongo' \
+    bash "$ROOT/scripts/local-mongo.sh" 9>&- &
+  DATABASE_WATCH_PID=$!
 fi
 
 # ── Python backend ────────────────────────────────────────────────────────────
@@ -165,4 +127,18 @@ fi
 echo "Starting Next.js on port 5000 (Webpack)..."
 setsid npm run dev -- -p 5000 9>&- &
 FRONTEND_PID=$!
-wait -n "$BACKEND_PID" "$FRONTEND_PID"
+SERVICE_PIDS=("$BACKEND_PID" "$FRONTEND_PID")
+if [ -n "$DATABASE_WATCH_PID" ]; then SERVICE_PIDS+=("$DATABASE_WATCH_PID"); fi
+EXITED_PID=''
+EXIT_STATUS=0
+wait -n -p EXITED_PID "${SERVICE_PIDS[@]}" || EXIT_STATUS=$?
+case "$EXITED_PID" in
+  "$BACKEND_PID") EXITED_SERVICE='FastAPI' ;;
+  "$FRONTEND_PID") EXITED_SERVICE='Next.js' ;;
+  *) EXITED_SERVICE='MongoDB recovery monitor' ;;
+esac
+echo "[supervisor] $EXITED_SERVICE exited with status $EXIT_STATUS; stopping remaining app services"
+# Any service stopping unexpectedly ends the workflow as a failure, even if
+# that service itself returned zero. Explicit TERM/INT still use the traps.
+if [ "$EXIT_STATUS" -eq 0 ]; then EXIT_STATUS=1; fi
+exit "$EXIT_STATUS"
