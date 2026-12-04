@@ -49,7 +49,7 @@ export async function POST(req){
    const reason=channel==='email'?(result?.mock?'EMAIL_PROVIDER_NOT_CONFIGURED':result?.failureCode||'EMAIL_PROVIDER_UNAVAILABLE'):(result?.mock?'SMS_PROVIDER_NOT_CONFIGURED':'SMS_PROVIDER_UNAVAILABLE');
    await col.updateOne({_id:id,nonce:record.nonce},{$set:{state:'failed',failureCode:reason},$unset:{hash:''}});
    const messages={
-    SMS_PROVIDER_NOT_CONFIGURED:'SMS verification is not configured. Ask support to enable the SMS provider.',
+    SMS_PROVIDER_NOT_CONFIGURED:'SMS verification is temporarily unavailable. You may continue using other account features.',
     EMAIL_PROVIDER_NOT_CONFIGURED:'Email verification is not configured. Ask support to enable the email provider.',
     EMAIL_PROVIDER_AUTH_FAILED:'Email provider authentication failed. Please contact support.',
     EMAIL_CONFIGURATION_OR_REQUEST_REJECTED:'Email provider rejected the sender or request configuration. Please contact support.',
