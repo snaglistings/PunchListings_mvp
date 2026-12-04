@@ -26,3 +26,13 @@ export function checkCode(secret,id,record,code,now){
  if(!record||record.state!=='ready'||record.attempts>=MAX_ATTEMPTS||!(new Date(record.expiresAt).getTime()>now)||typeof code!=='string'||!/^\d{6}$/.test(code)||! /^[a-f0-9]{64}$/.test(record.hash||''))return false;
  return timingSafeEqual(Buffer.from(record.hash,'hex'),Buffer.from(codeDigest(secret,id,record.nonce,record.destination,code),'hex'));
 }
+
+ // Legacy professional flags were not necessarily backed by a challenge.
+ export function contactVerified(account,channel){
+  const field=channel==='email'?'verifiedEmail':'verifiedPhone';
+  const destination=channel==='email'?account?.email:normalizePhone(account?.phone);
+  return !!destination&&account?.[field]===true&&(account?.role==='client'||(!!account?.[field+'At']&&account?.[field+'Destination']===destination));
+ }
+ export function professionalVerification(profile){
+  return {...profile,verifiedEmail:contactVerified(profile,'email'),verifiedPhone:contactVerified(profile,'phone')};
+ }
