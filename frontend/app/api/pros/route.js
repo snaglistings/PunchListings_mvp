@@ -38,6 +38,8 @@ export async function GET(req) {
           : [];
         return {
           ...publicProfile(p), boostedUntil:p.boostedUntil,
+          // Public map pins use service-area ZIP centroids, never private home coordinates.
+          ...(ZIPS[p.businessZipcode || p.zipcode || p.zip] ? {lat:ZIPS[p.businessZipcode || p.zipcode || p.zip].lat,lng:ZIPS[p.businessZipcode || p.zipcode || p.zip].lng,locationApproximate:true} : {}),
           distanceMiles: round2(haversineMiles(center.lat, center.lng, p.lat, p.lng)),
           homeProScore: homeProScore(p),
           industry: industry ? (({ _id, ...c }) => c)(industry) : null,
