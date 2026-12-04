@@ -30,6 +30,6 @@ export async function GET(req) {
       .find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
     return json(notifs.map(stripPwd));
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Notifications temporarily unavailable' }, ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError'].includes(err?.name)?503:500);
   }
 }
