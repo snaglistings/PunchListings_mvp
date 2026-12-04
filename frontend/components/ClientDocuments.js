@@ -31,14 +31,15 @@ export default function ClientDocuments({kind}){
   finally{setBusy(false);}
  }
  return <div className="space-y-3">
-  <h2 className="text-xl font-semibold">{kind==='quotes'?'Estimates':'Invoices'}</h2>
+  <div className="flex justify-between items-center"><h2 className="text-xl font-semibold">{kind==='quotes'?'Estimates':'Invoices'}</h2><Button variant="outline" disabled={loading||busy} onClick={()=>load()}>Refresh</Button></div>
   {loading&&<p>Loading documents…</p>}
   {error&&<p role="alert">{error} <Button onClick={()=>load()}>Retry</Button></p>}
   {!loading&&!error&&!docs.length&&<p>No received documents yet.</p>}
   {docs.map(doc=><Card key={doc.id} className="p-4 space-y-3">
    <div className="flex flex-wrap justify-between gap-2"><strong>{doc.businessName} · #{doc.id.slice(0,8)}</strong><span>{doc.status} · {doc.reviewStatus||''} · {money(doc.total)}</span></div>
-   <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Item</th><th>Qty</th><th>Unit price</th></tr></thead><tbody>{doc.lineItems.map((item,i)=><tr key={i}><td>{item.desc}</td><td className="text-center">{item.qty}</td><td className="text-center">{money(item.unitPrice)}</td></tr>)}</tbody></table></div>
-   <p>Subtotal {money(doc.subtotal)} · Tax {money(doc.taxAmt)} · Total {money(doc.total)}</p>
+   <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Item</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{doc.lineItems.map((item,i)=><tr key={i}><td>{item.desc}</td><td className="text-center">{item.qty}</td><td className="text-center">{money(item.unitPrice)}</td><td className="text-center">{money(item.qty*item.unitPrice)}</td></tr>)}</tbody></table></div>
+   <p>Subtotal {money(doc.subtotal)} · Markup {money(doc.markupAmt)} · Tax {money(doc.taxAmt)} · Total {money(doc.total)}</p>
+   {kind==='invoices'&&<p>Payment status: {doc.status}</p>}
    {doc.notes&&<p className="whitespace-pre-wrap">{doc.notes}</p>}
    <Button variant="outline" onClick={()=>downloadDocPdf({kind:kind==='quotes'?'estimate':'invoice',doc,pro:{businessName:doc.businessName}})}>Download PDF</Button>
    {doc.canReview&&<div className="space-y-2"><label className="block text-sm">Requested modifications<textarea className="block w-full border rounded p-2" maxLength={2000} value={notes[doc.id]||''} onChange={e=>setNotes(old=>({...old,[doc.id]:e.target.value}))}/></label><div className="flex flex-wrap gap-2"><Button disabled={busy||!notes[doc.id]?.trim()} variant="outline" onClick={()=>review(doc,'modify')}>Request modification</Button><Button disabled={busy} onClick={()=>review(doc,'approve')}>Approve</Button></div></div>}
