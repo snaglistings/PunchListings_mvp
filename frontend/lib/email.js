@@ -10,11 +10,11 @@ const DEFAULT_FROM = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
 
 // attachments: [{ filename, content }] where content is a Buffer/Uint8Array or base64 string.
-export async function sendEmail({ to, subject, body, html, from, attachments }) {
+export async function sendEmail({ to, subject, body, html, from, attachments, sensitive = false }) {
   const sender = from || DEFAULT_FROM;
   const htmlBody = html || (body ? `<pre style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body)}</pre>` : '');
   const log = {
-    to, from: sender, subject, body: body || html || '',
+    to, from: sender, subject, body: sensitive ? '[verification content redacted]' : body || html || '',
     status: 'sent', createdAt: new Date().toISOString(),
     mock: !resend, provider: resend ? 'resend' : 'mock',
   };
@@ -33,7 +33,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments }) 
       if (res?.error) {
         log.status = 'error';
         log.error = res.error.message || String(res.error);
-        console.error('[EMAIL Resend error]', log.error);
+        console.error('[EMAIL Resend error]', sensitive ? '[redacted]' : log.error);
       } else {
         msgId = res?.data?.id;
         if (!msgId) { log.status = 'error'; log.error = 'Provider returned no message ID'; }
@@ -41,7 +41,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments }) 
     } catch (e) {
       log.status = 'error';
       log.error = e.message;
-      console.error('[EMAIL Resend exception]', e.message);
+      console.error('[EMAIL Resend exception]', sensitive ? '[redacted]' : e.message);
     }
   } else {
     msgId = '<' + Math.random().toString(36).slice(2) + '@punchlistings.mock>';
@@ -50,6 +50,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments }) 
     console.log(`[EMAIL MOCK] To: ${to} | Subject: "${subject}" | msgId: ${msgId}${attNote}`);
   }
 
+  if(sensitive && log.error)log.error='Provider rejected verification message';
   log.msgId = msgId || null;
   try {
     const d = await getDb();
