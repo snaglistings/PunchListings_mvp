@@ -1,5 +1,6 @@
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
+import {flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 
 // GET /api/notifications?userId=&unread=true|false&type=&limit=
@@ -13,6 +14,7 @@ export async function GET(req) {
     if (requestedId !== null && requestedId !== actor.id) return json({error:'forbidden'},403);
     const userId = actor.id;
 
+    try{await flushDocumentNotifications(D,userId);}catch(e){console.warn('Document notification retry pending');}
     const filter = { userId };
     const unread = searchParams.get('unread');
     if (unread === 'true') filter.read = false;
