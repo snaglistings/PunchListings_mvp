@@ -34,7 +34,7 @@ export async function POST(req) {
       ...(firstName ? { firstName } : {}),
       ...(lastName  ? { lastName  } : {}),
       ...(phone     ? { phone     } : {}),
-      ...(role==='client'?{verifiedEmail:false,verifiedPhone:false}:{}),
+      verifiedEmail:false,verifiedPhone:false,
       isModerator: false,
       acceptedTos:        acceptedTos        ? { at: now, version: '2026-01-01' } : null,
       acceptedPrivacy:    acceptedPrivacy    ? { at: now, version: '2026-01-01' } : null,
@@ -64,7 +64,7 @@ export async function POST(req) {
         lat: (z.lat || ATLANTA_CENTER.lat) + (Math.random() - 0.5) * 0.01,
         lng: (z.lng || ATLANTA_CENTER.lng) + (Math.random() - 0.5) * 0.01,
         hourlyRate: 75, rating: 0, reviewsCount: 0, hireCount: 0, badges: ['Rising Star'],
-        portfolio: [], verifiedPhone: false, verifiedEmail: true, responseHours: 24, completeness: 40,
+        portfolio: [], verifiedPhone: false, verifiedEmail: false, responseHours: 24, completeness: 40,
         credits: 20,
         proInsurances: [], proLicenses: [], proCertificates: [],
         createdAt: new Date()
