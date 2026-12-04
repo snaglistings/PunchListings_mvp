@@ -17,7 +17,7 @@ export async function GET(req) {
     const rawLimit=Number.parseInt(searchParams.get('limit')||'500',10);
     const limit=Number.isFinite(rawLimit)?Math.min(1000,Math.max(1,rawLimit)):500;
     if(search.length>100|| (role&&!['admin','subAdmin','moderator','pro','client'].includes(role)))return json({error:'Invalid search filter'},400);
-    const literal=search.replace(/[.*+?^${}()|[\]\\]/g,'\\const limit  = Math.min(1000, Math.max(1, parseInt(searchParams.get('limit') || '500', 10)));');
+    const literal=search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
     const filter = {};
     if (role) filter.role = role;
