@@ -1,3 +1,4 @@
+import {documentAmounts} from '@/lib/document-amounts.mjs';
 import {db,json,stripPwd,quoteTotals} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {ownedProfile} from '@/lib/core-integrity.mjs';
@@ -20,11 +21,8 @@ export async function POST(req){
  const pro=await ownedProfile(D,actor,body.proId);
  if(!pro)return json({error:'forbidden'},403);
  let recipient;try{recipient=await resolveRecipient(D,pro,body);}catch(e){return json({error:e.message},400);}
- if(!Array.isArray(body.lineItems)||!body.lineItems.length||body.lineItems.length>200)return json({error:'Add 1–200 line items'},400);
- const lineItems=body.lineItems.map(i=>({desc:String(i.desc||i.description||'').slice(0,500),qty:Number(i.qty??1),unitPrice:Number(i.unitPrice??i.price??0)}));
- const markup=Number(body.markup||0),tax=Number(body.tax||0);
- if([...lineItems.flatMap(i=>[i.qty,i.unitPrice]),markup,tax].some(n=>!Number.isFinite(n)||n<0))return json({error:'Invalid document amounts'},400);
- const now=new Date(),doc={id:uuid(),proId:pro.id,...recipient,lineItems,markup,tax,notes:String(body.notes||'').slice(0,10000),...quoteTotals({lineItems,markup,tax}),status:'unpaid',createdAt:now,updatedAt:now,history:[{id:uuid(),type:'created',actorRole:'pro',actorId:actor.id,at:now}]};
+ let amounts;try{amounts=documentAmounts(body,quoteTotals);}catch(e){return json({error:e.message},400);}
+ const now=new Date(),doc={id:uuid(),proId:pro.id,...recipient,...amounts,notes:String(body.notes||'').slice(0,10000),status:'unpaid',createdAt:now,updatedAt:now,history:[{id:uuid(),type:'created',actorRole:'pro',actorId:actor.id,at:now}]};
  await D.collection('invoices').insertOne(doc);
  return json({ok:true,invoice:stripPwd(doc)});
  }catch{return json({error:'Unable to create document'},500);}
