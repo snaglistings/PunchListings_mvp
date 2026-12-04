@@ -4,15 +4,13 @@ import { db, json } from '@/lib/api-helpers';
 
 export async function POST(req) {
   try {
-    const body = await req.json();
-    const { userId } = body;
-    if (userId) {
-      const D = await db();
-      const actor=await actorFrom(req,D);
-      if(!actor||actor.id!==userId)return json({error:'forbidden'},403);
-      await D.collection('notifications').updateMany({ userId }, { $set: { read: true } });
-    }
-    return json({ ok: true });
+    const body = await req.json().catch(() => ({}));
+    const D = await db();
+    const actor = await actorFrom(req,D);
+    if (!actor) return json({error:'unauthorized'},401);
+    if (body.userId !== undefined && body.userId !== actor.id) return json({error:'forbidden'},403);
+    await D.collection('notifications').updateMany({userId:actor.id}, {$set:{read:true}});
+    return json({ok:true});
   } catch (err) {
     return json({ error: err.message }, 500);
   }
