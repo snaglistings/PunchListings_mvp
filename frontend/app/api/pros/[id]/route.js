@@ -1,3 +1,4 @@
+import {professionalVerification} from '@/lib/account-verification.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd, homeProScore } from '@/lib/api-helpers';
@@ -24,7 +25,7 @@ export async function GET(req, { params }) {
     ]);
 
     return json({
-      ...(await ownedProfile(D,await actorFrom(req,D),id)?stripPwd(pro):publicProfile(pro)),
+      ...(await ownedProfile(D,await actorFrom(req,D),id)?stripPwd(professionalVerification(pro)):publicProfile(pro)),
       industry,
       skills,
       reviews: reviews.map(r=>({id:r.id,rating:r.rating,comment:r.comment,authorName:r.authorName,createdAt:r.createdAt,source:r.source})),
@@ -66,7 +67,7 @@ export async function PUT(req, { params }) {
 
     await D.collection('pro_profiles').updateOne({ id:owner.id,userId:owner.userId }, { $set: update });
     const pro = await D.collection('pro_profiles').findOne({ id:owner.id });
-    return json({ ok: true, pro: { ...stripPwd(pro), homeProScore: homeProScore(pro) } });
+    return json({ ok: true, pro: { ...stripPwd(professionalVerification(pro)), homeProScore: homeProScore(pro) } });
   } catch (err) {
     return json({ error: err.message }, 500);
   }
@@ -147,7 +148,7 @@ export async function PATCH(req, { params }) {
 
     return json({
       ok: true,
-      pro: { ...stripPwd(updated), industry, skills, homeProScore: homeProScore(updated) },
+      pro: { ...stripPwd(professionalVerification(updated)), industry, skills, homeProScore: homeProScore(updated) },
     });
   } catch (err) {
     return json({ error: err.message }, 500);
