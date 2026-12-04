@@ -2,7 +2,7 @@ import { db, json, stripPwd, homeProScore } from '@/lib/api-helpers';
 import { requireAdminOrSubAdmin } from '@/lib/rbac';
 import { logAudit, ipFromReq } from '@/lib/audit';
 import { v4 as uuidv4 } from 'uuid';
-import bcrypt from 'bcryptjs';
+import {profilePatch as safeProPatch,pick} from '@/lib/core-integrity.mjs';
 
 async function reqAdmin(req, D) { return requireAdminOrSubAdmin(req, D); }
 
@@ -20,7 +20,7 @@ export async function GET(req, { params }) {
       user: stripPwd(user),
       profile: profile ? { ...stripPwd(profile), ...(user.role === 'pro' ? { homeProScore: homeProScore(profile) } : {}) } : null
     });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({ error: 'Account operation failed' }, 500); }
 }
 
 // Top-level user fields admin may change
@@ -33,11 +33,20 @@ export async function PUT(req, { params }) {
     const { id } = await params;
     const body = await req.json();
     const D = await db();
-    if (!await reqAdmin(req, D)) return json({ error: 'forbidden' }, 403);
+    const actor=await reqAdmin(req,D);
+    if(!actor)return json({error:'forbidden'},403);
+    if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request'},400);
 
     const user = await D.collection('users').findOne({ id });
     if (!user) return json({ error: 'not found' }, 404);
 
+    // Delegated administrators may manage ordinary accounts, not staff or privilege grants.
+    const staff=['admin','subAdmin','moderator'];
+    const roles=[...staff,'pro','client'];
+    if(actor.role!=='admin'&&(staff.includes(user.role)||(body.role!==undefined&&body.role!==user.role)||(body.isModerator!==undefined&&body.isModerator!==!!user.isModerator)))return json({error:'Privilege changes require a full administrator'},403);
+    if(body.role!==undefined&&!roles.includes(body.role))return json({error:'Invalid role'},400);
+    if(body.isModerator!==undefined&&typeof body.isModerator!=='boolean')return json({error:'Invalid moderator flag'},400);
+    if(body.email!==undefined&&(typeof body.email!=='string'||body.email.length>254||!/^\S+@\S+\.\S+$/.test(body.email.trim())))return json({error:'Invalid email'},400);
     // ── users record ──────────────────────────────────────────────────
     const userPatch = { updatedAt: new Date() };
     for (const key of USER_FIELDS) {
@@ -51,7 +60,7 @@ export async function PUT(req, { params }) {
 
     // Unique email check before committing
     if (body.email) {
-      const emailLower = body.email.toLowerCase();
+      const emailLower = body.email.trim().toLowerCase();
       if (emailLower !== user.email) {
         const conflict = await D.collection('users').findOne({ email: emailLower, id: { $ne: id } });
         if (conflict) return json({ error: 'email already in use by another account' }, 409);
@@ -59,16 +68,19 @@ export async function PUT(req, { params }) {
       }
     }
 
-    await D.collection('users').updateOne({ id }, { $set: userPatch });
+    const emailChanged=userPatch.email!==undefined&&userPatch.email!==user.email;
+    const phoneChanged=userPatch.phone!==undefined&&userPatch.phone!==user.phone;
+    if(emailChanged)Object.assign(userPatch,{verifiedEmail:false,verifiedEmailAt:null,verifiedEmailDestination:null});
+    if(phoneChanged)Object.assign(userPatch,{verifiedPhone:false,verifiedPhoneAt:null,verifiedPhoneDestination:null});
+    const privilegeChanged=(userPatch.role!==undefined&&userPatch.role!==user.role)||(userPatch.status!==undefined&&userPatch.status!==user.status)||(userPatch.isModerator!==undefined&&userPatch.isModerator!==user.isModerator);
+    const changed=await D.collection('users').updateOne({id,role:user.role,email:user.email,tokenVersion:user.tokenVersion??null},{$set:userPatch,...(emailChanged||phoneChanged||privilegeChanged?{$inc:{tokenVersion:1}}:{})});
+    if(!changed.matchedCount)return json({error:'Account changed; reload'},409);
 
     // ── profile record ────────────────────────────────────────────────
-    // Collect every body key that's not a user-level or protected field
-    const skip = new Set([...USER_FIELDS, 'password', '_id', 'id', 'userId']);
-    const profilePatch = { updatedAt: new Date() };
-    for (const [k, v] of Object.entries(body)) {
-      if (!skip.has(k)) profilePatch[k] = v;
-    }
-
+    // Only documented profile fields; no arbitrary database paths or balances.
+    const profilePatch={updatedAt:new Date(),...(user.role==='pro'?safeProPatch(body):pick(body,['street','city','state','zip','zipcode','inspirationImages','avatarUrl','bio']))};
+    if(emailChanged)Object.assign(profilePatch,{verifiedEmail:false,verifiedEmailAt:null,verifiedEmailDestination:null});
+    if(phoneChanged)Object.assign(profilePatch,{verifiedPhone:false,verifiedPhoneAt:null,verifiedPhoneDestination:null});
     const hasProfileKeys = Object.keys(profilePatch).length > 1; // more than updatedAt
 
     if (user.role === 'pro') {
@@ -110,6 +122,6 @@ export async function PUT(req, { params }) {
       profile: profile ? { ...stripPwd(profile), ...(user.role === 'pro' ? { homeProScore: homeProScore(profile) } : {}) } : null
     });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Account operation failed' }, 500);
   }
 }
