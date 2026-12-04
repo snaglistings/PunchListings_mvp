@@ -3,7 +3,30 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
 # Lock is held by the supervisor, not its children.
 exec 9>"$ROOT/.git/punchlistings-start.lock"
-flock -n 9 || { echo 'PunchListings startup already running'; exit 1; }
+services_ready() {
+  python3 - <<'PY'
+import socket, sys
+for port in (5000, 8001):
+    try:
+        with socket.create_connection(('127.0.0.1', port), timeout=0.5):
+            pass
+    except OSError:
+        sys.exit(1)
+sys.exit(0)
+PY
+}
+if ! flock -n 9; then
+  echo "PunchListings startup already running; checking the active services..."
+  for _ in $(seq 1 90); do
+    if services_ready; then
+      echo "✓ Existing PunchListings instance is healthy; leaving it running"
+      exit 0
+    fi
+    sleep 1
+  done
+  echo "✗ Another startup still holds the lock, but the app services did not become ready"
+  exit 1
+fi
 python3 - <<'PY'
 import socket, sys
 for port in (5000, 8001):
