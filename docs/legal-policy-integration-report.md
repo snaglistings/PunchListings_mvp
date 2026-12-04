@@ -26,7 +26,8 @@ or production-database migration was performed.
 | Local backup branch | `backup/legal-policy-local-20261204-194139` |
 | Controlled integration branch | `integration/legal-policy-sync-20261204-194139` |
 | Two-parent merge commit | `06dfbe3720fc9e3dc4da0946593fce743c4fe244` |
-| Validated application-fix commit | `68e5e2dfa5c6511122d047a1fa72da3cbb8eeffd` |
+| Initial validated application-fix commit | `68e5e2dfa5c6511122d047a1fa72da3cbb8eeffd` |
+| Validated legacy-evidence correction | `4c794b81fe1848690e9ccaceb7dd412c2a9c60b2` |
 | Delivery branch | `fix/core-application-integrity`, updated normally from the integration branch |
 
 The final delivery commit also contains this report and the durable consent
@@ -79,6 +80,11 @@ configuration. No user database was reset or deleted.
   identifier cannot record consent on that account.
 - Current versions, acceptance dates, and historical evidence are preserved;
   seeded accounts are not assigned fictional historic acceptance.
+- Older accounts without a history array retain exact copies of their previous
+  acceptance fields before those fields are replaced. This preserves original
+  dates, versions, and metadata without counting stale evidence as current
+  consent. A compare-and-set update makes preservation and replacement atomic;
+  repeated or concurrent current-version submissions are idempotent.
 - Administrators can publish each policy through CMS. Publication retains the
   previous content and requires renewed acceptance, including from the publisher.
   Stale edit versions and concurrent first-publication conflicts are rejected.
@@ -130,10 +136,10 @@ a false successful send. No authentication rule was relaxed to satisfy a test.
 
 | Check | Final result |
 | --- | --- |
-| Full frontend regression suite | **88 passed**, 0 failures/skips |
+| Full frontend regression suite | **89 passed**, 0 failures/skips |
 | Full backend regression suite | **70 passed**, 0 failures/skips |
 | Startup/handover/recovery suite | **10 passed** |
-| Real policy API integration | **8 groups passed** |
+| Real policy API integration | **9 groups passed** |
 | Real browser acceptance | **8 journeys passed**, no page exceptions |
 | Production build | **Passed**; all routes and middleware compiled |
 | Real isolated MongoDB crash/recovery | **Passed**, including retained data and appended logs |
@@ -144,6 +150,15 @@ Policy integration exercised missing/stale confirmations, both registration
 roles, all five existing roles, cross-account protection, the legacy consent
 URL, role restrictions, all three publications, historical content, and
 administrator version/date reporting.
+
+The legacy-evidence regression starts with an account that has dated
+`acceptedTos`, `acceptedPrivacy`, and `acceptedGuidelines` values but **no**
+history array. It submits two concurrent acceptances, retries, and verifies that
+the exact original values survive once each. It then republishes each of the
+three policies, reaccepts after each, and checks that the original dates,
+versions, metadata, and snapshot counts remain intact. A separate unit
+regression verifies preservation of boolean/unverified legacy data without
+promoting it into current consent.
 
 Browser journeys exercised:
 
@@ -205,6 +220,10 @@ bash /home/runner/workspace/start.sh
 
 ### Intermediate failures and limits
 
+- Final review caught a preservation gap after the initial PR update: older
+  acceptance fields were replaced without first being copied into history.
+  Completion was withheld. The atomic snapshot/compare-and-set correction and
+  legacy-account/concurrency regressions above were added before final handover.
 - The initial legacy backend run had 29 failures, 22 setup errors, and 4 skips.
   These were retained as a diagnostic baseline, corrected without removing
   tests, and the final run passed all 70 without skips.
