@@ -41,6 +41,7 @@ export async function POST(req) {
       verifiedEmail:false,verifiedPhone:false,
       isModerator: false,
       ...acceptance,
+      policyAcceptanceHistory:policies.map(p=>({slug:p.slug,version:p.version,at:now})),
       createdAt: now
     };
     await D.collection('users').insertOne(user);
