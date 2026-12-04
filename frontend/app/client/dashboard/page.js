@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import ServiceRequestModal from '@/components/ServiceRequestModal';
 import ClientDocuments from '@/components/ClientDocuments';
 import AccountVerification from '@/components/AccountVerification';
+import ClientProfile from '@/components/ClientProfile';
 import ClientMapTab from '@/components/ClientMapTab';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
 import LeadDetailModal from '@/components/LeadDetailModal';
@@ -147,12 +148,13 @@ export default function ClientDashboard() {
             <p className="text-sm text-muted-foreground">Manage your projects, pros, and appointments</p>
           </div>
           <div className="flex gap-2">
+            <Button variant="outline" onClick={()=>setTab('profile')} data-testid="edit-client-profile"><Pencil className="h-4 w-4 mr-2"/>My Profile</Button>
             <Button onClick={() => setModalOpen(true)} className="btn-primary">+ New request</Button>
             <Button variant="outline" onClick={() => setDisputeModal(true)}>Help!</Button>
           </div>
         </div>
 
-        <AccountVerification />
+        {tab!=='profile'&&<AccountVerification />}
         {/* Quick stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
           {[
@@ -172,6 +174,7 @@ export default function ClientDashboard() {
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="flex w-full justify-start overflow-x-auto whitespace-nowrap">
             <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="profile" data-testid="tab-profile">My Profile</TabsTrigger>
             <TabsTrigger value="map" data-testid="tab-map">Map</TabsTrigger>
             <TabsTrigger value="favorites" data-testid="tab-favorites">My Team</TabsTrigger>
             <TabsTrigger value="appointments">Appointments</TabsTrigger>
@@ -181,6 +184,7 @@ export default function ClientDashboard() {
             <TabsTrigger value="moodboard" data-testid="tab-moodboard">Inspiration</TabsTrigger>
           </TabsList>
 
+          <TabsContent value="profile" className="mt-4"><ClientProfile onSaved={data=>{setUser(old=>({...old,...data.user}));setProfile(old=>({...old,...data.profile}));try{const u=JSON.parse(localStorage.getItem('pl_user')||'{}');const p=JSON.parse(localStorage.getItem('pl_profile')||'{}');localStorage.setItem('pl_user',JSON.stringify({...u,...data.user}));localStorage.setItem('pl_profile',JSON.stringify({...p,...data.profile}));}catch{}}}/></TabsContent>
           <TabsContent value="estimates" className="mt-4"><ClientDocuments kind="quotes" /></TabsContent>
           <TabsContent value="invoices" className="mt-4"><ClientDocuments kind="invoices" /></TabsContent>
           {/* MAP */}
