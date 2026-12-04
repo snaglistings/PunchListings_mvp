@@ -63,6 +63,15 @@ for port in (5000, 8001):
 PY
 BACKEND_PID=''
 FRONTEND_PID=''
+# Recovery budget is per service per launcher lifetime; no infinite restart loops.
+MAX_SERVICE_RESTARTS=3
+SUPERVISOR_LOG="$ROOT/.git/punchlistings-supervisor.log"
+service_event() {
+  local line
+  line="$(date -u +%Y-%m-%dT%H:%M:%SZ) [supervisor] $*"
+  printf '%s\n' "$line"
+  (umask 077; printf '%s\n' "$line" >> "$SUPERVISOR_LOG") || echo '[supervisor] diagnostic persistence failed' >&2
+}
 DATABASE_WATCH_PID=''
 PID_FILE="$ROOT/.git/punchlistings-start.pid"
 cleanup() {
@@ -76,8 +85,8 @@ cleanup() {
   rm -f -- "$PID_FILE"
 }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'service_event "intentional shutdown signal=INT"; exit 130' INT
+trap 'service_event "intentional shutdown signal=TERM"; exit 143' TERM
 # Record Linux process identity, not just PID, to protect against PID reuse.
 python3 - "$PID_FILE" <<'PY'
 import os, sys
@@ -113,10 +122,13 @@ echo "Installing Python dependencies..."
 cd "$ROOT/backend"
 pip install -r requirements.txt --quiet 2>&1 | tail -3
 
-echo "Starting FastAPI backend on port 8001..."
-setsid uvicorn server:app --host 0.0.0.0 --port 8001 --reload 9>&- &
-BACKEND_PID=$!
-echo "✓ FastAPI started (PID $BACKEND_PID)"
+start_backend() {
+  local -a args=(server:app --host 0.0.0.0 --port 8001)
+  if [ "${PUNCHLISTINGS_START_MODE:-development}" != production ]; then args+=(--reload); fi
+  (cd "$ROOT/backend"; exec setsid uvicorn "${args[@]}") 9>&- &
+  BACKEND_PID=$!
+  service_event "FastAPI started pid=$BACKEND_PID"
+}
 
 # ── Next.js frontend ──────────────────────────────────────────────────────────
 cd "$ROOT/frontend"
@@ -127,26 +139,64 @@ if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; t
   npm install --legacy-peer-deps 2>&1 | tail -5
 fi
 
-if [ "${PUNCHLISTINGS_START_MODE:-development}" = production ]; then
-  echo "Starting production Next.js build on port 5000..."
-  setsid npm run start -- -p 5000 9>&- &
-else
-  echo "Starting Next.js on port 5000 (Webpack)..."
-  setsid npm run dev -- -p 5000 9>&- &
-fi
-FRONTEND_PID=$!
-SERVICE_PIDS=("$BACKEND_PID" "$FRONTEND_PID")
-if [ -n "$DATABASE_WATCH_PID" ]; then SERVICE_PIDS+=("$DATABASE_WATCH_PID"); fi
-EXITED_PID=''
-EXIT_STATUS=0
-wait -n -p EXITED_PID "${SERVICE_PIDS[@]}" || EXIT_STATUS=$?
-case "$EXITED_PID" in
-  "$BACKEND_PID") EXITED_SERVICE='FastAPI' ;;
-  "$FRONTEND_PID") EXITED_SERVICE='Next.js' ;;
-  *) EXITED_SERVICE='MongoDB recovery monitor' ;;
-esac
-echo "[supervisor] $EXITED_SERVICE exited with status $EXIT_STATUS; stopping remaining app services"
-# Any service stopping unexpectedly ends the workflow as a failure, even if
-# that service itself returned zero. Explicit TERM/INT still use the traps.
-if [ "$EXIT_STATUS" -eq 0 ]; then EXIT_STATUS=1; fi
-exit "$EXIT_STATUS"
+start_frontend() {
+  local mode=dev
+  if [ "${PUNCHLISTINGS_START_MODE:-development}" = production ]; then mode=start; fi
+  (cd "$ROOT/frontend"; exec setsid npm run "$mode" -- -p 5000) 9>&- &
+  FRONTEND_PID=$!
+  service_event "Next.js started pid=$FRONTEND_PID mode=$mode"
+}
+
+# Wait for an exited service's process group to drain before restarting.
+# A surviving worker must not compete for the old listener.
+drain_group() {
+  local pid=$1
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  for ((i=0;i<20;i++)); do
+    if ! kill -0 -- "-$pid" 2>/dev/null; then return 0; fi
+    sleep .25
+  done
+  # Do not start another listener if old workers are still present.
+  return 1
+}
+
+start_backend
+start_frontend
+backend_restarts=0
+frontend_restarts=0
+while :; do
+  SERVICE_PIDS=("$BACKEND_PID" "$FRONTEND_PID")
+  if [ -n "$DATABASE_WATCH_PID" ]; then SERVICE_PIDS+=("$DATABASE_WATCH_PID"); fi
+  EXITED_PID=''
+  EXIT_STATUS=0
+  wait -n -p EXITED_PID "${SERVICE_PIDS[@]}" || EXIT_STATUS=$?
+  case "${EXITED_PID:-}" in
+    "$BACKEND_PID") EXITED_SERVICE=FastAPI; count=$backend_restarts ;;
+    "$FRONTEND_PID") EXITED_SERVICE=Next.js; count=$frontend_restarts ;;
+    "$DATABASE_WATCH_PID") service_event "MongoDB recovery monitor exited status=$EXIT_STATUS; recovery exhausted"; exit 1 ;;
+    *) service_event "wait failed status=$EXIT_STATUS"; exit 1 ;;
+  esac
+  service_event "$EXITED_SERVICE exited with status $EXIT_STATUS"
+  if [ "$EXIT_STATUS" -eq 0 ]; then EXIT_STATUS=1; fi
+  if ! drain_group "$EXITED_PID"; then
+    service_event "$EXITED_SERVICE old process group remains; refusing duplicate start"
+    exit "$EXIT_STATUS"
+  fi
+  if [ "$count" -ge "$MAX_SERVICE_RESTARTS" ]; then
+    service_event "$EXITED_SERVICE restart budget exhausted; stopping remaining services"
+    exit "$EXIT_STATUS"
+  fi
+  count=$((count+1))
+  delay=$((2**(count-1)))
+  service_event "$EXITED_SERVICE restart attempt=$count/$MAX_SERVICE_RESTARTS delay=${delay}s"
+  # Background sleep + wait permits TERM/INT traps during backoff.
+  sleep "$delay" 9>&- &
+  wait $!
+  if [ "$EXITED_SERVICE" = FastAPI ]; then
+    backend_restarts=$count
+    start_backend
+  else
+    frontend_restarts=$count
+    start_frontend
+  fi
+done
