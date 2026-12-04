@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Heart, Star, Calendar, MessageSquare, FileText, MapPin, Clock, Shield, ArrowRight, BookOpen, Users, Home, Plus, Pencil, Trash2, Image as ImageIcon, Filter, Inbox, Lock as LockIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import ServiceRequestModal from '@/components/ServiceRequestModal';
+import ClientDocuments from '@/components/ClientDocuments';
 import ClientMapTab from '@/components/ClientMapTab';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
 import LeadDetailModal from '@/components/LeadDetailModal';
@@ -176,6 +177,8 @@ export default function ClientDashboard() {
             <TabsTrigger value="moodboard" data-testid="tab-moodboard">Inspiration</TabsTrigger>
           </TabsList>
 
+          <TabsContent value="estimates" className="mt-4"><ClientDocuments kind="quotes" /></TabsContent>
+          <TabsContent value="invoices" className="mt-4"><ClientDocuments kind="invoices" /></TabsContent>
           {/* MAP */}
           <TabsContent value="map" className="mt-4">
             <ClientMapTab user={user} onNewRequest={() => setModalOpen(true)} />
