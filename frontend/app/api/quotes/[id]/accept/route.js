@@ -1,6 +1,6 @@
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
-import {documentOwner,recipientFor,revisionFilter,notifyDocument} from '@/lib/document-workflow.mjs';
+import {documentOwner,recipientFor,revisionFilter,notifyDocument,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import {canReview,visibleDocument} from '@/lib/client-documents.mjs';
 import {v4 as uuid} from 'uuid';
 export async function POST(req,{params}){
@@ -19,10 +19,11 @@ export async function POST(req,{params}){
  if(client&&String(body.revision??'')!==String(doc.updatedAt?new Date(doc.updatedAt).toISOString():''))return json({error:'Refresh and review the current document'},409);
  const now=new Date(),event={id:uuid(),type:'accepted',at:now,actorRole:actor.role,actorId:actor.id};
  const patch={acceptedAt:now,acceptedBy:actor.id,acceptedByRole:actor.role,updatedAt:now,reviewStatus:'accepted',status:'accepted'};
- const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event}});
- if(!changed.matchedCount)return json({error:'Document changed; reload'},409);
  const pro=await D.collection('pro_profiles').findOne({id:doc.proId});
- const notified=await notifyDocument(D,pro?.userId,{id:event.id,type:'quote',title:'Document accepted',body:'Document '+id.slice(0,8)+' accepted',link:'/pro/dashboard?tab=quotes'});
+ const notification=notificationEvent(pro?.userId,{id:event.id,type:'quote',title:'Document accepted',body:'Document '+id.slice(0,8)+' accepted',link:'/pro/dashboard?tab=quotes'});
+ const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
+ if(!changed.matchedCount)return json({error:'Document changed; reload'},409);
+ let notified=false;if(notification){try{await flushDocumentNotifications(D,notification.userId);notified=true;}catch{}}
  return json({ok:true,notified,quote:stripPwd(await col.findOne({id}))});
  }catch{return json({error:'Approval failed; refresh before retrying'},500);}
 }
