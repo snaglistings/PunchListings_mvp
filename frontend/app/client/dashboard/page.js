@@ -174,6 +174,8 @@ export default function ClientDashboard() {
             <TabsTrigger value="favorites" data-testid="tab-favorites">My Team</TabsTrigger>
             <TabsTrigger value="appointments">Appointments</TabsTrigger>
             <TabsTrigger value="requests" data-testid="tab-requests">Requests</TabsTrigger>
+            <TabsTrigger value="estimates" data-testid="tab-estimates">Estimates</TabsTrigger>
+            <TabsTrigger value="invoices" data-testid="tab-invoices">Invoices</TabsTrigger>
             <TabsTrigger value="moodboard" data-testid="tab-moodboard">Inspiration</TabsTrigger>
           </TabsList>
 
