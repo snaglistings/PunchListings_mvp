@@ -39,9 +39,24 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci --legacy-peer-deps
-      - run: node --experimental-vm-modules --experimental-default-type=module --test tests/*.test.mjs
-      - run: npm run build
+      - name: Verify registry portability
+        run: |
+          node -e 'const p=require("./package-lock.json").packages;for(const x of Object.values(p)){if(x.resolved&& !x.resolved.startsWith("https://registry.npmjs.org/"))throw Error("Unexpected lockfile registry");}'
+      - name: Install locked dependencies
+        id: install
+        run: npm ci --legacy-peer-deps --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000 --registry=https://registry.npmjs.org/
+      - name: Regression tests
+        run: node --experimental-vm-modules --experimental-default-type=module --test tests/*.test.mjs
+      - name: Production build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+      - name: Installation diagnostics
+        if: failure()
+        run: |
+          npm --version
+          node --version
+          npm config get registry
+          grep -hE 'error (code|errno|syscall|Exit handler)' "$HOME"/.npm/_logs/*-debug-0.log | tail -30 || true
   supervisor:
     runs-on: ubuntu-latest
     timeout-minutes: 5
