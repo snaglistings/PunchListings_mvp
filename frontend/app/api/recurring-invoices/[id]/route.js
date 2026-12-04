@@ -1,6 +1,7 @@
 import {getUserFromRequest} from '@/lib/jwt';
 import {documentOwner} from '@/lib/document-workflow.mjs';
-import { db, json } from '@/lib/api-helpers';
+import {validateSchedule} from '@/lib/recurring-invoice.mjs';
+import { db, json, quoteTotals } from '@/lib/api-helpers';
 
 export async function PATCH(req, { params }) {
   try {
@@ -9,14 +10,17 @@ export async function PATCH(req, { params }) {
     const D = await db();
     const existing=await D.collection('recurring_invoices').findOne({id});
     if(!await documentOwner(D,await getUserFromRequest(req,D),existing))return json({error:'not found'},404);
+    if(existing.pendingGeneration)return json({error:'Generation pending; retry generation first'},409);
     const allowed = ['clientName', 'clientEmail', 'lineItems', 'markup', 'tax', 'notes', 'frequency', 'active', 'nextDueDate'];
     const upd = {};
     allowed.forEach((k) => { if (body[k] !== undefined) upd[k] = body[k]; });
-    await D.collection('recurring_invoices').updateOne({ id,proId:existing.proId }, { $set: upd });
+    let valid;try{valid=validateSchedule({...existing,...upd},quoteTotals);}catch(e){return json({error:e.message},400);}
+    const changed=await D.collection('recurring_invoices').updateOne({id,proId:existing.proId,nextDueDate:existing.nextDueDate,updatedAt:existing.updatedAt??null,pendingGeneration:null},{$set:{...valid,updatedAt:new Date()}});
+    if(!changed.matchedCount)return json({error:'Schedule changed; reload'},409);
     const sched = await D.collection('recurring_invoices').findOne({ id }, { projection: { _id: 0 } });
     return json(sched);
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({error:'Recurring invoice operation failed'},500);
   }
 }
 
@@ -26,9 +30,10 @@ export async function DELETE(req, { params }) {
     const D = await db();
     const existing=await D.collection('recurring_invoices').findOne({id});
     if(!await documentOwner(D,await getUserFromRequest(req,D),existing))return json({error:'not found'},404);
-    await D.collection('recurring_invoices').deleteOne({ id,proId:existing.proId });
+    const deleted=await D.collection('recurring_invoices').deleteOne({id,proId:existing.proId,nextDueDate:existing.nextDueDate,updatedAt:existing.updatedAt??null,pendingGeneration:null});
+    if(!deleted.deletedCount)return json({error:'Generation pending or schedule changed; reload'},409);
     return json({ ok: true });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({error:'Recurring invoice operation failed'},500);
   }
 }
