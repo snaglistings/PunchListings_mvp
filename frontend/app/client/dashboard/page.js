@@ -45,8 +45,8 @@ export default function ClientDashboard() {
     const p = JSON.parse(localStorage.getItem('pl_profile') || 'null');
     if (!u || u.role !== 'client') { router.push('/login'); return; }
     setUser(u); setProfile(p);
-    loadAll(u);
-    fetch('/api/services').then(r => r.json()).then(setServices);
+    loadAll(u).catch(() => toast.error('Could not load dashboard. Check your connection and reload.'));
+    fetch('/api/services').then(r => {if(!r.ok)throw Error('Services unavailable');return r.json();}).then(setServices).catch(() => toast.error('Could not load services.'));
     // Read tab from URL (avoids useSearchParams suspense issue in prod build)
     if (typeof window !== 'undefined') {
       const t = new URLSearchParams(window.location.search).get('tab');
