@@ -1,6 +1,6 @@
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
-import {documentOwner,recipientFor,revisionFilter,notifyDocument} from '@/lib/document-workflow.mjs';
+import {documentOwner,recipientFor,revisionFilter,notifyDocument,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import {v4 as uuid} from 'uuid';
 export async function POST(req,{params}){
  try{
@@ -13,10 +13,11 @@ export async function POST(req,{params}){
  if(doc.status!=='unpaid')return json({error:'Invoice is not unpaid'},409);
  const now=new Date(),event={id:uuid(),type:'paid',at:now,actorRole:actor.role,actorId:actor.id};
  const patch={updatedAt:now,status:'paid',paidAt:now};
- const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event}});
+ const recipient=doc.lastSentAt?await recipientFor(D,doc):null;
+ const notification=notificationEvent(recipient?.id,{id:event.id,type:'invoice',title:'Invoice payment status updated',body:'Invoice '+id.slice(0,8)+' is marked paid',link:'/client/dashboard?tab=invoices'});
+ const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
  if(!changed.matchedCount)return json({error:'Invoice changed; reload'},409);
- const recipient=await recipientFor(D,doc);
- const notified=doc.lastSentAt?await notifyDocument(D,recipient?.id,{id:event.id,type:'invoice',title:'Invoice payment status updated',body:'Invoice '+id.slice(0,8)+' is marked paid',link:'/client/dashboard?tab=invoices'}):false;
+ let notified=false;if(notification){try{await flushDocumentNotifications(D,notification.userId);notified=true;}catch{}}
  return json({ok:true,notified,invoice:stripPwd(await col.findOne({id}))});
  }catch{return json({error:'Payment status update failed; refresh before retrying'},500);}
 }
