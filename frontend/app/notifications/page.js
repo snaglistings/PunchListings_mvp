@@ -33,6 +33,7 @@ export default function NotificationsPage() {
   const [user, setUser] = useState(null);
   const [notifs, setNotifs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error,setError]=useState('');
   const [pushState, setPushState] = useState({ supported: false, permission: 'default', optedIn: false });
 
   useEffect(() => {
@@ -42,13 +43,13 @@ export default function NotificationsPage() {
       try {
         const r = await fetch('/api/auth/me',{signal:controller.signal,cache:'no-store'});
         if (!active) return;
-        if (r.status === 401 || r.status === 403) {router.push('/login');return;}
+        if (r.status === 401 || r.status === 403) {setError('Sign in to view notifications.');setLoading(false);return;}
         if (!r.ok) throw Error('Session check failed');
         const data = await r.json();
         if (!active) return;
         setUser(data.user);
         await loadNotifs(controller.signal);
-      } catch(e) { if(active && e.name !== 'AbortError') toast.error('Could not load notifications. Refresh to retry.'); }
+      } catch(e) { if(active && e.name !== 'AbortError'){setError('Could not load notifications. Refresh to retry.');setLoading(false);} }
     })();
     setPushState({ supported: pushSupported(), permission: pushPermission(), optedIn: pushOptedIn() });
     return () => {active=false;controller.abort();};
@@ -111,7 +112,7 @@ export default function NotificationsPage() {
 
   const unreadCount = notifs.filter(n => !n.read).length;
 
-  if (!user) return null;
+  if (!user) return <div className="min-h-screen"><Header/><main className="container mx-auto p-8"><h1 className="text-2xl font-bold">Notifications</h1><p role="status">{loading?'Checking session…':error||'Sign in to view notifications.'}</p><Button onClick={()=>window.location.reload()}>Retry</Button></main></div>;
 
   return (
     <div className="min-h-screen">
@@ -125,13 +126,14 @@ export default function NotificationsPage() {
             </h1>
             {unreadCount > 0 && <p className="text-sm text-muted-foreground">{unreadCount} unread</p>}
           </div>
-          {unreadCount > 0 && (
-            <Button variant="outline" size="sm" onClick={markAllRead}>
+          {user && (
+            <Button variant="outline" size="sm" disabled={loading||unreadCount===0} onClick={markAllRead}>
               <CheckCheck className="h-4 w-4 mr-2" />Mark all read
             </Button>
           )}
         </div>
 
+        {error && <p role="alert">{error}</p>}
         {loading && <div className="py-8 text-center text-sm text-muted-foreground">Loading…</div>}
 
         {/* Browser push notifications opt-in card */}
