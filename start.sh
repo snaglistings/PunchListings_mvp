@@ -29,9 +29,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # Record Linux process identity, not just PID, to protect against PID reuse.
-python3 - "$" "$PID_FILE" <<'PY'
+python3 - "$PID_FILE" <<'PY'
 import os, sys
-pid, path = sys.argv[1:]
+pid, path = str(os.getppid()), sys.argv[1]
 start = open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split()[19]
 tmp = path + '.tmp'
 with open(tmp, 'w') as f:
