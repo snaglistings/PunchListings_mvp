@@ -44,19 +44,35 @@ echo "=== Starting Punchlistings ==="
 
 # ── MongoDB ──────────────────────────────────────────────────────────────────
 mkdir -p /tmp/mongodb/data
+mongo_ready() {
+  python3 - <<'PY'
+import socket, sys
+with socket.socket() as s:
+    s.settimeout(0.5)
+    sys.exit(0 if s.connect_ex(('127.0.0.1', 27017)) == 0 else 1)
+PY
+}
 if ! mongod --version &>/dev/null; then
   echo "⚠  mongod not found — skipping local MongoDB startup"
   echo "   Set MONGO_URL to a MongoDB Atlas connection string to use an external DB"
 else
-  mkdir -p /tmp/mongodb/data
-  # Use pgrep to check if a mongod process is actually running.
-  # mongod does not support --eval or --serverSelectionTimeoutMS; those are
-  # client (mongosh) flags and would be silently ignored or cause errors.
-  if pgrep -x mongod &>/dev/null; then
-    echo "✓ MongoDB already running (PID $(pgrep -x mongod))"
+  # A mongod process can still exist briefly while shutting down. Confirm that
+  # it accepts connections before treating it as ready for the application.
+  if pgrep -x mongod &>/dev/null && ! mongo_ready; then
+    echo "MongoDB process exists but is not accepting connections; waiting for shutdown..."
+    for _ in $(seq 1 15); do
+      mongo_ready && break
+      pgrep -x mongod &>/dev/null || break
+      sleep 1
+    done
+  fi
+
+  if mongo_ready; then
+    echo "✓ MongoDB already accepting connections"
+  elif pgrep -x mongod &>/dev/null; then
+    echo "✗ MongoDB process is still running but not accepting connections; refusing to start the app without its database."
+    exit 1
   else
-    # mongod is NOT running — safe to clean up stale lock files from prior crash
-    # MongoDB handles recovery; never remove database lock files.
     echo "Starting MongoDB..."
     mongod \
       --dbpath /tmp/mongodb/data \
@@ -65,14 +81,16 @@ else
       --fork \
       --logpath /tmp/mongodb/mongod.log \
       --quiet 9>&-
-    # Wait up to 10 seconds for the forked process to appear
-    for i in $(seq 1 10); do
-      if pgrep -x mongod &>/dev/null; then
-        break
-      fi
+    # Wait for the database socket, not just the daemon process, to be ready.
+    for _ in $(seq 1 15); do
+      if mongo_ready; then break; fi
       sleep 1
     done
-    echo "✓ MongoDB started (PID $(pgrep -x mongod))"
+    if ! mongo_ready; then
+      echo "✗ MongoDB did not accept connections after startup; see /tmp/mongodb/mongod.log"
+      exit 1
+    fi
+    echo "✓ MongoDB started and accepting connections (PID $(pgrep -x mongod))"
   fi
 fi
 
