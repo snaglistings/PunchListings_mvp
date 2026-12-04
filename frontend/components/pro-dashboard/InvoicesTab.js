@@ -111,6 +111,7 @@ export default function InvoicesTab({ invoices, templates, profile, onBatchOpen,
                 {inv.batchTag && <Badge variant="outline" className="text-[10px]"><Layers className="h-2.5 w-2.5 mr-0.5" />Batch</Badge>}
               </div>
               <div className="text-xs text-muted-foreground">{inv.clientName} · {new Date(inv.createdAt).toLocaleDateString()}</div>
+              {inv.reviewStatus && <div className="text-xs font-medium">Review: {inv.reviewStatus.replaceAll('_',' ')}</div>}
               {inv.notes && <div className="text-xs text-muted-foreground line-clamp-1 italic">{inv.notes}</div>}
               <div className="flex gap-3 text-xs text-muted-foreground mt-1">
                 <span>Sub ${inv.subtotal?.toFixed(2)}</span>
@@ -133,7 +134,7 @@ export default function InvoicesTab({ invoices, templates, profile, onBatchOpen,
               <Button size="sm" variant="outline" onClick={() => setPreview(inv)} data-testid={`invoice-preview-${inv.id}`}>
                 <Eye className="h-4 w-4 mr-1" />Preview
               </Button>
-              {inv.status !== 'paid' && (
+              {inv.status !== 'paid' && !inv.acceptedAt && (
                 <Button size="sm" variant="outline" onClick={() => setEdit(inv)} data-testid={`invoice-edit-${inv.id}`}>
                   <Pencil className="h-4 w-4 mr-1" />Edit
                 </Button>
@@ -146,7 +147,7 @@ export default function InvoicesTab({ invoices, templates, profile, onBatchOpen,
                 data-testid={`invoice-send-${inv.id}`}>
                 <Send className="h-4 w-4 mr-1" />Send
               </Button>
-              {inv.status !== 'paid' && !inv.acceptedAt && (
+              {inv.status !== 'paid' && !inv.acceptedAt && !inv.clientId && !inv.leadId && (
                 <Button size="sm" variant="outline" onClick={() => acceptInvoice(inv)}
                   className="text-emerald-700 border-emerald-300 hover:bg-emerald-50"
                   data-testid={`invoice-accept-${inv.id}`}>
