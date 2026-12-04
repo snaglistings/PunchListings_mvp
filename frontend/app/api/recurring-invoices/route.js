@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {ownedProfile} from '@/lib/core-integrity.mjs';
 import { db, json, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -54,8 +56,10 @@ export async function GET(req) {
     const proId = searchParams.get('proId');
     if (!proId) return json([]);
     const D = await db();
-    await generateDueForPro(D, proId);
-    const items = await D.collection('recurring_invoices').find({ proId }).sort({ createdAt: -1 }).toArray();
+    const pro=await ownedProfile(D,await getUserFromRequest(req,D),proId);
+    if(!pro)return json({error:'forbidden'},403);
+    await generateDueForPro(D, pro.id);
+    const items = await D.collection('recurring_invoices').find({ proId:pro.id }).sort({ createdAt: -1 }).toArray();
     return json(items.map(({ _id, ...rest }) => rest));
   } catch (err) {
     return json({ error: err.message }, 500);
@@ -69,10 +73,12 @@ export async function POST(req) {
     if (!proId || !clientName) return json({ error: 'proId and clientName required' }, 400);
     if (!FREQ_DAYS[frequency]) return json({ error: 'frequency must be weekly|biweekly|monthly|quarterly' }, 400);
     const D = await db();
+    const pro=await ownedProfile(D,await getUserFromRequest(req,D),proId);
+    if(!pro)return json({error:'forbidden'},403);
     const start = startDate ? new Date(startDate) : new Date();
     const sched = {
       id: uuidv4(),
-      proId,
+      proId:pro.id,
       clientName: String(clientName).slice(0, 120),
       clientEmail: String(clientEmail || '').slice(0, 200),
       lineItems: Array.isArray(lineItems) ? lineItems : [],
