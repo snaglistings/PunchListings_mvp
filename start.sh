@@ -14,13 +14,14 @@ for port in (5000, 8001):
 PY
 BACKEND_PID=''
 FRONTEND_PID=''
+MONGO_WATCH_PID=''
 PID_FILE="$ROOT/.git/punchlistings-start.pid"
 cleanup() {
   trap - EXIT INT TERM
-  for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
+  for pid in "$FRONTEND_PID" "$BACKEND_PID" "$MONGO_WATCH_PID"; do
     if [ -n "$pid" ]; then kill -TERM -- "-$pid" 2>/dev/null || true; fi
   done
-  for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
+  for pid in "$FRONTEND_PID" "$BACKEND_PID" "$MONGO_WATCH_PID"; do
     if [ -n "$pid" ]; then wait "$pid" 2>/dev/null || true; fi
   done
   rm -f -- "$PID_FILE"
@@ -98,4 +99,10 @@ fi
 echo "Starting Next.js on port 5000 (Webpack)..."
 setsid npm run dev -- -p 5000 9>&- &
 FRONTEND_PID=$!
+# Watch only the configured local development database, never Atlas.
+MONGO_TARGET=$(cd "$ROOT/frontend" && node --env-file-if-exists=.env --env-file-if-exists=.env.local -e 'try {const u=new URL(process.env.MONGO_URL||"");console.log(u.protocol==="mongodb:"&&["127.0.0.1","localhost"].includes(u.hostname)&&(!u.port||u.port==="27017")?"local":"external")}catch{console.log("unknown")}')
+if [ "$MONGO_TARGET" = local ]; then
+  setsid bash "$ROOT/scripts/mongo-watchdog.sh" watch 9>&- &
+  MONGO_WATCH_PID=$!
+fi
 wait -n "$BACKEND_PID" "$FRONTEND_PID"
