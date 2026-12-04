@@ -65,7 +65,7 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
       };
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { toast.error(data.error || 'Failed to send'); return; }
+      if (!res.ok || data.ok !== true) { toast.error(data.error || 'Failed to send'); return; }
       if (data?.result?.status === 'error') { toast.error('The email provider rejected the message — check the recipient address and try again.'); return; }
 
       if (channel === 'link') {
@@ -73,13 +73,13 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
       } else if (data?.result?.mock) {
         toast.success(`${channel === 'email' ? 'Email' : 'SMS'} sent (mock — provider not configured)`);
       } else {
-        toast.success(`${channel === 'email' ? 'Email' : 'SMS'} sent!`);
+        toast.success(channel === 'email' ? 'Email accepted by provider' : 'SMS submitted to provider');
       }
 
       onSent?.(data);
       // Auto-close only for email/sms; keep link tab open so they can copy
       if (channel !== 'link') onClose?.();
-    } finally { setSending(false); }
+    } catch { toast.error('Could not reach the server. Check your connection and delivery history before retrying.'); } finally { setSending(false); }
   };
 
   const copyLink = async () => {
