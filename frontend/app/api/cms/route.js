@@ -49,7 +49,7 @@ export async function PUT(req) {
       await archivePolicy(D,policyView(slug,previous));
       await archivePolicy(D,policyView(slug,next));
     }
-    const filter=previous?{_id:previous._id,revision:previous.revision??null}:{slug,revision:{$exists:false}};
+    const filter=previous?{_id:previous._id,revision:previous.revision??null}:{_id:'cms:'+slug,slug,revision:{$exists:false}};
     const result=await D.collection('cms_pages').updateOne(filter,{$set:next},{upsert:!previous});
     if(previous&&!result.matchedCount)return json({error:'Page changed. Reload before publishing.'},409);
     await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: 'cms.update', target: { slug }, ip: ipFromReq(req), ua: req.headers.get('user-agent') });
