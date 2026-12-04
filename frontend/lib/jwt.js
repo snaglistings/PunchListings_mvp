@@ -20,6 +20,12 @@ export function signAccessToken(user) {
   );
 }
 
+// Preview tokens are intentionally rejected by all access and refresh guards.
+export function signPreviewToken(user,actor) {
+  return jwt.sign({sub:user.id,role:user.role,type:'preview',actorId:actor.id,tv:user.tokenVersion||0},
+    JWT_SECRET,{algorithm:JWT_ALGORITHM,expiresIn:'5m'});
+}
+
 export function signRefreshToken(user) {
   return jwt.sign(
     { sub: user.id, type: 'refresh', tv: user.tokenVersion || 0 },
