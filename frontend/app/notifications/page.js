@@ -36,11 +36,22 @@ export default function NotificationsPage() {
   const [pushState, setPushState] = useState({ supported: false, permission: 'default', optedIn: false });
 
   useEffect(() => {
-    const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
-    if (!u) { router.push('/login'); return; }
-    setUser(u);
-    loadNotifs(u);
+    const controller = new AbortController();
+    let active = true;
+    (async () => {
+      try {
+        const r = await fetch('/api/auth/me',{signal:controller.signal,cache:'no-store'});
+        if (!active) return;
+        if (r.status === 401 || r.status === 403) {router.push('/login');return;}
+        if (!r.ok) throw Error('Session check failed');
+        const data = await r.json();
+        if (!active) return;
+        setUser(data.user);
+        await loadNotifs(controller.signal);
+      } catch(e) { if(active && e.name !== 'AbortError') toast.error('Could not load notifications. Refresh to retry.'); }
+    })();
     setPushState({ supported: pushSupported(), permission: pushPermission(), optedIn: pushOptedIn() });
+    return () => {active=false;controller.abort();};
   }, []);
 
   const enablePush = async () => {
@@ -65,22 +76,32 @@ export default function NotificationsPage() {
     toast('Browser notifications turned off');
   };
 
-  const loadNotifs = async (u) => {
+  const loadNotifs = async (signal) => {
     setLoading(true);
-    const r = await fetch('/api/notifications?userId=' + u.id);
-    if (r.ok) setNotifs(await r.json());
-    setLoading(false);
+    try {
+      const r = await fetch('/api/notifications',{signal,cache:'no-store'});
+      if (r.status === 401 || r.status === 403) {setNotifs([]);router.push('/login');return;}
+      if (!r.ok) throw Error('Notifications unavailable');
+      const data = await r.json();
+      if (!signal?.aborted) setNotifs(Array.isArray(data)?data:[]);
+    } finally {if(!signal?.aborted)setLoading(false);}
   };
 
   const markRead = async (id) => {
-    await fetch('/api/notifications/' + id + '/read', { method: 'PATCH' });
-    setNotifs(notifs.map(n => n.id === id ? { ...n, read: true } : n));
+    try {
+      const r = await fetch('/api/notifications/' + id + '/read', { method: 'PATCH' });
+      if (!r.ok) throw Error('Update failed');
+      setNotifs(old=>old.map(n => n.id === id ? {...n,read:true}:n));
+    } catch {toast.error('Could not mark notification as read');}
   };
 
   const markAllRead = async () => {
-    await fetch('/api/notifications/mark-all-read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id }) });
-    setNotifs(notifs.map(n => ({ ...n, read: true })));
-    toast.success('All marked as read');
+    try {
+      const r = await fetch('/api/notifications/mark-all-read', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if (!r.ok) throw Error('Update failed');
+      setNotifs(old=>old.map(n=>({...n,read:true})));
+      toast.success('All marked as read');
+    } catch {toast.error('Could not mark notifications as read');}
   };
 
   const handleClick = (notif) => {
