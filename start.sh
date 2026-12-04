@@ -73,9 +73,11 @@ service_event() {
   (umask 077; printf '%s\n' "$line" >> "$SUPERVISOR_LOG") || echo '[supervisor] diagnostic persistence failed' >&2
 }
 DATABASE_WATCH_PID=''
+BACKOFF_PID=''
 PID_FILE="$ROOT/.git/punchlistings-start.pid"
 cleanup() {
   trap - EXIT INT TERM
+  if [ -n "$BACKOFF_PID" ]; then kill "$BACKOFF_PID" 2>/dev/null || true; wait "$BACKOFF_PID" 2>/dev/null || true; fi
   for pid in "$FRONTEND_PID" "$BACKEND_PID" "$DATABASE_WATCH_PID"; do
     if [ -n "$pid" ]; then kill -TERM -- "-$pid" 2>/dev/null || true; fi
   done
@@ -169,7 +171,22 @@ while :; do
   if [ -n "$DATABASE_WATCH_PID" ]; then SERVICE_PIDS+=("$DATABASE_WATCH_PID"); fi
   EXITED_PID=''
   EXIT_STATUS=0
-  wait -n -p EXITED_PID "${SERVICE_PIDS[@]}" || EXIT_STATUS=$?
+  # Bash wait -n can miss children that exited before this call (e.g. during
+  # another service's backoff). Check the shell's own running-job table first,
+  # then collect the exact child's saved exit status with wait PID.
+  while [ -z "$EXITED_PID" ]; do
+    running=$(jobs -pr)
+    for pid in "${SERVICE_PIDS[@]}"; do
+      if ! grep -Fxq "$pid" <<< "$running"; then EXITED_PID=$pid; break; fi
+    done
+    if [ -z "$EXITED_PID" ]; then
+      sleep .2 9>&- &
+      BACKOFF_PID=$!
+      wait "$BACKOFF_PID"
+      BACKOFF_PID=''
+    fi
+  done
+  wait "$EXITED_PID" || EXIT_STATUS=$?
   case "${EXITED_PID:-}" in
     "$BACKEND_PID") EXITED_SERVICE=FastAPI; count=$backend_restarts ;;
     "$FRONTEND_PID") EXITED_SERVICE=Next.js; count=$frontend_restarts ;;
@@ -191,7 +208,9 @@ while :; do
   service_event "$EXITED_SERVICE restart attempt=$count/$MAX_SERVICE_RESTARTS delay=${delay}s"
   # Background sleep + wait permits TERM/INT traps during backoff.
   sleep "$delay" 9>&- &
-  wait $!
+  BACKOFF_PID=$!
+  wait "$BACKOFF_PID"
+  BACKOFF_PID=''
   if [ "$EXITED_SERVICE" = FastAPI ]; then
     backend_restarts=$count
     start_backend
