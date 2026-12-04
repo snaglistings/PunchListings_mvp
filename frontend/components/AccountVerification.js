@@ -3,13 +3,13 @@ import {useEffect,useState} from 'react';
 import {Card} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
-export default function AccountVerification(){
+export default function AccountVerification({onVerified}){
  const [status,setStatus]=useState(null),[phone,setPhone]=useState(''),[codes,setCodes]=useState({email:'',phone:''}),[sent,setSent]=useState({}),[busy,setBusy]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState('');
  async function load(signal){
   try{
    const r=await fetch('/api/auth/verification',{cache:'no-store',signal});const d=await r.json();
    if(!r.ok)throw Error(d.error||'Verification status unavailable');
-   if(!signal?.aborted){setStatus(d);setPhone(d.phone||'');setError('');}
+   if(!signal?.aborted){setStatus(d);setPhone(d.phone||'');setError('');return d;}
   }catch(e){if(!signal?.aborted)setError(e.message);}
  }
  useEffect(()=>{const c=new AbortController();load(c.signal);return()=>c.abort();},[]);
@@ -19,14 +19,14 @@ export default function AccountVerification(){
   try{
    const r=await fetch('/api/auth/verification',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel,action,...(action==='send'&&channel==='phone'?{phone}:{}),...(action==='confirm'?{code:codes[channel]}:{})})});
    const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Verification failed');
-   if(action==='confirm'||d.alreadyVerified){setSent(s=>({...s,[channel]:false}));setCodes(s=>({...s,[channel]:''}));await load();setMessage(channel==='email'?'Email verified. Your professional can now deliver estimates and invoices to your account.':'Phone verified.');}
+   if(action==='confirm'||d.alreadyVerified){setSent(s=>({...s,[channel]:false}));setCodes(s=>({...s,[channel]:''}));const fresh=await load();if(fresh){setMessage(channel==='email'?(fresh.role==='pro'?'Professional account email verified.':'Email verified. Your professional can now deliver estimates and invoices to your account.'):'Phone verified.');onVerified?.(fresh);}}
    else{setSent(s=>({...s,[channel]:true}));setCodes(s=>({...s,[channel]:''}));setMessage('Code requested. Check your '+(channel==='email'?'inbox and junk folder':'text messages')+'. It expires in 10 minutes.');}
   }catch(e){setError(e.message);}
   finally{setBusy('');}
  }
  return <Card className="p-4 space-y-4 mb-5" data-testid="account-verification">
  <h2 className="font-semibold text-lg">Verify your contact information</h2>
- <p className="text-sm text-muted-foreground">Verify your email to receive estimates and invoices from professionals. Verify your phone to confirm ownership of your contact number.</p>
+ <p className="text-sm text-muted-foreground">{status?.role==='pro'?'Verify your sign-in email and personal phone number to confirm ownership and earn verification points. Separate business contact details are not verified by this process.':'Verify your email to receive estimates and invoices from professionals. Verify your phone to confirm ownership of your contact number.'}</p>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
  {message&&<p role="status" className="text-sm">{message}</p>}
  {!status?<Button variant="outline" onClick={()=>load()}>Reload verification status</Button>:<div className="grid gap-4 md:grid-cols-2">
