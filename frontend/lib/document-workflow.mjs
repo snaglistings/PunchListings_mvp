@@ -40,3 +40,18 @@ export async function notifyDocument(D,userId,event){
  try{await D.collection('notifications').updateOne({id:event.id},{$setOnInsert:{...event,userId,read:false,createdAt:new Date()}},{upsert:true});return true;}catch{return false;}
 }
 export const revisionFilter=doc=>({id:doc.id,proId:doc.proId,updatedAt:doc.updatedAt??null,status:doc.status??null,acceptedAt:doc.acceptedAt??null});
+
+export function notificationEvent(userId,event){return userId?{...event,userId,read:false,createdAt:event.createdAt||new Date()}:null;}
+export async function flushDocumentNotifications(D,userId){
+ // Durable events are embedded in the same document write as the state change.
+ // Materialization is idempotent and never resets an existing read flag.
+ for(const kind of ['quotes','invoices']){
+ const col=D.collection(kind);
+ const docs=await col.find({'notificationOutbox.userId':userId},{projection:{notificationOutbox:1}}).limit(100).toArray();
+ for(const doc of docs)for(const event of doc.notificationOutbox||[]){
+ if(event.userId!==userId)continue;
+ await D.collection('notifications').updateOne({_id:'document:'+event.id},{$setOnInsert:event},{upsert:true});
+ await col.updateOne({_id:doc._id},{$pull:{notificationOutbox:{id:event.id,userId}}});
+ }
+ }
+}
