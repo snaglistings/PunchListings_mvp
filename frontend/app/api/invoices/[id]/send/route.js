@@ -83,7 +83,7 @@ export async function POST(req, { params }) {
     // Audit trail
     const historyEntry = {
       id: uuidv4(),
-      type: 'sent',
+      type: result?.mock ? 'sms_simulated' : 'sent',
       at: new Date(),
       channel,
       to: to || null,
@@ -94,10 +94,10 @@ export async function POST(req, { params }) {
     };
     await D.collection('invoices').updateOne(
       { id },
-      { $set: { lastSentAt: new Date(), lastSentChannel: channel }, $push: { history: historyEntry } }
+      { ...(result?.mock ? {} : { $set: { lastSentAt: new Date(), lastSentChannel: channel } }), $push: { history: historyEntry } }
     );
 
-    return json({ ok: true, channel, shareUrl, result });
+    return json({ ok: true, simulated: !!result?.mock, channel, shareUrl, result });
   } catch (err) {
     return json({ error: err.message }, 500);
   }
