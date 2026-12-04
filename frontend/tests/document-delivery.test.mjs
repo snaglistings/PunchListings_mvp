@@ -53,5 +53,5 @@ for(const kind of ['invoices','quotes']){
  }
  test(kind+' denies non-owner before sending',async()=>{const f=await fixture(kind,'success',{id:'other',role:'pro'});assert.equal((await f.send()).status,403);assert.equal(f.calls.length,0);assert.equal(f.writes.length,0);});
  test(kind+' link behavior preserved',async()=>{const f=await fixture(kind,'missing');assert.equal((await f.send('link')).status,200);assert.equal(f.calls.length,0);assert.equal(f.writes.length,1);});
- test(kind+' SMS mock behavior preserved',async()=>{const f=await fixture(kind,'missing');assert.equal((await f.send('sms')).status,200);assert.equal(f.calls.length,0);assert.equal(f.writes[0][1].$push.history.provider,'mock');});
+ test(kind+' SMS mock behavior preserved',async()=>{const f=await fixture(kind,'missing');assert.equal((await f.send('sms')).status,200);assert.equal(f.calls.length,0);assert.equal(f.writes[0][1].$push.history.provider,'mock');assert.equal(f.writes[0][1].$push.history.type,'sms_simulated');assert.equal(f.writes[0][1].$set,undefined);});
 }
