@@ -85,6 +85,6 @@ export async function POST(req) {
     return res;
   } catch (err) {
     console.error('[auth login] request failed',err?.name,err?.code);
-    return NextResponse.json({ error: 'Authentication service unavailable. Please retry or contact support.' }, { status: 500 });
+    return NextResponse.json({ error: 'Authentication service unavailable. Please retry or contact support.' }, { status: ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError'].includes(err?.name)?503:500 });
   }
 }
