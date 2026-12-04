@@ -20,6 +20,9 @@ export function needsPolicySession(path, method = 'GET') {
   if (method === 'OPTIONS' || PUBLIC_AUTH.has(path)) return false;
   // Stripe authenticates this callback independently using its signature.
   if (path === '/api/webhook/stripe' && method === 'POST') return false;
+  // Offline read-only document access is independently authenticated by a
+  // time-limited, document-bound capability. Linked documents remain private.
+  if (path === '/api/shared-documents' && method === 'POST') return false;
   if (method === 'GET' && PUBLIC_READS.some(pattern => pattern.test(path))) return false;
   return true;
 }
