@@ -10,3 +10,4 @@
 - [Frontend deps install location](frontend-deps-install.md) — npm deps for the app must be in frontend/package.json; root-level installs break fresh deploys
 - [Migrations run in-process](migrations-in-process.md) — cold-start migrate-bootstrap calls runMigrations(D) directly; never self-POST to admin-only /api/migrate (403 + wrong port = never ran)
 - [App Storage default discovery](app-storage-defaults.md) — a newly configured bucket may need explicit SDK bucket selection even when the project default exists.
+- [Workflow ownership](workflow-ownership.md) — a healthy detached app is not a healthy managed workflow; never fix duplicate starts with an early successful exit.
