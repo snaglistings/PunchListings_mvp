@@ -6,23 +6,29 @@ import { getDb } from './mongodb';
 import { Resend } from 'resend';
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
-const DEFAULT_FROM = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
-const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
+const DEFAULT_FROM = (process.env.RESEND_FROM_EMAIL || '').trim();
+let resend;
+function senderValid(value) {
+  return typeof value === 'string' && value.length <= 320 && !/[\r\n]/.test(value) && /^(?:[^<>]+ <)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/.test(value);
+}
 
 // attachments: [{ filename, content }] where content is a Buffer/Uint8Array or base64 string.
 export async function sendEmail({ to, subject, body, html, from, attachments, sensitive = false }) {
   const sender = from || DEFAULT_FROM;
+  const configured = !!RESEND_API_KEY && senderValid(sender);
+  const mock = !RESEND_API_KEY;
   const htmlBody = html || (body ? `<pre style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body)}</pre>` : '');
   const log = {
     to, from: sender, subject, body: sensitive ? '[verification content redacted]' : body || html || '',
-    status: 'sent', createdAt: new Date().toISOString(),
-    mock: !resend, provider: resend ? 'resend' : 'mock',
+    status: mock ? 'simulated' : 'error', createdAt: new Date().toISOString(),
+    mock, provider: mock ? 'mock' : 'resend',
   };
 
   let msgId;
-  let failureCode = !resend ? 'EMAIL_PROVIDER_NOT_CONFIGURED' : null;
-  if (resend) {
+  let failureCode = !configured ? 'EMAIL_PROVIDER_NOT_CONFIGURED' : null;
+  if (configured) {
     try {
+      resend ||= new Resend(RESEND_API_KEY);
       const payload = { from: sender, to: [to], subject, html: htmlBody, text: body };
       if (Array.isArray(attachments) && attachments.length) {
         payload.attachments = attachments.map(a => ({
@@ -35,23 +41,23 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
         log.status = 'error';
         const kind=String(res.error.name||'');
         failureCode= ['validation_error','invalid_from_address','invalid_parameter','missing_required_field'].includes(kind)?'EMAIL_CONFIGURATION_OR_REQUEST_REJECTED':['invalid_api_key','missing_api_key','restricted_api_key'].includes(kind)?'EMAIL_PROVIDER_AUTH_FAILED':['rate_limit_exceeded','daily_quota_exceeded','monthly_quota_exceeded'].includes(kind)?'EMAIL_PROVIDER_LIMIT': 'EMAIL_PROVIDER_REJECTED';
-        log.error = res.error.message || String(res.error);
-        console.error('[EMAIL Resend error]', sensitive ? '[redacted]' : log.error);
+        log.error = failureCode;
+        console.error('[EMAIL Resend error]', failureCode);
       } else {
-        msgId = res?.data?.id;
+        msgId = typeof res?.data?.id === 'string' && res.data.id.trim() ? res.data.id : null;
+        if (msgId) log.status = 'sent';
         if (!msgId) { log.status = 'error'; failureCode='EMAIL_PROVIDER_NO_MESSAGE_ID'; log.error = 'Provider returned no message ID'; }
       }
     } catch (e) {
       log.status = 'error';
       failureCode='EMAIL_PROVIDER_EXCEPTION';
-      log.error = e.message;
-      console.error('[EMAIL Resend exception]', sensitive ? '[redacted]' : e.message);
+      log.error = failureCode;
+      console.error('[EMAIL Resend exception]', failureCode);
     }
+  } else if (mock) {
+    console.log('[EMAIL MOCK] Simulated message; no provider delivery');
   } else {
-    msgId = '<' + Math.random().toString(36).slice(2) + '@punchlistings.mock>';
-    const attNote = Array.isArray(attachments) && attachments.length
-      ? ` | Attachments: ${attachments.map(a => a.filename).join(', ')}` : '';
-    console.log(`[EMAIL MOCK] To: ${to} | Subject: "${subject}" | msgId: ${msgId}${attNote}`);
+    console.warn('[EMAIL] Explicit sender configuration is missing or invalid');
   }
 
   if(failureCode)log.failureCode=failureCode;
@@ -64,7 +70,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
     // Logging to the email_logs collection is best-effort — if it fails we
     // still return success so the user-facing flow isn't blocked, but we
     // surface the failure so it's debuggable from server logs.
-    console.warn('[email] failed to persist email_logs row:', err?.message || err);
+    console.warn('[email] failed to persist email_logs row');
   }
 
   return { msgId: log.msgId, status: log.status, mock: log.mock, ...(failureCode?{failureCode}:{}) };
