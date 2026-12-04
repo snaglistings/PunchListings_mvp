@@ -1,5 +1,32 @@
 #!/bin/bash
-set -e
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")" && pwd)
+# Lock is held by the supervisor, not its children.
+exec 9>"$ROOT/.git/punchlistings-start.lock"
+flock -n 9 || { echo 'PunchListings startup already running'; exit 1; }
+python3 - <<'PY'
+import socket, sys
+for port in (5000, 8001):
+    with socket.socket() as s:
+        s.settimeout(1)
+        if s.connect_ex(('127.0.0.1', port)) == 0:
+            sys.exit(f'Port {port} already occupied; stop the existing instance first.')
+PY
+BACKEND_PID=''
+FRONTEND_PID=''
+cleanup() {
+  trap - EXIT INT TERM
+  for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
+    if [ -n "$pid" ]; then kill -TERM -- "-$pid" 2>/dev/null || true; fi
+  done
+  for pid in "$FRONTEND_PID" "$BACKEND_PID"; do
+    if [ -n "$pid" ]; then wait "$pid" 2>/dev/null || true; fi
+  done
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+command -v setsid >/dev/null || { echo 'setsid is required for process cleanup'; exit 1; }
 
 echo "=== Starting Punchlistings ==="
 
@@ -17,7 +44,7 @@ else
     echo "✓ MongoDB already running (PID $(pgrep -x mongod))"
   else
     # mongod is NOT running — safe to clean up stale lock files from prior crash
-    rm -f /tmp/mongodb/data/mongod.lock /tmp/mongodb/data/WiredTiger.lock
+    # MongoDB handles recovery; never remove database lock files.
     echo "Starting MongoDB..."
     mongod \
       --dbpath /tmp/mongodb/data \
@@ -25,7 +52,7 @@ else
       --port 27017 \
       --fork \
       --logpath /tmp/mongodb/mongod.log \
-      --quiet
+      --quiet 9>&-
     # Wait up to 10 seconds for the forked process to appear
     for i in $(seq 1 10); do
       if pgrep -x mongod &>/dev/null; then
@@ -39,16 +66,16 @@ fi
 
 # ── Python backend ────────────────────────────────────────────────────────────
 echo "Installing Python dependencies..."
-cd /home/runner/workspace/backend
+cd "$ROOT/backend"
 pip install -r requirements.txt --quiet 2>&1 | tail -3
 
 echo "Starting FastAPI backend on port 8001..."
-uvicorn server:app --host 0.0.0.0 --port 8001 --reload &
-FASTAPI_PID=$!
-echo "✓ FastAPI started (PID $FASTAPI_PID)"
+setsid uvicorn server:app --host 0.0.0.0 --port 8001 --reload 9>&- &
+BACKEND_PID=$!
+echo "✓ FastAPI started (PID $BACKEND_PID)"
 
 # ── Next.js frontend ──────────────────────────────────────────────────────────
-cd /home/runner/workspace/frontend
+cd "$ROOT/frontend"
 
 # Install node_modules if missing or incomplete
 if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; then
@@ -57,4 +84,6 @@ if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; t
 fi
 
 echo "Starting Next.js on port 5000 (Webpack)..."
-exec npm run dev -- -p 5000
+setsid npm run dev -- -p 5000 9>&- &
+FRONTEND_PID=$!
+wait -n "$BACKEND_PID" "$FRONTEND_PID"
