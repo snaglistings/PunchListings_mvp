@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {ownedProfile} from '@/lib/core-integrity.mjs';
 import { db, json, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -11,6 +13,8 @@ export async function POST(req) {
       return json({ error: 'proId and clients[] required' }, 400);
     }
     const D = await db();
+    const actor=await getUserFromRequest(req,D),pro=await ownedProfile(D,actor,proId);
+    if(!pro)return json({error:'forbidden'},403);
 
     let lineItems = body.lineItems || [];
     let markup = Number(body.markup || 0);
@@ -18,7 +22,7 @@ export async function POST(req) {
     let notes = body.notes || '';
 
     if (templateId) {
-      const tpl = await D.collection('estimate_templates').findOne({ id: templateId });
+      const tpl = await D.collection('estimate_templates').findOne({ id: templateId,proId:pro.id });
       if (!tpl) return json({ error: 'template not found' }, 404);
       lineItems = tpl.lineItems || lineItems;
       markup = Number(tpl.markup ?? markup);
@@ -36,7 +40,7 @@ export async function POST(req) {
       const totals = quoteTotals({ lineItems, markup, tax });
       const inv = {
         id: uuidv4(),
-        proId,
+        proId:pro.id,
         clientName: String(c.name).slice(0, 120),
         clientEmail: String(c.email || '').slice(0, 200),
         lineItems,
