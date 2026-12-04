@@ -99,7 +99,7 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
       <DialogContent className="max-w-md" data-testid="send-doc-dialog">
         <DialogHeader>
           <DialogTitle>Send {Label_.toLowerCase()} {idShort && <>· <span className="font-mono text-base">#{idShort}</span></>}</DialogTitle>
-          <DialogDescription>Deliver to your client via email, text, or a shareable link.</DialogDescription>
+          <DialogDescription>Deliver to your client’s dashboard, email, text, or a shareable link.</DialogDescription>
         </DialogHeader>
 
         <Tabs value={channel} onValueChange={setChannel} className="w-full">
@@ -150,7 +150,7 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground mt-2">
-                Anyone with this link can view {isInvoice ? 'the invoice' : 'and accept the estimate'} — no login required.
+                The registered homeowner must sign in to view this document. Deliver it to their dashboard first.
               </p>
             </div>
           </TabsContent>
