@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import * as core from '../lib/core-integrity.mjs';
+import * as verification from '../lib/account-verification.mjs';
 
 async function route(path,actor,records={}){
  const writes=[];
@@ -18,6 +19,7 @@ async function route(path,actor,records={}){
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/account-verification.mjs':verification,
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
  '@/lib/mongodb':{getDb:async()=>D},
