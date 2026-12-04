@@ -1,3 +1,4 @@
+import {professionalVerification} from './account-verification.mjs';
 import { assertRuntime } from './build-safety.mjs';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -54,6 +55,7 @@ export function milesBetween(a, b) {
 }
 
 export function homeProScore(pro) {
+  pro=professionalVerification(pro);
   const ratingScore = ((pro.rating || 0) / 5) * 40;
   const verificationScore = (pro.verifiedPhone ? 15 : 0) + (pro.verifiedEmail ? 5 : 0);
   const completenessScore = ((pro.completeness || 0) / 100) * 20;
