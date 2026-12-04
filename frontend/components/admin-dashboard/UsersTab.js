@@ -227,6 +227,7 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
                     <Shield className="h-2.5 w-2.5" />Mod
                   </Badge>
                 )}
+                <Badge variant={u.policyStatus?.length===3&&u.policyStatus.every(p=>p.accepted)?'outline':'destructive'}>{u.policyStatus?.length===3&&u.policyStatus.every(p=>p.accepted)?'Policies accepted':'Acceptance required'}</Badge>
                 <Badge variant={ROLE_COLORS[u.role] || 'secondary'} className="capitalize text-xs">{u.role}</Badge>
                 <span className="text-xs text-muted-foreground hidden sm:block">{u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}</span>
                 <button onClick={e => { e.stopPropagation(); openEdit(u); }} className="p-1 rounded hover:bg-muted/60" data-testid={`edit-user-${u.id}`}><Pencil className="h-3 w-3 text-muted-foreground" /></button>
@@ -235,6 +236,7 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
             </button>
             {expanded === u.id && (
               <div className="px-4 pb-3 pt-1 bg-muted/20 text-xs space-y-1 border-t">
+                <div className="grid gap-2 md:grid-cols-3">{(u.policyStatus||[]).map(p=><div key={p.slug} className="border rounded p-2"><strong>{p.title}</strong><div>{p.accepted?'Current acceptance':p.acceptedAt?'Outdated or unverified acceptance':'Not accepted'}</div><div>{p.acceptedAt?new Date(p.acceptedAt).toLocaleString():'No recorded date'}</div><div>Accepted version: {p.acceptedVersion?.slice(0,12)||'—'}</div><div>Current version: {p.version.slice(0,12)}</div></div>)}</div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                   <div><span className="text-muted-foreground">ID</span><div className="font-mono truncate">{u.id}</div></div>
                   <div><span className="text-muted-foreground">Phone</span><div>{u.phone || '—'}</div></div>
