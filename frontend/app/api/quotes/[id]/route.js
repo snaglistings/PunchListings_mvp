@@ -6,7 +6,7 @@
  * Approved quotes (already converted to an invoice) are read-only — PATCH 409s.
  */
 import {getUserFromRequest} from '@/lib/jwt';
-import {documentOwner,canReadDocument,recipientFor,notifyDocument,revisionFilter} from '@/lib/document-workflow.mjs';
+import {documentOwner,canReadDocument,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import { db, json, stripPwd, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -70,13 +70,15 @@ export async function PATCH(req, { params }) {
       note: body.note || null,
     };
 
+    const recipient=existing.lastSentAt?await recipientFor(D,existing):null;
+    const notification=notificationEvent(recipient?.id,{id:historyEntry.id,type:'quote',title:'Document revised',body:'A revised document is ready for review',link:'/client/dashboard?tab=estimates'});
     const changed=await D.collection('quotes').updateOne(
       revisionFilter(existing),
-      { $set: patch, $push: { history: historyEntry } }
+      { $set: patch, $push: { history: historyEntry,...(notification?{notificationOutbox:notification}:{}) } }
     );
     if(!changed.matchedCount)return json({error:'Document changed; reload'},409);
     const updated = await D.collection('quotes').findOne({ id });
-    if(updated.lastSentAt){const recipient=await recipientFor(D,updated);await notifyDocument(D,recipient?.id,{id:historyEntry.id,type:'quote',title:'Document revised',body:'A revised document is ready for review',link:'/client/dashboard?tab=estimates'});}
+    if(notification){try{await flushDocumentNotifications(D,notification.userId);}catch{}}
     return json({ ok: true, quote: stripPwd(updated) });
   } catch (err) {
     return json({ error: err.message }, 500);
