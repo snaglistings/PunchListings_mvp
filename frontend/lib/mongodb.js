@@ -9,6 +9,10 @@ if (!cached) {
   cached = global._punchlistings_mongo = { client: null, dbPromise: null };
 }
 
+export function isDatabaseUnavailable(err) {
+  return ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError','MongoTopologyClosedError','MongoNotConnectedError'].includes(err?.name);
+}
+
 export async function getDb() {
   assertRuntime('MongoDB connection');
   if (!cached.dbPromise) {
