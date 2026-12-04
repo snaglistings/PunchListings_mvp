@@ -139,3 +139,15 @@ while True:
         self.assertEqual(self.events.read_text().count("npm:started"),1)
         self.wait_for("uvicorn:stopped")
         self.wait_for("database:stopped")
+
+    def test_both_services_exit_during_backoff(self):
+        self.marker.touch()
+        self.wait_for("npm:failed")
+        self.backend_marker.touch()
+        self.wait_for("uvicorn:failed")
+        self.marker.unlink()
+        self.backend_marker.unlink()
+        self.wait_count("npm:started",2)
+        self.wait_count("uvicorn:started",2)
+        self.assertIsNone(self.process.poll())
+        self.assertNotIn("database:stopped",self.events.read_text())
