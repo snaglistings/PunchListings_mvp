@@ -30,7 +30,7 @@ export default function Header({ variant = 'client' }) {
     };
     const poll = async (id) => {
       try {
-        const r = await fetch('/api/notifications?userId=' + encodeURIComponent(id), { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        const r = await fetch('/api/notifications', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
         if (!active) return;
         if (r.status === 401 || r.status === 403) { stop(); return; }
         if (r.ok) {
