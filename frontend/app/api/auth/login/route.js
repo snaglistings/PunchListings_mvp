@@ -1,3 +1,4 @@
+import {currentPolicies,hasCurrentAcceptance} from '@/lib/legal-policies.mjs';
 import {professionalVerification} from '@/lib/account-verification.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
@@ -79,12 +80,13 @@ export async function POST(req) {
     const cleanUser = stripPwd(user);
     const cleanProfile = stripPwd(profile);
 
-    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken });
+    const policyAcceptanceRequired=!hasCurrentAcceptance(user,await currentPolicies(D));
+    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken, policyAcceptanceRequired });
     const cookies = buildAuthCookies(accessToken, refreshToken);
     cookies.forEach((c) => res.headers.append('Set-Cookie', c));
     return res;
   } catch (err) {
     console.error('[auth login] request failed',err?.name,err?.code);
-    return NextResponse.json({ error: 'Authentication service unavailable. Please retry or contact support.' }, { status: 500 });
+    return NextResponse.json({ error: 'Authentication service unavailable. Please retry or contact support.' }, { status: ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError'].includes(err?.name)?503:500 });
   }
 }

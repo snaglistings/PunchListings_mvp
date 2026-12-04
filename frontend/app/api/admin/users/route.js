@@ -1,3 +1,4 @@
+import {currentPolicies,acceptanceStatus} from '@/lib/legal-policies.mjs';
 /**
  * GET /api/admin/users   — list all users (admin only)
  * ?search=&role=&limit=500
@@ -26,7 +27,8 @@ export async function GET(req) {
 
     const users = await D.collection('users').find(filter, { projection: { _id: 0, password: 0 } })
       .sort({ createdAt: -1 }).limit(limit).toArray();
-    return json(users);
+    const policies=await currentPolicies(D);
+    return json(users.map(({policyAcceptanceHistory,...u})=>({...u,policyStatus:acceptanceStatus(u,policies)})));
   } catch (err) {
     return json({ error: err.message }, 500);
   }

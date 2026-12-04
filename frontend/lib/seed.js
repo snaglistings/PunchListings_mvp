@@ -103,30 +103,30 @@ export async function seedDatabase(db) {
   const adminUser = {
     id: uuidv4(), name: 'Site Admin', email: 'admin@punchlistings.com',
     password: hash('admin123'), role: 'admin', isModerator: true,
-    acceptedTos: { at: new Date(), version: '2026-01-01' },
-    acceptedPrivacy: { at: new Date(), version: '2026-01-01' },
+    acceptedTos: null,
+    acceptedPrivacy: null, acceptedGuidelines: null,
     createdAt: new Date()
   };
   const subAdminUser = {
     id: uuidv4(), name: 'Sub Admin', email: 'subadmin@punchlistings.com',
     password: hash('subadmin123'), role: 'subAdmin', isModerator: false,
-    acceptedTos: { at: new Date(), version: '2026-01-01' },
-    acceptedPrivacy: { at: new Date(), version: '2026-01-01' },
+    acceptedTos: null,
+    acceptedPrivacy: null, acceptedGuidelines: null,
     createdAt: new Date()
   };
   const moderatorUser = {
     id: uuidv4(), name: 'Content Mod', email: 'mod@punchlistings.com',
     password: hash('mod123'), role: 'moderator', isModerator: true,
-    acceptedTos: { at: new Date(), version: '2026-01-01' },
-    acceptedPrivacy: { at: new Date(), version: '2026-01-01' },
+    acceptedTos: null,
+    acceptedPrivacy: null, acceptedGuidelines: null,
     createdAt: new Date()
   };
   const clientUser = {
     id: uuidv4(), name: 'Demo Client', email: 'client@example.com',
     password: hash('client123'), role: 'client', phone: '404-555-0100',
     firstName: 'Demo', lastName: 'Client', isModerator: false, zip: '30308',
-    acceptedTos: { at: new Date(), version: '2026-01-01' },
-    acceptedPrivacy: { at: new Date(), version: '2026-01-01' },
+    acceptedTos: null,
+    acceptedPrivacy: null, acceptedGuidelines: null,
     createdAt: new Date()
   };
 

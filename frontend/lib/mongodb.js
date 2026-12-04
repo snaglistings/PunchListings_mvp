@@ -9,17 +9,34 @@ if (!cached) {
   cached = global._punchlistings_mongo = { client: null, dbPromise: null };
 }
 
+export function isDatabaseUnavailable(err) {
+  return ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError','MongoTopologyClosedError','MongoNotConnectedError'].includes(err?.name);
+}
+
 export async function getDb() {
   assertRuntime('MongoDB connection');
-  if (!cached.client) {
-    cached.client = new MongoClient(uri);
-    await cached.client.connect();
-    // Enforce unique email across all users (system-wide)
-    cached.client.db(dbName).collection('users')
-      .createIndex({ email: 1 }, { unique: true, background: true })
-      .catch(() => {});
+  if (!cached.dbPromise) {
+    const client = new MongoClient(uri, {
+      serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000,
+      waitQueueTimeoutMS: 5000, maxPoolSize: 20,
+    });
+    cached.client = client;
+    cached.dbPromise = (async () => {
+      try {
+        await client.connect();
+        const database = client.db(dbName);
+        database.collection('users').createIndex({ email: 1 }, { unique: true, background: true }).catch(() => {});
+        return database;
+      } catch (error) {
+        await client.close().catch(() => {});
+        if (cached.client === client) { cached.client = null; cached.dbPromise = null; }
+        throw error;
+      }
+    })();
   }
-  return cached.client.db(dbName);
+  // The driver reconnects its established pool after transient outages.
+  // Failed initial connections are discarded so the next request can retry.
+  return cached.dbPromise;
 }
 
 export function haversineMiles(lat1, lon1, lat2, lon2) {

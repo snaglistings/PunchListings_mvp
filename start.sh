@@ -94,7 +94,10 @@ echo "=== Starting Punchlistings ==="
 
 # ── MongoDB ──────────────────────────────────────────────────────────────────
 source "$ROOT/scripts/local-mongo.sh"
-if ! mongod --version &>/dev/null; then
+MONGO_TARGET=$(cd "$ROOT/frontend" && node --env-file-if-exists=.env --env-file-if-exists=.env.local -e 'try {const u=new URL(process.env.MONGO_URL||"");console.log(u.protocol==="mongodb:"&&["127.0.0.1","localhost"].includes(u.hostname)&&(!u.port||u.port==="27017")?"local":"external")}catch{console.log("unknown")}')
+if [ "$MONGO_TARGET" != local ]; then
+  echo "Using configured external database; no local recovery monitor will run"
+elif ! mongod --version &>/dev/null; then
   echo "⚠  mongod not found — skipping local MongoDB startup"
   echo "   Set MONGO_URL to a MongoDB Atlas connection string to use an external DB"
 else

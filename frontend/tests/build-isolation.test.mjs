@@ -175,3 +175,20 @@ test('runtime queue registration still drains pending jobs', async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(reads, 1);
 });
+
+test('MongoDB shares concurrent initial connection and retries after failed startup', async () => {
+  let constructed=0, closed=0, connects=0;
+  const database={collection:()=>({createIndex:async()=>{}})};
+  class MockClient {
+    constructor(uri,options){constructed++;assert.equal(options.serverSelectionTimeoutMS,5000);}
+    async connect(){connects++;if(connects===1)throw new Error('offline');}
+    async close(){closed++;}
+    db(){return database;}
+  }
+  const {api}=await load('lib/mongodb.js',runtime,{mongodb:{MongoClient:MockClient}},{global:{}});
+  const first=await Promise.allSettled([api.getDb(),api.getDb()]);
+  assert.equal(first.every(x=>x.status==='rejected'),true);
+  assert.equal(constructed,1);assert.equal(closed,1);
+  const [a,b]=await Promise.all([api.getDb(),api.getDb()]);
+  assert.equal(a,database);assert.equal(b,database);assert.equal(constructed,2);
+});
