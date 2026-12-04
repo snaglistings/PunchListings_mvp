@@ -8,6 +8,7 @@
  *
  * Appends history[] entry of type 'sent' so it shows in the audit trail.
  */
+import { passwordResetOrigin } from '@/lib/password-reset-origin.mjs';
 import { getUserFromRequest } from '@/lib/jwt';
 import { ownsPro } from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
@@ -16,10 +17,9 @@ import { sendSms } from '@/lib/sms';
 import { buildDocPdf } from '@/lib/pdf';
 import { v4 as uuidv4 } from 'uuid';
 
-function shareUrlFor(kind, id, req) {
-  const proto = req.headers.get('x-forwarded-proto') || 'https';
-  const host  = req.headers.get('x-forwarded-host')  || req.headers.get('host');
-  return `${proto}://${host}/share/${kind}/${id}`;
+function shareUrlFor(kind, id) {
+  const origin = passwordResetOrigin(process.env.APP_ORIGIN, process.env.NODE_ENV);
+  return origin ? origin + '/share/' + kind + '/' + encodeURIComponent(id) : null;
 }
 
 export async function POST(req, { params }) {
@@ -38,6 +38,7 @@ export async function POST(req, { params }) {
     if (!ownsPro(actor,pro)) return json({error:'Only the document owner can send it'},403);
     const idShort = String(inv.id).slice(0, 8).toUpperCase();
     const shareUrl = shareUrlFor('invoice', inv.id, req);
+    if (!shareUrl) return json({error:'Document link origin is not configured'},503);
     const bizName = pro?.businessName || 'Punchlistings';
     const total = `$${Number(inv.total || 0).toFixed(2)}`;
 
