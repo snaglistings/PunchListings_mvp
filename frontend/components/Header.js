@@ -18,6 +18,7 @@ export default function Header({ variant = 'client' }) {
   const [unread, setUnread] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const stopPolling=useRef(()=>{});
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -58,11 +59,14 @@ export default function Header({ variant = 'client' }) {
         if (active && err.name !== 'AbortError') console.warn('Session check failed:', err.message);
       }
     };
+    const cancel=()=>{active=false;controller.abort();clearTimeout(timer);};
+    stopPolling.current=cancel;
     initialize();
-    return () => { active = false; controller.abort(); clearTimeout(timer); };
+    return cancel;
   }, [pathname]);
 
   const logout = async () => {
+    stopPolling.current();setUnread(0);setUser(null);
     try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch (err) { console.warn('Logout request failed:', err?.message); }
     localStorage.removeItem('pl_user');
     localStorage.removeItem('pl_profile');
