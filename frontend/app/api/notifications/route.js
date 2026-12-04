@@ -6,8 +6,12 @@ import { db, json, stripPwd } from '@/lib/api-helpers';
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
-    if (!userId) return json([]);
+    const requestedId = searchParams.get('userId');
+    const D = await db();
+    const actor = await actorFrom(req,D);
+    if (!actor) return json({error:'unauthorized'},401);
+    if (requestedId !== null && requestedId !== actor.id) return json({error:'forbidden'},403);
+    const userId = actor.id;
 
     const filter = { userId };
     const unread = searchParams.get('unread');
@@ -20,9 +24,6 @@ export async function GET(req) {
     const limitParam = parseInt(searchParams.get('limit') || '', 10);
     const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 50;
 
-    const D = await db();
-    const actor=await actorFrom(req,D);
-    if(!actor||actor.id!==userId)return json({error:'forbidden'},403);
     const notifs = await D.collection('notifications')
       .find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
     return json(notifs.map(stripPwd));
