@@ -83,6 +83,7 @@ export default function Header({ variant = 'client' }) {
   const clientLinks = [
     { href: '/', label: labels.findPros || 'Find Pros', icon: Home },
     { href: '/client/dashboard', label: 'My Dashboard', icon: Users },
+    { href: '/client/profile', label: 'My Profile', icon: User },
     { href: '/chat', label: 'Messages', icon: MessageSquare },
     { href: '/forum', label: 'Forum', icon: BookOpen }
   ];
@@ -203,7 +204,7 @@ export default function Header({ variant = 'client' }) {
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel className="text-xs text-muted-foreground">{user.email}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {user.role === 'client' && <DropdownMenuItem onClick={() => router.push('/client/dashboard')}>My Dashboard</DropdownMenuItem>}
+                {user.role === 'client' && <><DropdownMenuItem onClick={() => router.push('/client/dashboard')}>My Dashboard</DropdownMenuItem><DropdownMenuItem onClick={() => router.push('/client/profile')} data-testid="menu-client-profile"><User className="h-4 w-4 mr-2"/>My Profile</DropdownMenuItem></>}
                 {user.role === 'pro' && (
                   <>
                     <DropdownMenuItem onClick={() => router.push('/pro/dashboard')}>Pro Dashboard</DropdownMenuItem>
