@@ -2,31 +2,35 @@ import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {sendEmail} from '@/lib/email';
 import {sendSms} from '@/lib/sms';
-import {normalizePhone,newChallenge,canSend,checkCode,MAX_ATTEMPTS} from '@/lib/account-verification.mjs';
+import {normalizePhone,newChallenge,canSend,checkCode,MAX_ATTEMPTS,contactVerified} from '@/lib/account-verification.mjs';
 export async function GET(req){
  try{
  const D=await db(),user=await getUserFromRequest(req,D);
  if(!user)return json({error:'Sign in to verify your account'},401);
- if(user.role!=='client')return json({error:'Homeowner account required'},403);
- return json({email:user.email,phone:user.phone||'',verifiedEmail:user.verifiedEmail===true,verifiedPhone:user.verifiedPhone===true});
+ if(!['client','pro'].includes(user.role))return json({error:'Homeowner or professional account required'},403);
+ const profile=user.role==='pro'?await D.collection('pro_profiles').findOne({userId:user.id}):null;
+ return json({role:user.role,email:user.email,phone:user.phone||profile?.phone||'',verifiedEmail:contactVerified(user,'email'),verifiedPhone:contactVerified(user,'phone')});
  }catch{return json({error:'Could not load verification status'},500);}
 }
 export async function POST(req){
  try{
  const D=await db(),user=await getUserFromRequest(req,D);
  if(!user)return json({error:'Sign in to verify your account'},401);
- if(user.role!=='client')return json({error:'Homeowner account required'},403);
+ if(!['client','pro'].includes(user.role))return json({error:'Homeowner or professional account required'},403);
  const body=await req.json().catch(()=>({}));
  const {channel,action}=body;
  if(!['email','phone'].includes(channel)||!['send','confirm'].includes(action))return json({error:'Invalid verification action'},400);
  const secret=process.env.JWT_SECRET;
  if(!secret)return json({error:'Verification temporarily unavailable'},503);
  const field=channel==='email'?'verifiedEmail':'verifiedPhone';
- const id='client:'+user.id+':'+channel,col=D.collection('account_verifications'),now=Date.now();
+ const id=user.role+':'+user.id+':'+channel,col=D.collection('account_verifications'),now=Date.now();
  if(action==='send'){
   const destination=channel==='email'?user.email:normalizePhone(body.phone??user.phone);
   if(typeof destination!=='string'||!destination||destination.length>254)return json({error:'Enter a valid '+channel},400);
-  if(user[field]===true&&(channel==='email'||normalizePhone(user.phone)===destination))return json({ok:true,alreadyVerified:true});
+  if(contactVerified(user,channel)&&(channel==='email'||normalizePhone(user.phone)===destination)){
+   if(user.role==='pro')await D.collection('pro_profiles').updateOne({userId:user.id},{$set:{[channel]:destination,[field]:true,[field+'At']:user[field+'At'],[field+'Destination']:destination}});
+   return json({ok:true,alreadyVerified:true});
+  }
   const previous=await col.findOne({_id:id});
   if(!canSend(previous,now))return json({error:'Please wait before requesting another code. Maximum five requests per hour.'},429);
   const {code,record}=newChallenge(secret,id,destination,now,previous);
@@ -42,9 +46,10 @@ export async function POST(req){
   }catch{}
   const accepted=channel==='email'?result?.status==='sent'&&!!result?.msgId:['accepted','queued','sending','sent','delivered'].includes(result?.status)&&!!result?.sid;
   if(!accepted||result.mock){
-   const reason=channel==='email'?(result?.mock?'EMAIL_PROVIDER_NOT_CONFIGURED':result?.failureCode||'EMAIL_PROVIDER_UNAVAILABLE'):'SMS_PROVIDER_UNAVAILABLE';
+   const reason=channel==='email'?(result?.mock?'EMAIL_PROVIDER_NOT_CONFIGURED':result?.failureCode||'EMAIL_PROVIDER_UNAVAILABLE'):(result?.mock?'SMS_PROVIDER_NOT_CONFIGURED':'SMS_PROVIDER_UNAVAILABLE');
    await col.updateOne({_id:id,nonce:record.nonce},{$set:{state:'failed',failureCode:reason},$unset:{hash:''}});
    const messages={
+    SMS_PROVIDER_NOT_CONFIGURED:'SMS verification is not configured. Ask support to enable the SMS provider.',
     EMAIL_PROVIDER_NOT_CONFIGURED:'Email verification is not configured. Ask support to enable the email provider.',
     EMAIL_PROVIDER_AUTH_FAILED:'Email provider authentication failed. Please contact support.',
     EMAIL_CONFIGURATION_OR_REQUEST_REJECTED:'Email provider rejected the sender or request configuration. Please contact support.',
@@ -66,11 +71,13 @@ export async function POST(req){
  }
  const claimed=await col.updateOne({_id:id,nonce:record.nonce,state:'ready',attempts:record.attempts,expiresAt:{$gt:new Date(now)}},{$set:{state:'used'},$unset:{hash:''}});
  if(!claimed.matchedCount)return json({error:'Code already used or changed. Request another code.'},409);
- const filter={id:user.id,role:'client',email:user.email,...(channel==='phone'?{phone:user.phone??null}:{})};
- const patch={[field]:true,[field+'At']:new Date(),...(channel==='phone'?{phone:record.destination}:{})};
+ const filter={id:user.id,role:user.role,email:user.email,...(channel==='phone'?{phone:user.phone??null}:{})};
+ const patch={[field]:true,[field+'At']:new Date(),[field+'Destination']:record.destination,...(channel==='phone'?{phone:record.destination}:{})};
  const saved=await D.collection('users').updateOne(filter,{$set:patch});
  if(!saved.matchedCount)return json({error:'Account changed. Request another code.'},409);
- if(channel==='phone')await D.collection('client_profiles').updateOne({userId:user.id},{$set:{phone:record.destination}});
+ if(user.role==='pro'){
+  await D.collection('pro_profiles').updateOne({userId:user.id},{$set:{[channel]:record.destination,[field]:true,[field+'At']:patch[field+'At'],[field+'Destination']:record.destination}});
+ }else if(channel==='phone')await D.collection('client_profiles').updateOne({userId:user.id},{$set:{phone:record.destination}});
  return json({ok:true,verified:true});
  }catch{return json({error:'Could not complete verification. Please retry.'},500);}
 }
