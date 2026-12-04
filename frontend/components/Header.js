@@ -19,29 +19,48 @@ export default function Header({ variant = 'client' }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    try {
-      const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
-      setUser(u);
-    } catch { setUser(null); }
-  }, [pathname]);
-
-  useEffect(() => {
-    if (!user) return;
-    const fetchUnread = async () => {
+    const controller = new AbortController();
+    let active = true;
+    let timer;
+    setUnread(0);
+    setUser(null);
+    const stop = () => {
+      clearTimeout(timer);
+      if (active) { setUnread(0); setUser(null); }
+    };
+    const poll = async (id) => {
       try {
-        const r = await fetch('/api/notifications?userId=' + user.id);
+        const r = await fetch('/api/notifications?userId=' + encodeURIComponent(id), { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        if (!active) return;
+        if (r.status === 401 || r.status === 403) { stop(); return; }
         if (r.ok) {
           const notifs = await r.json();
-          setUnread(notifs.filter(n => !n.read).length);
-          // Fire OS-level browser notification for any new ones (opt-in)
-          firePushForNewNotifications(notifs);
+          if (!active) return;
+          if (Array.isArray(notifs)) {
+            setUnread(notifs.filter(n => !n.read).length);
+            firePushForNewNotifications(notifs);
+          }
         }
-      } catch (err) { console.warn('Failed to fetch notifications:', err?.message); }
+      } catch (err) {
+        if (active && err.name !== 'AbortError') console.warn('Failed to fetch notifications:', err.message);
+      }
+      if (active) timer = setTimeout(() => poll(id), 30000);
     };
-    fetchUnread();
-    const interval = setInterval(fetchUnread, 30000);
-    return () => clearInterval(interval);
-  }, [user]);
+    const initialize = async () => {
+      try {
+        const r = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        if (!active || !r.ok) return;
+        const data = await r.json();
+        if (!active || !data.user?.id) return;
+        setUser(data.user);
+        await poll(data.user.id);
+      } catch (err) {
+        if (active && err.name !== 'AbortError') console.warn('Session check failed:', err.message);
+      }
+    };
+    initialize();
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
+  }, [pathname]);
 
   const logout = async () => {
     try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch (err) { console.warn('Logout request failed:', err?.message); }
