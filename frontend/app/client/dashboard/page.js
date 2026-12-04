@@ -16,6 +16,7 @@ import { Heart, Star, Calendar, MessageSquare, FileText, MapPin, Clock, Shield, 
 import { toast } from 'sonner';
 import ServiceRequestModal from '@/components/ServiceRequestModal';
 import ClientDocuments from '@/components/ClientDocuments';
+import AccountVerification from '@/components/AccountVerification';
 import ClientMapTab from '@/components/ClientMapTab';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
 import LeadDetailModal from '@/components/LeadDetailModal';
@@ -151,6 +152,7 @@ export default function ClientDashboard() {
           </div>
         </div>
 
+        <AccountVerification />
         {/* Quick stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
           {[
