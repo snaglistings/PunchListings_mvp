@@ -34,7 +34,7 @@ async function route(path,actor,records={}){
  '@/lib/sms':{sendLeadNotificationSms:async()=>{}},
  '@/lib/queue':{getQueue:()=>({add:async()=>{}})},
  '@/lib/queue-bootstrap':{bootQueueWorkers:()=>{}},
- '@/lib/guarantee':{SLA:{}},
+ '@/lib/guarantee':{SLA:{},evaluateRefund:()=>{throw Error('Unauthorized request reached refund evaluator');}},
  'uuid':{v4:()=> 'fixture'},
  };
  await m.link(async spec=>{
