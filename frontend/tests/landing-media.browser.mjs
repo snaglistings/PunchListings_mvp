@@ -84,21 +84,35 @@ try {
   // Delay the media API to reproduce the initial-load flash.
   let releaseMedia;
   const mediaGate = new Promise(resolve => { releaseMedia = resolve; });
-  await page.route('**/api/landing-media', async route => {
+  let markIntercepted;
+  const intercepted = new Promise(resolve => { markIntercepted = resolve; });
+  const mediaHandler = async route => {
+    markIntercepted();
     await mediaGate;
     await route.continue();
-  });
+  };
+  await page.route('**/api/landing-media', mediaHandler);
+  const mediaResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/landing-media' && response.request().method() === 'GET');
+  // Attach a rejection handler immediately; the awaited result below still fails the test.
+  mediaResponse.catch(() => {});
   try {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.getByTestId('hero-search-card').waitFor({ state: 'visible' });
+    await Promise.race([intercepted, mediaResponse.then(() => { throw Error('Media response arrived before interception'); })]);
     const background = page.getByTestId('landing-media-background');
     assert.equal(await background.locator('img, video').count(), 0,
       'no fallback image or video while configured media is loading');
     assert.equal(await page.getByTestId('hero-zip-input').isEnabled(), true);
   } finally {
     releaseMedia();
+    // Drain the actual response and in-flight handler before removing interception.
+    // Do not ignore route errors: unexpected request failures must fail acceptance.
+    try {
+      assert.equal((await mediaResponse).status(), 200);
+    } finally {
+      await page.unrouteAll({ behavior: 'wait' });
+    }
   }
-  await page.unroute('**/api/landing-media');
   await page.getByTestId('hero-service-select').click();
   await page.getByRole('option', { name: 'Plumbing', exact: true }).click();
   await page.getByTestId('hero-zip-input').fill('30309');
