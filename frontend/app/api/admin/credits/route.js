@@ -16,8 +16,10 @@ export async function GET(req) {
     let query = proId ? { proId } : {};
     // If proId is a userId (not a pro_profile id), resolve it
     if (proId) {
-      const pro = await D.collection('pro_profiles').findOne({ $or: [{ id: proId }, { userId: proId }] });
-      if (pro) query = { proId: pro.id };
+      if(proId.length>128)return json({error:'Invalid professional identifier'},400);
+      const rows=await D.collection('pro_profiles').find({$or:[{id:proId},{userId:proId}]}).limit(2).toArray();
+      if(rows.length!==1)return json({error:'Professional account not found or ambiguous'},404);
+      query={proId:rows[0].id};
     }
     const txns = await D.collection('credits_transactions').find(query).sort({ createdAt: -1 }).limit(200).toArray();
     return json(txns.map(stripPwd));
@@ -31,5 +33,5 @@ export async function POST(req) {
     let body;try{body=await req.json();}catch{return json({error:'Invalid adjustment'},400);}
     const result=await claimAdjustment(D,actor,body);
     return json({ok:true,balance:result.balance,transaction:stripPwd(result.transaction)});
-  }catch(err){return err instanceof AdjustmentError?json({error:err.message},err.status):json({error:'Adjustment outcome unavailable; retry with the same operation identifier'},503);}
+  }catch(err){return err instanceof AdjustmentError?json({error:err.message,terminal:err.terminal===true},err.status):json({error:'Adjustment outcome unavailable; retry with the same operation identifier'},503);}
 }

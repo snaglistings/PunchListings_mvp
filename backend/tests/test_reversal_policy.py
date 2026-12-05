@@ -33,6 +33,15 @@ def test_reversal_policy():
         await verify(4,4,4,0)
         await event("refund","re_1","succeeded",300,"evt_2")
         await verify(4,4,4,0)
+        await event("dispute","du_overlap","lost",300,"evt_overlap")
+        await verify(4,4,4,0)
+        p=await D["pro_profiles"].find_one({"id":t["proId"]})
+        assert p["reversalSettlements"][key]["overlapReview"] is True
+        assert p["reversalSettlements"][key]["lostDisputeCents"]==300
+        await event("dispute","du_overlap","won",300,"evt_overlap_won")
+        await verify(4,4,4,0)
+        p=await D["pro_profiles"].find_one({"id":t["proId"]})
+        assert p["reversalSettlements"][key]["overlapReview"] is False
         await event("dispute","du_1","needs_response",1200,"evt_3")
         await verify(4,4,4,0)
         await event("dispute","du_1","lost",1200,"evt_4")
@@ -47,6 +56,38 @@ def test_reversal_policy():
         await verify(0,15,8,7)
         assert await D["credits_transactions"].count_documents({"type":"stripe_reversal"})==4
         assert await D["audit_logs"].count_documents({"action":"stripe.reversal_settlement"})==4
+        # Each isolated transaction experiences a lost acknowledgement at a
+        # separate durable write: event, balance/journal, ledger, audit.
+        for stage in range(1,5):
+            i=uuid4().hex;sid="cs_test_"+i;key=sha256(sid.encode()).hexdigest()
+            t={**t,"_id":i,"id":i,"sessionId":sid,"proId":"p"+i,"userId":"u"+i}
+            await D["payment_transactions"].insert_one(t)
+            await D["pro_profiles"].insert_one({"id":t["proId"],"userId":t["userId"],"credits":8,"paymentGrants":{key:10},"couponGrants":{key:5}})
+            writes=0
+            class WrappedCollection:
+                def __init__(self,c): self.c=c
+                def __getattr__(self,k): return getattr(self.c,k)
+                async def update_one(self,*args,**kw):
+                    nonlocal writes
+                    result=await self.c.update_one(*args,**kw)
+                    writes+=1
+                    if writes==stage: raise RuntimeError("lost acknowledgement")
+                    return result
+            class Wrapped:
+                def __getitem__(self,k): return WrappedCollection(D[k])
+            ev=SimpleNamespace(event_id="evt_"+i,event_type="refund.updated",object_id="re_"+i,livemode=False)
+            evidence={"objectId":ev.object_id,"kind":"refund","chargeId":"ch_"+i,"intentId":"pi_"+i,"sessionId":sid,"liveMode":False,"currency":"usd","originalAmount":1200,"amount":300,"status":"succeeded","metadata":{"internalId":i,"userId":t["userId"],"proId":t["proId"],"packageId":"starter","credits":"10"}}
+            try:
+                await record_reversal(Wrapped(),ev,evidence)
+                assert False,"lost acknowledgement not exercised"
+            except RuntimeError as exc:
+                assert str(exc)=="lost acknowledgement"
+            await reconcile_reversals(D)
+            await reconcile_reversals(D)
+            await verify(4,4,4,0)
+            assert await D["credits_transactions"].count_documents({"sessionId":sid,"type":"stripe_reversal"})==1
+            assert await D["audit_logs"].count_documents({"operationId":"reversal:"+key+":1"})==1
+        print("PASS: reversal overlap metadata and four interrupted financial writes")
     finally:
         await client.drop_database(D.name);client.close()
  asyncio.run(run())

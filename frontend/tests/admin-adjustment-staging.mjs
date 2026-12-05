@@ -37,6 +37,29 @@ try{
   await assert.rejects(claimAdjustment(wrapped,actor,y));
   await reconcileAdjustments(D);await verify(y);
  }
+ // Distinct concurrent deductions against one wallet: rejection is permanent.
+ const debit=await make(-15),other={...debit,operationId:randomUUID()};
+ const outcomes=await Promise.allSettled([claimAdjustment(D,actor,debit),claimAdjustment(D,actor,other)]);
+ assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
+ const rejected=outcomes[0].status==='rejected'?debit:other;
+ assert.equal((await D.collection('admin_credit_adjustments').findOne({operationId:rejected.operationId})).state,'rejected');
+ assert.equal((await D.collection('pro_profiles').findOne({id:debit.proId})).credits,5);
+ await D.collection('pro_profiles').updateOne({id:debit.proId},{$inc:{credits:20}});
+ await reconcileAdjustments(D);
+ await assert.rejects(claimAdjustment(D,actor,rejected),e=>e.terminal===true);
+ assert.equal((await D.collection('pro_profiles').findOne({id:debit.proId})).credits,25);
+ assert.equal(await D.collection('credits_transactions').countDocuments({operationId:rejected.operationId}),0);
+ assert.equal(await D.collection('audit_logs').countDocuments({operationId:rejected.operationId,action:'credits.admin_adjust_rejected'}),1);
+ // Lost acknowledgement after a terminal rejection marker.
+ const denied=await make(-25);
+ const Lost={collection(name){const c=D.collection(name);return new Proxy(c,{get(t,k){const v=t[k];if(typeof v!=='function')return v;if(name==='pro_profiles'&&k==='updateOne')return async(...args)=>{await v.apply(t,args);throw Error('lost rejection acknowledgement');};return v.bind(t);}});}};
+ await assert.rejects(claimAdjustment(Lost,actor,denied));
+ await D.collection('pro_profiles').updateOne({id:denied.proId},{$inc:{credits:20}});
+ await reconcileAdjustments(D);
+ assert.equal((await D.collection('admin_credit_adjustments').findOne({operationId:denied.operationId})).state,'rejected');
+ assert.equal((await D.collection('pro_profiles').findOne({id:denied.proId})).credits,40);
+ assert.equal(await D.collection('credits_transactions').countDocuments({operationId:denied.operationId}),0);
+ console.log('PASS: terminal administrator debit rejection survives concurrency, top-up and lost acknowledgement');
  // Actual runtime recovery of an acknowledged durable claim in the main isolated DB.
  const R=client.db(dbName),proId=randomUUID(),userId=randomUUID(),op={operationId:randomUUID(),proId,amount:7,type:'admin_grant',reason:'runtime fixture'};
  await R.collection('pro_profiles').insertOne({id:proId,userId,credits:20});

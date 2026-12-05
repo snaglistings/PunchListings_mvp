@@ -112,8 +112,18 @@ async def settle_reversal(D,txn):
         rows=await events.find({"sessionId":sid,"settlementPolicyVersion":1}).limit(501).to_list(length=501)
         if len(rows)>500: raise PaymentConflict("Settlement evidence limit requires review")
         target,refunded,lost=settlement_target(rows,txn["amountCents"],base,bonus)
+        # Metadata-only changes must be persisted even when the rounded
+        # debit target is unchanged. Full state CAS prevents stale overlap data
+        # from overwriting a newer financial or metadata settlement.
+        guard={**q,"credits":p["credits"],path:{"$exists":False}} if old is None else {**q,"credits":p["credits"],path:old}
+        metadata={"refundedCents":refunded,"lostDisputeCents":lost,"overlapReview":bool(refunded and lost)}
         if target==state["target"]:
-            return
+            if old is None and not refunded and not lost:
+                return
+            if old is not None and all(state.get(k)==v for k,v in metadata.items()):
+                return
+            await profiles.update_one(guard,{"$set":{path:{**state,**metadata}}})
+            continue
         if len(state["journal"])>=100: raise PaymentConflict("Settlement journal limit requires review")
         # Liability is not automatically collected from unrelated future grants.
         # On restoration cancel outstanding liability before returning actually deducted credits.
@@ -131,20 +141,22 @@ async def settle_reversal(D,txn):
             raise PaymentConflict("Settlement invariant violated")
         entry={"version":state["version"]+1,"target":target,"liability":liability,"delta":delta,"before":p["credits"],"after":p["credits"]+delta,"at":datetime.now(UTC)}
         new={"version":entry["version"],"target":target,"deducted":deducted,"liability":liability,"refundedCents":refunded,"lostDisputeCents":lost,"overlapReview":bool(refunded and lost),"journal":state["journal"]+[entry]}
-        guard={**q,"credits":p["credits"],path:{"$exists":False}} if old is None else {**q,"credits":p["credits"],path+".version":state["version"]}
         await profiles.update_one(guard,{"$inc":{"credits":delta},"$set":{path:new}})
     raise PaymentConflict("Concurrent settlement requires retry")
 
 async def reconcile_reversals(D):
     # Only events observed for purchases created under the approved policy.
     # Historical events remain read-only. Keep review records visible.
-    rows=await D["payment_reversal_events"].find({"settlementPolicyVersion":1,"settlementCheckedAt":{"$exists":False}}).sort("createdAt",1).limit(25).to_list(length=25)
+    now=datetime.now(UTC)
+    rows=await D["payment_reversal_events"].find({"settlementPolicyVersion":1,"settlementCheckedAt":{"$exists":False},"$or":[{"settlementNextAt":{"$exists":False}},{"settlementNextAt":{"$lte":now}}]}).sort("createdAt",1).limit(25).to_list(length=25)
     for row in rows:
         try:
             txn=await D["payment_transactions"].find_one({"sessionId":row["sessionId"]})
-            if not txn or txn.get("fulfillmentState")!="completed": continue
+            if not txn or txn.get("fulfillmentState")!="completed":
+                await D["payment_reversal_events"].update_one({"_id":row["_id"],"settlementCheckedAt":{"$exists":False}},{"$set":{"settlementNextAt":now+timedelta(minutes=5),"settlementError":"payment_not_ready"}})
+                continue
             await settle_reversal(D,txn)
-            await D["payment_reversal_events"].update_one({"_id":row["_id"]},{"$set":{"settlementCheckedAt":datetime.now(UTC)}})
+            await D["payment_reversal_events"].update_one({"_id":row["_id"]},{"$set":{"settlementCheckedAt":datetime.now(UTC)},"$unset":{"settlementError":1,"settlementNextAt":1}})
         except Exception:
             # Persistent review evidence is retained for operator inspection.
-            await D["payment_reversal_events"].update_one({"_id":row["_id"]},{"$set":{"settlementError":"reconciliation_required"}})
+            await D["payment_reversal_events"].update_one({"_id":row["_id"],"settlementCheckedAt":{"$exists":False}},{"$set":{"settlementError":"reconciliation_required","settlementNextAt":now+timedelta(minutes=5)}})

@@ -70,7 +70,7 @@ export default function CreditAdminTab({ adminId }) {
         body: JSON.stringify({...payload,operationId:operation.operationId}),
       });
       const data = await res.json();
-      if (!res.ok) { if(res.status===400||res.status===404){pendingOperation.current=null;try{sessionStorage.removeItem(storageKey);}catch{}} toast.error(data.error || 'Retry the same adjustment'); return; }
+      if (!res.ok) { if(res.status===400||res.status===404||data.terminal===true){pendingOperation.current=null;try{sessionStorage.removeItem(storageKey);}catch{}} toast.error(data.error || 'Retry the same adjustment'); return; }
       pendingOperation.current=null;try{sessionStorage.removeItem(storageKey);}catch{}
       toast.success(`Credits adjusted. New balance: ${data.balance}`);
       setAmount(''); setReason('');
