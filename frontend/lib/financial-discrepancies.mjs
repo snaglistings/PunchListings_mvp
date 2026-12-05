@@ -136,7 +136,8 @@ export async function historicalLeadPage(D,kind,{after=null,limit=100}={}){
  if(!['leadDebit','leadAccess'].includes(kind)||!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('Invalid lead review');
  const debit=kind==='leadDebit',collection=debit?'credits_transactions':'leads';
  const filter=debit?{type:{$in:['reveal','auto_reveal']},purchaseAttempt:{$exists:false}}:{'revealedBy.0':{$exists:true}};
- const query=after===null?filter:{$and:[filter,{$expr:{$gt:['$_id',{$literal:after}]}}}]};
+ const cursorFilter={$expr:{$gt:['$_id',{$literal:after}]}};
+ const query=after===null?filter:{$and:[filter,cursorFilter]};
  const projection=debit?{id:1,leadId:1,proId:1,amount:1,type:1,createdAt:1}:{id:1,revealedBy:1,leadPurchaseSlots:1,createdAt:1};
  const docs=await D.collection(collection).find(query,{projection}).sort({_id:1}).limit(limit+1).toArray();
  const rows=[];
