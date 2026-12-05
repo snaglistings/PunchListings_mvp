@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {financialDiscrepancies} from '../lib/financial-discrepancies.mjs';
+import {financialDiscrepancies, historicalEvidence} from '../lib/financial-discrepancies.mjs';
 
 test('completed payment review checks recipient and grant evidence independently of ledger entries', async () => {
  const key = createHash('sha256').update('session').digest('hex');
@@ -30,4 +30,28 @@ test('completed payment review checks recipient and grant evidence independently
  assert.deepEqual(await findings(), []);
  delete payment.sessionId;
  assert.deepEqual(await findings(), ['missing_payment_session']);
+});
+
+test('historical payment review flags shared session IDs and keeps provider verification open', async () => {
+ const rows = ['shared', 'unique', '   '].map((sessionId, index) => ({
+  _id: index, proId: 'pro', credits: 10, sessionId
+ }));
+ const queries = [];
+ const database = {collection(name) {
+  if (name === 'pro_profiles') return {find:() => ({limit:() => ({toArray:async () => [{_id:'profile'}]})})};
+  assert.equal(name, 'payment_transactions');
+  return {async findOne(query) {
+   queries.push(query);
+   return query.sessionId === 'shared' ? {_id:'another-payment'} : null;
+  }};
+ }};
+ const result = await historicalEvidence(database, 'payment', rows);
+ assert.deepEqual(queries, [
+  {sessionId:'shared', _id:{$ne:0}}, {sessionId:'unique', _id:{$ne:1}}
+ ]);
+ assert.deepEqual(result.map(row => row.reviewIssues), [
+  ['duplicate_provider_session','external_provider_evidence_required'],
+  ['external_provider_evidence_required'],
+  ['missing_provider_session','external_provider_evidence_required']
+ ]);
 });

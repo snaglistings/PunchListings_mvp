@@ -117,7 +117,15 @@ export async function historicalEvidence(D,kind,rows){
    if(matches.length!==1)issues.push('account_missing_or_ambiguous');
   }
   if(kind==='payment'){
-   if(typeof row.sessionId!=='string'||!row.sessionId)issues.push('missing_provider_session');
+   if(typeof row.sessionId !== 'string' || !row.sessionId.trim()){
+    issues.push('missing_provider_session');
+   }else{
+    const otherPayment = await D.collection('payment_transactions').findOne(
+     {sessionId:row.sessionId, _id:{$ne:row._id}},
+     {projection:{_id:1}}
+    );
+    if(otherPayment)issues.push('duplicate_provider_session');
+   }
    if(!Number.isSafeInteger(row.credits)||row.credits<=0)issues.push('invalid_credit_quantity');
    issues.push('external_provider_evidence_required');
   }else if(kind==='refund'){
