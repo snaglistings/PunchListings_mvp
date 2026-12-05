@@ -14,7 +14,7 @@ async function fixture(actor,options={}){
  find:(q,o)=>{reads.push({name,q,o});const cursor={sort:()=>cursor,limit:()=>cursor,toArray:async()=>[{id:'r',proId:'p1',author:'Client',rating:5,comment:'Good',authorId:'private',email:'private'}]};return cursor;}
  })};
  const context=vm.createContext({URL,Response,Date});
- const deps={'@/lib/api-helpers':{db:async()=>D,json:(b,s=200)=>Response.json(b,{status:s})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':{validId},'node:crypto':{createHash}};
+ const deps={'@/lib/review-recovery.mjs':{recoverReview:async()=>({summaryPending:!!options.fail,notificationPending:!!options.fail})},'@/lib/api-helpers':{db:async()=>D,json:(b,s=200)=>Response.json(b,{status:s})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':{validId},'node:crypto':{createHash}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/reviews/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context}));await m.evaluate();
  return {rows,writes,reads,post:body=>m.namespace.POST({json:async()=>body}),get:q=>m.namespace.GET({url:'https://example.test/api?'+q})};

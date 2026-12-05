@@ -1,3 +1,4 @@
+import {flushReviewRecovery} from '@/lib/review-recovery.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
 import {flushDocumentNotifications} from '@/lib/document-workflow.mjs';
@@ -15,6 +16,7 @@ export async function GET(req) {
     const userId = actor.id;
 
     try{await flushDocumentNotifications(D,userId);}catch(e){console.warn('Document notification retry pending');}
+    try{await flushReviewRecovery(D,userId);}catch{console.warn('Review recovery pending');}
     const filter = { userId };
     const unread = searchParams.get('unread');
     if (unread === 'true') filter.read = false;

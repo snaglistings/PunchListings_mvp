@@ -2,6 +2,7 @@ import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {validId} from '@/lib/schedule-security.mjs';
 import {createHash} from 'node:crypto';
+import {recoverReview} from '@/lib/review-recovery.mjs';
 const publicReview=r=>({id:r.id,proId:r.proId,author:r.author,rating:r.rating,comment:r.comment,createdAt:r.createdAt});
 export async function GET(req){
  try{
@@ -34,16 +35,9 @@ export async function POST(req){
   if(await reviews.findOne({proId,authorId:actor.id}))return json({error:'Already reviewed this pro'},409);
   // Stable unique Mongo _id prevents simultaneous requests from creating duplicates.
   const id=createHash('sha256').update(JSON.stringify([proId,actor.id])).digest('hex');
-  const review={_id:'client-review:'+id,id,proId,authorId:actor.id,author:typeof actor.name==='string'?actor.name.slice(0,120):'Client',rating,comment:comment.trim(),createdAt:new Date()};
+  const review={_id:'client-review:'+id,id,proId,authorId:actor.id,author:typeof actor.name==='string'?actor.name.slice(0,120):'Client',rating,comment:comment.trim(),createdAt:new Date(),summaryPending:true,notificationPending:true};
   try{await reviews.insertOne(review);}catch(e){if(e?.code===11000)return json({error:'Already reviewed this pro'},409);throw e;}
-  // A committed review must not be reported as failed if a secondary update fails.
-  let summaryPending=false;
-  try{
-   const [agg]=await reviews.aggregate([{$match:{proId}},{$group:{_id:null,avg:{$avg:'$rating'},count:{$sum:1}}}]).toArray();
-   await D.collection('pro_profiles').updateOne({id:proId},{$set:{rating:Math.round(agg.avg*10)/10,reviewsCount:agg.count}});
-  }catch{summaryPending=true;}
-  let notificationPending=false;
-  try{await D.collection('notifications').insertOne({id:'review-'+id,userId:pro.userId,type:'review',title:'New review posted',body:'A client submitted a review',link:'/pro/'+proId,read:false,createdAt:new Date()});}catch{notificationPending=true;}
+  const {summaryPending,notificationPending}=await recoverReview(D,review,pro).catch(()=>({summaryPending:true,notificationPending:true}));
   return json({ok:true,review:publicReview(review),summaryPending,notificationPending});
  }catch{return json({error:'Review operation could not be confirmed; reload before retrying'},500);}
 }
