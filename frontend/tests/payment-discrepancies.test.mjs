@@ -55,3 +55,25 @@ test('historical payment review flags shared session IDs and keeps provider veri
   ['missing_provider_session','external_provider_evidence_required']
  ]);
 });
+
+test('historical review identifies repeated awards for either referral role', async () => {
+ for (const link of ['referrerProId', 'referredProId']) {
+  const row = {_id:'award', proId:'me', amount:5, meta:{[link]:'peer'}};
+  let repeated = true;
+  const database = {collection(name) {
+   const matches = name === 'pro_profiles' ? [{_id:'profile'}] : [{amount:5}];
+   return {
+    find:() => ({limit:() => ({toArray:async () => matches})}),
+    async findOne(query) {
+     assert.equal(name,'credits_transactions');
+     assert.deepEqual(query,{_id:{$ne:'award'},type:'referral_bonus',proId:'me',['meta.'+link]:'peer'});
+     return repeated ? {_id:'other-award'} : null;
+    }
+   };
+  }};
+  const issues = async () => (await historicalEvidence(database,'referral',[row]))[0].reviewIssues;
+  assert.deepEqual(await issues(), ['multiple_awards_for_referral_role','historical_award_policy_requires_review']);
+  repeated = false;
+  assert.deepEqual(await issues(), ['historical_award_policy_requires_review']);
+ }
+});

@@ -146,6 +146,12 @@ export async function historicalEvidence(D,kind,rows){
    const referrer=row.meta?.referrerProId,referee=row.meta?.referredProId;
    if(!validPro||Boolean(referrer)===Boolean(referee)||typeof(referrer||referee)!=='string'||(referrer||referee)===row.proId)issues.push('referral_link_missing_or_invalid');
    else{
+    const linkField = referrer ? 'meta.referrerProId' : 'meta.referredProId';
+    const relatedAward = await D.collection('credits_transactions').findOne(
+     {_id:{$ne:row._id}, type:'referral_bonus', proId:row.proId, [linkField]:referrer || referee},
+     {projection:{_id:1}}
+    );
+    if(relatedAward)issues.push('multiple_awards_for_referral_role');
     const counterpart=referrer?{proId:referrer,'meta.referredProId':row.proId}:{proId:referee,'meta.referrerProId':row.proId};
     const matches=await D.collection('credits_transactions').find({type:'referral_bonus',...counterpart},{projection:{amount:1}}).limit(2).toArray();
     if(matches.length!==1||!Number.isSafeInteger(matches[0].amount)||matches[0].amount<=0)issues.push('counterpart_missing_or_ambiguous');
