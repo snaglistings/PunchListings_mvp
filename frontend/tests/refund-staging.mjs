@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {MongoClient} from 'mongodb';
 import {isolatedTarget} from './isolated-target.mjs';
 import vm from 'node:vm';
+import {financialDiscrepancies,historicalPage} from '../lib/financial-discrepancies.mjs';
 import {readFile} from 'node:fs/promises';
 import {claimRefund,reconcileRefunds,refundKey} from '../lib/refund-ledger.mjs';
 const {uri,dbName}=isolatedTarget(),client=new MongoClient(uri);
@@ -54,6 +55,23 @@ try{
  assert.equal(await D.collection('refund_decisions').countDocuments({leadId:fixture.doc.leadId,proId:fixture.doc.proId}),1);
  await verify({...fixture,doc:{...fixture.doc,id:applied.id}});
  assert.equal((await invoke()).status,200);
+ const I=client.db(dbName+'_financial_index_test');
+ try{
+  const payments=I.collection('payment_transactions');
+  await payments.insertMany([{id:'p1',sessionId:'duplicate'},{id:'p2',sessionId:'duplicate'}]);
+  const report=await financialDiscrepancies(I);
+  assert.ok(report.findings.some(r=>r.kind==='duplicate_identity'&&r.record==='duplicate'));
+  await assert.rejects(payments.createIndex({sessionId:1},{unique:true,partialFilterExpression:{sessionId:{$type:'string'}}}));
+  assert.equal(await payments.countDocuments({}),2);
+  await payments.deleteMany({}); // disposable fixture only
+  await payments.createIndex({sessionId:1},{unique:true,partialFilterExpression:{sessionId:{$type:'string'}}});
+  await payments.insertMany([{id:'unbound1'},{id:'unbound2'},{id:'bound',sessionId:'s1'}]);
+  await assert.rejects(payments.insertOne({id:'duplicate',sessionId:'s1'}));
+  assert.ok((await financialDiscrepancies(I)).indexReview.some(r=>r.collection==='payment_transactions'&&r.field==='sessionId'&&r.unique));
+  await I.collection('credits_transactions').insertMany([{_id:'legacy-a',type:'refund',amount:1},{_id:'legacy-b',type:'refund',amount:2}]);
+  const first=await historicalPage(I,'refund',{limit:1}),second=await historicalPage(I,'refund',{limit:1,after:first.next});
+  assert.equal(first.rows[0]._id,'legacy-a');assert.equal(second.rows[0]._id,'legacy-b');assert.equal(second.hasMore,false);
+ }finally{await I.dropDatabase();}
  await D.dropDatabase();
  console.log('PASS: real Mongo refund concurrency and six interrupted write stages');
 }finally{await client.close();}

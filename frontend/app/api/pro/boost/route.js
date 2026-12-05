@@ -1,4 +1,6 @@
 import { db, json } from '@/lib/api-helpers';
+import { getUserFromRequest } from '@/lib/jwt';
+import { ownedProfile } from '@/lib/core-integrity.mjs';
 import { v4 as uuidv4 } from 'uuid';
 
 const BOOST_COST = 10;
@@ -9,15 +11,15 @@ export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
     const proId = searchParams.get('proId');
-    if (!proId) return json({ error: 'proId required' }, 400);
+    if (typeof proId!=='string'||!proId||proId.length>128) return json({ error: 'Invalid proId' }, 400);
     const D = await db();
-    const pro = await D.collection('pro_profiles').findOne({ id: proId }, { projection: { _id: 0, boostOrder: 1, credits: 1 } });
+    const pro = await ownedProfile(D,await getUserFromRequest(req,D),proId);
     if (!pro) return json({ error: 'pro not found' }, 404);
     const boost = pro.boostOrder || null;
     const active = !!(boost && new Date(boost.expiresAt) > new Date());
     return json({ active, boost: active ? boost : null, cost: BOOST_COST, days: BOOST_DAYS, balance: pro.credits || 0 });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Boost operation unavailable' }, 503);
   }
 }
 
@@ -27,9 +29,9 @@ export async function POST(req) {
     let body = {};
     try { body = await req.json(); } catch {}
     const { proId } = body;
-    if (!proId) return json({ error: 'proId required' }, 400);
+    if (typeof proId!=='string'||!proId||proId.length>128) return json({ error: 'Invalid proId' }, 400);
     const D = await db();
-    const pro = await D.collection('pro_profiles').findOne({ id: proId });
+    const pro = await ownedProfile(D,await getUserFromRequest(req,D),proId);
     if (!pro) return json({ error: 'pro not found' }, 404);
 
     // One active boost at a time
@@ -45,12 +47,13 @@ export async function POST(req) {
     const boostOrder = { id: uuidv4(), activatedAt, expiresAt, cost: BOOST_COST };
 
     // Atomic: deduct credits + set boostOrder + set boostedUntil
-    await D.collection('pro_profiles').updateOne(
-      { id: proId },
+    const result=await D.collection('pro_profiles').updateOne(
+      { id: pro.id,userId:pro.userId,credits:{$gte:BOOST_COST,$type:'number'},$or:[{boostOrder:null},{'boostOrder.expiresAt':{$lte:activatedAt}}] },
       { $inc: { credits: -BOOST_COST }, $set: { boostOrder, boostedUntil: expiresAt } }
     );
+    if(result.modifiedCount!==1)return json({error:'Boost unavailable; refresh your balance'},409);
     await D.collection('credits_transactions').insertOne({
-      id: uuidv4(), proId, amount: -BOOST_COST, type: 'boost',
+      id: boostOrder.id, proId:pro.id, amount: -BOOST_COST, type: 'boost',
       note: `Profile boost for ${BOOST_DAYS} days`, status: 'paid', createdAt: activatedAt,
     });
     await D.collection('notifications').insertOne({
@@ -60,9 +63,9 @@ export async function POST(req) {
       link: '/pro/dashboard', read: false, createdAt: activatedAt,
     });
 
-    const updated = await D.collection('pro_profiles').findOne({ id: proId });
+    const updated = await D.collection('pro_profiles').findOne({ id:pro.id,userId:pro.userId });
     return json({ ok: true, boost: boostOrder, balance: updated.credits });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Boost operation unavailable' }, 503);
   }
 }

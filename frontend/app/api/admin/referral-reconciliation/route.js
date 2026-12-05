@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {financialDiscrepancies} from '@/lib/financial-discrepancies.mjs';
 import {getDb} from '@/lib/mongodb';
 import {requireAdmin} from '@/lib/rbac';
@@ -43,6 +44,20 @@ export async function GET(req){
    {$limit:limit},{$project:{proId:1,settlementKey:'$settlements.k',target:'$settlements.v.target',deducted:'$settlements.v.deducted',liability:'$settlements.v.liability',overlapReview:'$settlements.v.overlapReview'}}
   ]).toArray();
   const discrepancies=await financialDiscrepancies(D,limit);
-  return reply({discrepancies,settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
+  const reviewHistory=await D.collection('financial_review_runs').find({},{projection:{_id:0,id:1,actorId:1,createdAt:1,findingsDetected:1,coverage:1}}).sort({createdAt:-1}).limit(20).toArray();
+  return reply({reviewHistory,discrepancies,settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
  }catch{return reply({error:'Referral reporting unavailable'},503);}
+}
+
+// Explicit admin action only; GET remains read-only. No source financial records are modified.
+export async function POST(req){
+ try{
+  const D=await getDb(),actor=await requireAdmin(req,D);
+  if(!actor)return reply({error:'forbidden'},403);
+  const body=await req.json().catch(()=>null);
+  if(body?.action!=='snapshot')return reply({error:'invalid action'},400);
+  const report=await financialDiscrepancies(D,100),id=randomUUID();
+  await D.collection('financial_review_runs').insertOne({_id:id,id,actorId:actor.id,createdAt:new Date(),version:1,...report});
+  return reply({ok:true,id});
+ }catch{return reply({error:'Review snapshot unavailable'},503);}
 }

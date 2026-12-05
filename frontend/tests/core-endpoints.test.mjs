@@ -36,6 +36,7 @@ async function route(path,actor,records={}){
  '@/lib/queue-bootstrap':{bootQueueWorkers:()=>{}},
  '@/lib/guarantee':{SLA:{},evaluateRefund:()=>{throw Error('Unauthorized request reached refund evaluator');}},
  'uuid':{v4:()=> 'fixture'},
+ 'node:crypto':{randomUUID:()=> 'fixture'},
  };
  await m.link(async spec=>{
   const values=deps[spec];if(!values)throw Error('Unexpected dependency '+spec);
@@ -158,3 +159,7 @@ test('legacy refund processing rejects cross-account, guest, client, injected id
   assert.equal(writes.length,0);
  }
 });
+
+test('boost balance and purchase deny guest and foreign accounts before writes',async()=>{for(const actor of [null,{id:'foreign',role:'pro'},{id:'owner',role:'client'}]){const {api,writes}=await route('pro/boost',actor,{pro_profiles:[{id:'p',userId:'owner',credits:20}]});assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);assert.equal((await api.POST(req({proId:'p'}))).status,404);assert.equal(writes.length,0);}});
+
+test('financial review snapshot rejects non-admins before writes',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){const {api,writes}=await route('admin/referral-reconciliation',actor);assert.equal((await api.POST(req({action:'snapshot'}))).status,403);assert.equal(writes.length,0);}});
