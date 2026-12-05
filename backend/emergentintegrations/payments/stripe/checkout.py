@@ -23,6 +23,7 @@ class CheckoutSessionRequest:
     cancel_url: str
     payment_methods: List[str] = field(default_factory=lambda: ["card"])
     metadata: dict = field(default_factory=dict)
+    idempotency_key: Optional[str] = None
 
 
 @dataclass
@@ -66,7 +67,7 @@ class StripeCheckout:
         self, req: CheckoutSessionRequest
     ) -> CheckoutSessionResponse:
         s = self._client()
-        amount_cents = int(req.amount * 100)
+        amount_cents = round(req.amount * 100)
 
         params: dict = {
             "mode": "payment",
@@ -89,6 +90,8 @@ class StripeCheckout:
         if methods:
             params["payment_method_types"] = methods
 
+        if req.idempotency_key:
+            params['idempotency_key']=req.idempotency_key
         session = s.checkout.Session.create(**params)
         return CheckoutSessionResponse(session_id=session.id, url=session.url)
 

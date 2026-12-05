@@ -24,6 +24,11 @@ export async function GET(req){
    refunds.find({state:'pending'},{projection:{_id:0,decisionId:1,proId:1,amount:1,attempts:1,nextAttemptAt:1}}).sort({createdAt:1}).limit(limit).toArray(),
    D.collection('credits_transactions').find({type:'refund',_id:{$not:/^refund:/}},{projection:{_id:0,id:1,proId:1,amount:1,createdAt:1}}).sort({createdAt:-1}).limit(limit).toArray()
   ]);
-  return reply({payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
+  const reservationFilter={fulfillmentVersion:1,'couponSnapshot.reservationKey':{$exists:true},reservationReleased:{$ne:true},$or:[{status:{$in:['preparing','creating_session']},createdAt:{$lt:new Date(Date.now()-600000)}},{reservationError:'reconciliation_required'},{paymentStatus:'expired'}]};
+  const [reservationPending,reservationRows]=await Promise.all([
+   payments.countDocuments(reservationFilter),
+   payments.find(reservationFilter,{projection:{_id:0,id:1,proId:1,status:1,paymentStatus:1,couponCode:1,reservationError:1,reservationNextCheckAt:1,createdAt:1,'couponSnapshot.bonus':1}}).sort({createdAt:1}).limit(limit).toArray()
+  ]);
+  return reply({reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
  }catch{return reply({error:'Referral reporting unavailable'},503);}
 }

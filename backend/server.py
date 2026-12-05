@@ -20,8 +20,8 @@ from apscheduler.triggers.cron import CronTrigger
 from classify import SYSTEM_PROMPT, parse_llm_response
 from policy_access import protected_native_route, policy_session
 from urllib.parse import urlsplit
-from payment_ledger import fulfill_payment, reconcile_payments, PaymentConflict
-from coupon_ledger import snapshot_coupon
+from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, PaymentConflict
+from coupon_ledger import snapshot_coupon, reserve_coupon, reservation_key
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -201,7 +201,10 @@ async def create_checkout(request: Request):
         package_id = body.get("packageId", "")
         pro_id = body.get("proId", "")
         origin_url = body.get("originUrl", "")
-        coupon_code = str(body.get("couponCode", "") or "").strip().upper()
+        raw_coupon = body.get("couponCode", "") or ""
+        if not all(isinstance(v,str) and 0<len(v)<=2048 for v in (package_id,pro_id,origin_url)) or not isinstance(raw_coupon,str) or len(raw_coupon)>32:
+            return Response(content='{"error":"Invalid checkout request"}',status_code=400,media_type="application/json")
+        coupon_code = raw_coupon.strip().upper()
 
         profile = await get_mongo()["pro_profiles"].find_one({"id": pro_id, "userId": actor["sub"]})
         if not profile:
@@ -245,6 +248,27 @@ async def create_checkout(request: Request):
             payment_methods.append("cashapp")
 
         session_id = str(uuid.uuid4())
+        if coupon_snapshot:
+            coupon_snapshot["reservationKey"]=reservation_key(session_id)
+        D=get_mongo()
+        # Persist intent before reserving capacity or contacting the provider.
+        intent={
+            "_id":session_id,"id":session_id,"proId":pro_id,"packageId":package_id,
+            "credits":pkg["credits"],"amount":pkg["amount"],"currency":"usd",
+            "status":"preparing","paymentStatus":"unpaid","couponCode":coupon_code or None,
+            "couponSnapshot":coupon_snapshot,"userId":actor["sub"],
+            "amountCents":round(pkg["amount"]*100),"liveMode":stripe_key.startswith("sk_live_"),
+            "fulfillmentVersion":1,"fulfillmentState":"unverified","couponApplied":False,
+            "createdAt":datetime.now(UTC),"updatedAt":datetime.now(UTC),
+        }
+        await D["payment_transactions"].insert_one(intent)
+        if coupon_snapshot:
+            try:
+                await reserve_coupon(D,coupon_snapshot,session_id)
+            except ValueError:
+                await D["payment_transactions"].update_one({"_id":session_id},{"$set":{"status":"reservation_rejected"}})
+                return Response(content='{"error":"Coupon capacity unavailable"}',status_code=409,media_type="application/json")
+        await D["payment_transactions"].update_one({"_id":session_id},{"$set":{"status":"creating_session"}})
         checkout_req = CheckoutSessionRequest(
             amount=float(pkg["amount"]),
             currency="usd",
@@ -257,33 +281,17 @@ async def create_checkout(request: Request):
                 "credits": str(pkg["credits"]),
                 "internalId": session_id,
                 "userId": actor["sub"],
+                **({"couponReservation":coupon_snapshot["reservationKey"],"couponBonus":str(coupon_snapshot["bonus"])} if coupon_snapshot else {}),
             },
+            idempotency_key="checkout-"+session_id,
         )
         session = await sc.create_checkout_session(checkout_req)
 
-        # Record pending transaction
-        D = get_mongo()
-        await D["payment_transactions"].insert_one({
-            "id": session_id,
-            "sessionId": session.session_id,
-            "proId": pro_id,
-            "packageId": package_id,
-            "credits": pkg["credits"],
-            "amount": pkg["amount"],
-            "currency": "usd",
-            "status": "pending",
-            "paymentStatus": "unpaid",
-            "couponCode": coupon_code or None,
-            "couponSnapshot": coupon_snapshot,
-            "userId": actor["sub"],
-            "amountCents": round(pkg["amount"]*100),
-            "liveMode": stripe_key.startswith("sk_live_"),
-            "fulfillmentVersion": 1,
-            "fulfillmentState": "unverified",
-            "couponApplied": False,
-            "createdAt": datetime.now(UTC),
-            "updatedAt": datetime.now(UTC),
-        })
+        # Never expose a session URL before its durable binding is acknowledged.
+        result=await D["payment_transactions"].update_one({"_id":session_id,"status":"creating_session"},
+            {"$set":{"sessionId":session.session_id,"status":"pending","updatedAt":datetime.now(UTC)}})
+        if result.matched_count!=1:
+            raise RuntimeError("Checkout binding incomplete")
 
         return Response(
             content=_json.dumps({"ok": True, "url": session.url, "sessionId": session.session_id}),
@@ -291,8 +299,8 @@ async def create_checkout(request: Request):
             media_type="application/json",
         )
     except Exception as e:
-        logger.error(f"checkout error: {e}")
-        return Response(content=_json.dumps({"error": str(e)}), status_code=500, media_type="application/json")
+        logger.warning("checkout incomplete: %s",type(e).__name__)
+        return Response(content='{"error":"Checkout unavailable; contact support if a payment was attempted"}',status_code=503,media_type="application/json")
 
 
 # ── Stripe: poll checkout status ─────────────────────────────────────────────
@@ -304,7 +312,7 @@ async def checkout_status(request: Request, session_id: str):
             return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
         D = get_mongo()
         txn = await D["payment_transactions"].find_one({"sessionId": session_id})
-        if not txn or not await D["pro_profiles"].find_one({"id": txn["proId"], "userId": actor["sub"]}):
+        if not txn or txn.get("userId")!=actor["sub"] or not await D["pro_profiles"].find_one({"id": txn["proId"], "userId": actor["sub"]}):
             return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         sc = StripeCheckout(api_key=stripe_key, webhook_url="")
@@ -435,6 +443,10 @@ async def _startup_indexes_and_cron():
         )
         async def recover_payment_grants():
             await reconcile_payments(get_mongo())
+            key=os.environ.get("STRIPE_API_KEY","")
+            if key.startswith(("sk_test_","sk_live_")) and os.environ.get("STRIPE_WEBHOOK_SECRET"):
+                provider=StripeCheckout(api_key=key)
+                await reconcile_reserved_checkouts(get_mongo(),provider.get_checkout_status,key.startswith("sk_live_"))
         scheduler.add_job(recover_payment_grants, "interval", seconds=60, id="payment-recovery", max_instances=1, coalesce=True, replace_existing=True)
         scheduler.start()
         logger.info(f"weekly spotlight cron scheduled: {day} {hour:02d}:00 UTC")

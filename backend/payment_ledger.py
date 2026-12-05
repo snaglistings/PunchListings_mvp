@@ -2,19 +2,55 @@
 from datetime import datetime, UTC, timedelta
 from hashlib import sha256
 from pymongo.errors import DuplicateKeyError
-from coupon_ledger import fulfill_coupon
+from coupon_ledger import fulfill_coupon, release_reservation
 
 class PaymentConflict(Exception):
     pass
 
-def validate_evidence(txn, evidence):
+def validate_session_binding(txn, evidence):
     expected = {"internalId":txn["id"], "proId":txn["proId"], "packageId":txn["packageId"], "credits":str(txn["credits"]), "userId":txn["userId"]}
+    snap=txn.get("couponSnapshot") or {}
+    if snap.get("reservationKey"):
+        expected.update({"couponReservation":snap["reservationKey"],"couponBonus":str(snap["bonus"])})
     if (txn.get("fulfillmentVersion") != 1 or evidence.session_id != txn["sessionId"]
-        or evidence.status != "complete" or evidence.payment_status != "paid"
         or evidence.amount_total != txn["amountCents"] or evidence.currency != txn["currency"]
         or evidence.livemode is not txn["liveMode"] or evidence.mode != "payment"
         or any((evidence.metadata or {}).get(k) != v for k,v in expected.items())):
         raise PaymentConflict("Payment evidence mismatch")
+
+def validate_evidence(txn,evidence):
+    validate_session_binding(txn,evidence)
+    if evidence.status!="complete" or evidence.payment_status!="paid":
+        raise PaymentConflict("Payment not complete")
+
+async def reconcile_reserved_checkouts(D, retrieve, live_mode):
+    """Provider-confirmed expiration only; uncertain/async payments remain held."""
+    now=datetime.now(UTC)
+    rows=await D["payment_transactions"].find({
+      "fulfillmentVersion":1,"couponSnapshot.reservationKey":{"$exists":True},
+      "liveMode":live_mode,"sessionId":{"$type":"string"},"reservationReleased":{"$ne":True},
+      "paymentStatus":{"$in":["unpaid","expired"]},
+      "$or":[{"reservationNextCheckAt":{"$exists":False}},{"reservationNextCheckAt":{"$lte":now}}]
+    }).sort("createdAt",1).limit(25).to_list(length=25)
+    for txn in rows:
+        try:
+            if txn["paymentStatus"]=="expired" and txn.get("providerExpiredAt"):
+                await release_reservation(D,txn)
+                continue
+            evidence=await retrieve(txn["sessionId"])
+            validate_session_binding(txn,evidence)
+            if evidence.status=="complete" and evidence.payment_status=="paid":
+                await fulfill_payment(D,txn,evidence)
+            elif evidence.status=="expired" and evidence.payment_status=="unpaid":
+                await D["payment_transactions"].update_one({"_id":txn["_id"],"paymentStatus":"unpaid"},
+                    {"$set":{"paymentStatus":"expired","status":"expired","providerExpiredAt":now}})
+                await release_reservation(D,txn)
+            else:
+                await D["payment_transactions"].update_one({"_id":txn["_id"],"paymentStatus":"unpaid"},
+                    {"$set":{"reservationNextCheckAt":now+timedelta(minutes=5)}})
+        except Exception:
+            await D["payment_transactions"].update_one({"_id":txn["_id"],"paymentStatus":{"$in":["unpaid","expired"]}},
+                {"$set":{"reservationError":"reconciliation_required","reservationNextCheckAt":now+timedelta(minutes=5)}})
 
 async def fulfill_payment(D, txn, evidence=None):
     payments = D["payment_transactions"]
