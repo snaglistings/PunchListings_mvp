@@ -70,6 +70,16 @@ async def fulfill_payment(D, txn, evidence=None):
     path="paymentGrants."+key
     q={"id":txn["proId"],"userId":txn["userId"]}
     profiles=D["pro_profiles"]
+    if "grantProfileDocumentId" not in txn:
+        candidates = await profiles.find(q, {"_id": 1}).limit(2).to_list(length=2)
+        if len(candidates) != 1:
+            raise PaymentConflict("Payment recipient requires reconciliation")
+        await payments.update_one(
+            {"_id": txn["_id"], "grantProfileDocumentId": {"$exists": False}},
+            {"$set": {"grantProfileDocumentId": candidates[0]["_id"]}},
+        )
+        txn = await payments.find_one({"_id": txn["_id"]})
+    q["_id"] = txn["grantProfileDocumentId"]
     await profiles.update_one({**q,path:{"$exists":False}},{"$inc":{"credits":txn["credits"]},"$set":{path:txn["credits"]}})
     row=await profiles.find_one(q)
     if not row or row.get("paymentGrants",{}).get(key)!=txn["credits"]:

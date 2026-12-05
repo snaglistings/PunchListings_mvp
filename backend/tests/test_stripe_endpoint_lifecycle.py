@@ -75,6 +75,14 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                     assert (await h.post(webhook,**signed("checkout.session.async_payment_succeeded"))).status_code==503
                     assert await balance()==20
                 e.metadata=md
+                duplicate = await D["pro_profiles"].insert_one(
+                    {"id": t["proId"], "userId": t["userId"], "credits": 9}
+                )
+                ambiguous = await h.get(poll, headers=auth(t["userId"]))
+                assert ambiguous.status_code == 503
+                assert await D["credits_transactions"].count_documents({"proId": t["proId"]}) == 0
+                assert sorted(await D["pro_profiles"].distinct("credits", {"id": t["proId"]})) == [9, 20]
+                await D["pro_profiles"].delete_one({"_id": duplicate.inserted_id})
                 responses=await asyncio.gather(*[h.post(webhook,**signed("checkout.session.async_payment_succeeded")) for _ in range(8)],*[h.get(poll,headers=auth(t["userId"])) for _ in range(8)])
                 assert all(r.status_code==200 for r in responses),[r.status_code for r in responses]
                 assert await balance()==30

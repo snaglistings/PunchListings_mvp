@@ -106,6 +106,8 @@ async def fulfill_coupon(D, txn, key):
         raise RuntimeError("Coupon claim conflict")
     profiles=D["pro_profiles"]
     q={"id":txn["proId"],"userId":txn["userId"]}
+    if "grantProfileDocumentId" in txn:
+        q["_id"] = txn["grantProfileDocumentId"]
     mark="couponGrants."+key
     await profiles.update_one({**q,mark:{"$exists":False}},{"$inc":{"credits":bonus},"$set":{mark:bonus}})
     row=await profiles.find_one(q)
