@@ -9,7 +9,13 @@ export async function GET(req) {
     if (!proId) return json([]);
     const D = await db();
     const pro=await ownedProfile(D,await getUserFromRequest(req,D),proId);
-    if(!pro)return json({error:'not found'},404);
+    if (!pro || typeof pro.id !== 'string' || !pro.id.trim()) return json({error:'not found'},404);
+    // Legacy ledger rows identify the recipient by profile ID alone.
+    const otherProfile = await D.collection('pro_profiles').findOne(
+      { id: pro.id, _id: { $ne: pro._id } },
+      { projection: { _id: 1 } }
+    );
+    if (otherProfile) return json({error:'not found'},404);
     const txns = await D.collection('credits_transactions').find({ proId:pro.id }).sort({ createdAt: -1 }).toArray();
     return json(txns.map(stripPwd));
   } catch (err) {
