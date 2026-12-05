@@ -13,7 +13,10 @@ export async function PUT(req, { params }) {
     const patch = { updatedAt: new Date() };
     if (body.title !== undefined) patch.title = String(body.title).slice(0, 200);
     if (body.content !== undefined) patch.content = body.content;
-    await D.collection('pro_notes').updateOne({ id }, { $set: patch });
+    const result = await D.collection('pro_notes').updateOne(
+      { _id: note._id, id, proId: note.proId }, { $set: patch }
+    );
+    if (!result.matchedCount) return json({ error: 'not found' }, 404);
     return json({ ok: true, note: stripPwd({ ...note, ...patch }) });
   } catch (err) {
     return json({ error: err.message }, 500);
@@ -26,7 +29,8 @@ export async function DELETE(req, { params }) {
     const D = await db();
     const record=await D.collection('pro_notes').findOne({id});
     if(!record||!await ownedProfile(D,await actorFrom(req,D),record.proId))return json({error:'not found'},404);
-    await D.collection('pro_notes').deleteOne({id,proId:record.proId});
+    const result = await D.collection('pro_notes').deleteOne({ _id: record._id, id, proId: record.proId });
+    if (!result.deletedCount) return json({ error: 'not found' }, 404);
     return json({ ok: true });
   } catch (err) {
     return json({ error: err.message }, 500);
