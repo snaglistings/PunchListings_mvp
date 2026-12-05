@@ -12,6 +12,8 @@ export async function completeRefund(D,claim){
   await D.collection('notifications').updateOne({_id:id+':notice'},{$setOnInsert:{id:id+':notice',userId:claim.userId,type:'credit',title:'Guarantee credits refunded',body:'Your guarantee refund has been recorded.',read:false,link:'/pro/wallet',createdAt:claim.createdAt}},{upsert:true});
  }
  await D.collection('refund_decisions').updateOne({id:claim.decisionId,leadId:claim.leadId,proId:claim.proId,status:{$in:['pending_review','fulfillment_pending']}},{$set:{status:'applied',decision:claim.decision,refundCredits:claim.amount,reason:claim.reason,adminId:claim.adminId||null,appliedAt:new Date()}});
+ const decision=await D.collection('refund_decisions').findOne({id:claim.decisionId,leadId:claim.leadId,proId:claim.proId});
+ if(decision?.status!=='applied'||decision.decision!==claim.decision||decision.refundCredits!==claim.amount)throw Error('Refund decision conflict');
  await D.collection('refund_claims').updateOne({_id:claim._id,state:'pending'},{$set:{state:'completed',completedAt:new Date()},$unset:{nextAttemptAt:1}});
  return claim;
 }
