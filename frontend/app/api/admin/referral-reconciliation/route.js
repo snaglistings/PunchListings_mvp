@@ -48,12 +48,25 @@ export async function GET(req){
    adjustments.countDocuments({state:'pending'}),
    adjustments.find({state:'pending'},{projection:{_id:0,operationId:1,proId:1,amount:1,type:1,state:1,createdAt:1,lastError:1}}).sort({createdAt:1}).limit(limit).toArray(),
    reversals.countDocuments({state:'review_required'}),
-   reversals.find({state:'review_required'},{projection:{_id:0,eventId:1,objectId:1,sessionId:1,proId:1,amountCents:1,currency:1,kind:1,providerStatus:1,createdAt:1}}).sort({createdAt:-1}).limit(limit).toArray()
+   reversals.find({state:'review_required'},{projection:{_id:0,eventId:1,objectId:1,sessionId:1,proId:1,amountCents:1,currency:1,kind:1,providerStatus:1,settlementPolicyVersion:1,settlementCheckedAt:1,settlementError:1,settlementNextAt:1,liveMode:1,createdAt:1}}).sort({createdAt:-1}).limit(limit).toArray()
+  ]);
+  // Distinguish processing status from review-only evidence; do not sum
+  // provider event amounts or imply that a checked event is financially closed.
+  const decisions=D.collection('refund_decisions');
+  const blockedFilter={status:'fulfillment_pending',recoveryError:{$exists:true}};
+  const [blockedRefundCount,blockedRefundRows,rejectedAdjustmentCount,rejectedAdjustmentRows,reversalUnchecked,reversalChecked,reversalHistorical]=await Promise.all([
+   decisions.countDocuments(blockedFilter),
+   decisions.find(blockedFilter,{projection:{_id:0,id:1,leadId:1,proId:1,decision:1,refundCredits:1,recoveryError:1,recoveryNextAt:1}}).sort({createdAt:1}).limit(limit).toArray(),
+   adjustments.countDocuments({state:'rejected'}),
+   adjustments.find({state:'rejected'},{projection:{_id:0,operationId:1,proId:1,amount:1,rejectionReason:1,completedAt:1}}).sort({completedAt:-1}).limit(limit).toArray(),
+   reversals.countDocuments({settlementPolicyVersion:1,settlementCheckedAt:{$exists:false}}),
+   reversals.countDocuments({settlementPolicyVersion:1,settlementCheckedAt:{$exists:true}}),
+   reversals.countDocuments({settlementPolicyVersion:{$ne:1}})
   ]);
   const settlementRows=await D.collection('pro_profiles').aggregate([
    {$match:{reversalSettlements:{$type:'object'}}},{$project:{_id:0,proId:'$id',settlements:{$objectToArray:'$reversalSettlements'}}},{$unwind:'$settlements'},
    {$match:{$or:[{'settlements.v.liability':{$gt:0}},{'settlements.v.overlapReview':true}]}},
-   {$limit:limit},{$project:{proId:1,settlementKey:'$settlements.k',target:'$settlements.v.target',deducted:'$settlements.v.deducted',liability:'$settlements.v.liability',overlapReview:'$settlements.v.overlapReview'}}
+   {$limit:limit},{$project:{proId:1,settlementKey:'$settlements.k',target:'$settlements.v.target',deducted:'$settlements.v.deducted',liability:'$settlements.v.liability',overlapReview:'$settlements.v.overlapReview',refundedCents:'$settlements.v.refundedCents',lostDisputeCents:'$settlements.v.lostDisputeCents'}}
   ]).toArray();
   const purchaseClaims=D.collection('lead_purchase_claims');
   const [purchasePending,purchaseCompleted,purchaseRows]=await Promise.all([
@@ -62,7 +75,7 @@ export async function GET(req){
   ]);
   const discrepancies=await financialDiscrepancies(D,limit);
   const reviewHistory=await D.collection('financial_review_runs').find({},{projection:{_id:0,id:1,actorId:1,createdAt:1,findingsDetected:1,coverage:1}}).sort({createdAt:-1}).limit(20).toArray();
-  return reply({leadPurchases:{pending:purchasePending,completed:purchaseCompleted,rows:purchaseRows},reviewHistory,discrepancies,settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
+  return reply({leadPurchases:{pending:purchasePending,completed:purchaseCompleted,rows:purchaseRows},reviewHistory,discrepancies,settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows,rejected:rejectedAdjustmentCount,rejectedRows:rejectedAdjustmentRows},reversals:{pending:reversalPending,rows:reversalRows,unchecked:reversalUnchecked,checked:reversalChecked,historical:reversalHistorical},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds,blocked:blockedRefundCount,blockedRows:blockedRefundRows},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
  }catch{return reply({error:'Referral reporting unavailable'},503);}
 }
 

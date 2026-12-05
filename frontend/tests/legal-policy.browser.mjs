@@ -98,6 +98,9 @@ try{
   await D.collection('credits_transactions').insertMany([{id:'browser-refund-review',proId:'browser-pro-review',type:'refund',amount:3,createdAt:new Date()},{id:'browser-referral-review',proId:'browser-pro-review',type:'referral_bonus',amount:4,createdAt:new Date()}]);
   await D.collection('payment_transactions').insertOne({id:'browser-missing-ledger',sessionId:'browser-missing-session',fulfillmentVersion:1,fulfillmentState:'completed',proId:'browser-pro-review',credits:8});
   await D.collection('lead_purchase_claims').insertOne({_id:'browser-lead-review',state:'pending',leadId:'browser-review-lead',proId:'browser-pro-review',cost:7,bonus:0,mode:'manual',createdAt:new Date(),nextAttemptAt:new Date(Date.now()+3600000),lastError:'reconciliation_required'});
+  await D.collection('refund_decisions').insertOne({id:'browser-blocked-refund',leadId:'browser-review-lead',proId:'browser-pro-review',status:'fulfillment_pending',decision:'auto_full',refundCredits:15,recoveryError:'reconciliation_required',recoveryNextAt:new Date(Date.now()+3600000),createdAt:new Date()});
+  await D.collection('admin_credit_adjustments').insertOne({operationId:'browser-rejected-adjustment',proId:'browser-pro-review',state:'rejected',amount:-15,rejectionReason:'insufficient_or_invalid_balance',completedAt:new Date()});
+  await D.collection('payment_reversal_events').insertMany([{eventId:'browser-checked-reversal',objectId:'browser-checked-refund',proId:'browser-pro-review',state:'review_required',kind:'refund',providerStatus:'succeeded',currency:'usd',amountCents:300,liveMode:false,settlementPolicyVersion:1,settlementCheckedAt:new Date(),createdAt:new Date()},{eventId:'browser-pending-reversal',objectId:'browser-pending-refund',proId:'browser-pro-review',state:'review_required',kind:'refund',providerStatus:'pending',currency:'usd',amountCents:500,liveMode:false,settlementPolicyVersion:1,settlementError:'payment_not_ready',settlementNextAt:new Date(Date.now()+3600000),createdAt:new Date()}]);
   await page.getByRole('tab',{name:'Referral Reconciliation',exact:true}).click();
   await page.getByRole('heading',{name:'Historical review candidates'}).waitFor({timeout:30000});
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
@@ -107,6 +110,11 @@ try{
   await page.getByText(/missing_ledger.*payment_transactions/).first().waitFor({timeout:30000});
   await page.getByRole('heading',{name:'Lead purchase reconciliation',exact:true}).waitFor({timeout:30000});
   await page.getByText(/browser-review-lead.*7 credits.*reconciliation_required/).waitFor({timeout:30000});
+  await page.getByText(/browser-blocked-refund.*15 credits.*reconciliation_required/).waitFor({timeout:30000});
+  await page.getByText(/browser-rejected-adjustment.*Terminal rejected.*insufficient_or_invalid_balance/).waitFor({timeout:30000});
+  await page.getByText(/browser-checked-refund.*succeeded.*Checked/).waitFor({timeout:30000});
+  await page.getByText(/browser-pending-refund.*pending.*payment_not_ready/).waitFor({timeout:30000});
+  checks.push('blocked net refund, terminal administrator rejection and reversal check states displayed');
   await page.getByRole('link',{name:'Export leadDebit review page (JSON)',exact:true}).waitFor({timeout:30000});
   await page.getByRole('link',{name:'Export leadAccess review page (JSON)',exact:true}).waitFor({timeout:30000});
   await page.getByRole('button',{name:'Record review snapshot',exact:true}).click();

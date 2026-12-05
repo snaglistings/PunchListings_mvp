@@ -65,7 +65,7 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
   done
   (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node --experimental-default-type=module scripts/staging-fixture.mjs)
   set +e
-  (cd "$ROOT"; "${safe[@]}" python3 -m pytest backend/tests -q)
+  (cd "$ROOT"; "${safe[@]}" python3 -m pytest backend/tests -v)
   backend_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
   browser_status=$?
