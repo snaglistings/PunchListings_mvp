@@ -34,8 +34,26 @@ export async function financialDiscrepancies(D,limit=50){
   coverage.push({collection,scanned:Math.min(rows.length,bounded),truncated:rows.length>bounded});
   for(const r of rows.slice(0,bounded)){
    let expected=[];
-   if(kind==='payment'&&typeof r.sessionId==='string'){
+   if(kind==='payment' && (typeof r.sessionId !== 'string' || !r.sessionId.trim())){
+    findings.push({kind:'missing_payment_session',collection,record:String(r._id),proId:r.proId});
+    continue;
+   }
+   if(kind==='payment'){
     const k=createHash('sha256').update(r.sessionId).digest('hex');
+    if (r.grantProfileDocumentId != null) {
+     const owner = {_id:r.grantProfileDocumentId, id:r.proId, userId:r.userId};
+     const projection = {[`paymentGrants.${k}`]:1, [`couponGrants.${k}`]:1};
+     const profile = await D.collection('pro_profiles').findOne(owner, {projection});
+     const finding = {collection, record:String(r._id), proId:r.proId};
+     if (!profile) {
+      findings.push({...finding, kind:'missing_payment_recipient'});
+     } else {
+      if (!Number.isSafeInteger(r.credits) || profile.paymentGrants?.[k] !== r.credits)
+       findings.push({...finding, kind:'conflicting_payment_grant'});
+      if (r.couponBonus > 0 && profile.couponGrants?.[k] !== r.couponBonus)
+       findings.push({...finding, kind:'conflicting_coupon_grant'});
+     }
+    }
     expected=[['stripe:'+k+':purchase',r.proId,r.credits]];
     if(r.couponBonus>0)expected.push(['stripe:'+k+':coupon',r.proId,r.couponBonus]);
    }else if(kind==='refund'&&r.amount>0)expected=[['refund:'+r._id,r.proId,r.amount]];
