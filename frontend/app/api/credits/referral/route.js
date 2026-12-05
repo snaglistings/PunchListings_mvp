@@ -1,4 +1,5 @@
 import {getUserFromRequest} from '@/lib/jwt';
+import {redeemReferral,ReferralError} from '@/lib/referral-ledger.mjs';
 import {ownsPro} from '@/lib/core-integrity.mjs';
 /**
  * Referral program for pros.
@@ -102,10 +103,12 @@ export async function GET(req) {
   }
 }
 
-// Fail closed until the two-account credit grant has durable idempotency and reconciliation.
 export async function POST(req){
- const D=await db();
- const actor=await getUserFromRequest(req,D);
+ try{
+ const D=await db(),actor=await getUserFromRequest(req,D);
  if(!actor||actor.role!=='pro')return json({error:'forbidden'},403);
- return json({error:'Referral credit redemption temporarily unavailable'},503);
+ const body=await req.json().catch(()=>null);
+ if(!body)return json({error:'invalid request'},400);
+ return json(await redeemReferral(D,actor,body.newProId,body.code));
+ }catch(e){return json({error:e instanceof ReferralError?e.message:'Referral pending reconciliation; retry the same code'},e instanceof ReferralError?e.status:503);}
 }

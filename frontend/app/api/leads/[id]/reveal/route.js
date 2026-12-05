@@ -53,27 +53,7 @@ export async function POST(req, { params }) {
     const updatedLead = await D.collection('leads').findOne({ id });
     await D.collection('credits_transactions').insertOne({ id: uuidv4(), proId, leadId: id, amount: -cost, type: 'reveal', createdAt: new Date() });
 
-    // ── Auto credit recharge ─────────────────────────────────────────────
-    // If pro opted-in (autoRecharge.enabled) and balance dropped below threshold,
-    // top up by `amount` credits (mock payment — uses stored payment method).
-    if (pro.autoRecharge?.enabled && updatedPro.credits < (pro.autoRecharge.threshold || 5)) {
-      const rechargeAmt = Math.max(1, Number(pro.autoRecharge.amount) || 20);
-      const PRICE_PER_CREDIT = 1.50;
-      const rechargeCost = Math.round(rechargeAmt * PRICE_PER_CREDIT * 100) / 100;
-      await D.collection('pro_profiles').updateOne({ id: proId }, { $inc: { credits: rechargeAmt } });
-      await D.collection('credits_transactions').insertOne({
-        id: uuidv4(), proId, amount: rechargeAmt, type: 'auto_recharge',
-        cost: rechargeCost, status: 'paid',
-        paymentMethodId: pro.autoRecharge.paymentMethodId || 'mock_card',
-        createdAt: new Date(),
-      });
-      await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: pro.userId, type: 'credit',
-        title: `Auto-recharged ${rechargeAmt} credits`,
-        body: `Balance dropped below threshold — added ${rechargeAmt} credits ($${rechargeCost}).`,
-        link: '/credits', read: false, createdAt: new Date(),
-      });
-    }
+    // Automatic grants require verified payment; legacy mock recharge disabled.
 
     // Mock SMS: notify pro that they've unlocked a lead contact
     const proUser = await D.collection('users').findOne({ id: pro.userId });

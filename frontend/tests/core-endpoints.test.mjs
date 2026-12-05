@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import * as referral from '../lib/referral-ledger.mjs';
 import * as core from '../lib/core-integrity.mjs';
 import * as verification from '../lib/account-verification.mjs';
 
@@ -19,6 +20,7 @@ async function route(path,actor,records={}){
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/referral-ledger.mjs':referral,
  '@/lib/account-verification.mjs':verification,
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
@@ -122,6 +124,16 @@ test('referral history is private and unsafe redemption fails closed',async()=>{
  const records={pro_profiles:[{id:'p',userId:'owner'}]};
  const {api,writes}=await route('credits/referral',{id:'other',role:'pro'},records);
  assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);
- assert.equal((await api.POST(req({code:'x',newProId:'p'}))).status,503);
+ assert.equal((await api.POST(req({code:'x',newProId:'p'}))).status,404);
  assert.equal(writes.length,0);
+});
+
+ test('credit history, recharge and legacy purchase deny foreign professionals',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const path of ['credits/history','credits/auto-recharge','credits/purchase']){
+  const {api,writes}=await route(path,{id:'other',role:'pro'},records);
+  if(api.GET)assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);
+  if(api.POST)assert.equal((await api.POST(req({proId:'p',enabled:true,credits:100}))).status,404);
+  assert.equal(writes.length,0);
+ }
 });

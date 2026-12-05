@@ -1,3 +1,4 @@
+import {redeemReferral} from '@/lib/referral-ledger.mjs';
 import {currentPolicies,acceptancePatch,archivePolicies} from '@/lib/legal-policies.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
@@ -74,37 +75,11 @@ export async function POST(req) {
       };
       await D.collection('pro_profiles').insertOne(profile);
 
-      // Apply referral code (best-effort — never block signup on failure)
-      const refCode = (body.referralCode || '').trim().toUpperCase();
-      if (refCode) {
-        try {
-          const referrer = await D.collection('pro_profiles').findOne({ referralCode: refCode });
-          if (referrer && referrer.id !== profile.id) {
-            const REFERRER_BONUS = 10;
-            const REFEREE_BONUS  = 20;
-            await D.collection('pro_profiles').updateOne({ id: referrer.id }, { $inc: { credits: REFERRER_BONUS } });
-            await D.collection('pro_profiles').updateOne(
-              { id: profile.id },
-              { $inc: { credits: REFEREE_BONUS }, $set: { referredBy: referrer.id, referredAt: new Date() } }
-            );
-            const now = new Date();
-            await D.collection('credits_transactions').insertMany([
-              { id: uuidv4(), proId: referrer.id, amount: REFERRER_BONUS, type: 'referral_bonus', cost: 0, status: 'paid',
-                meta: { referredProId: profile.id, referredName: profile.businessName || displayName }, createdAt: now },
-              { id: uuidv4(), proId: profile.id, amount: REFEREE_BONUS, type: 'referral_bonus', cost: 0, status: 'paid',
-                meta: { referrerProId: referrer.id, referrerName: referrer.businessName || referrer.ownerName || '' }, createdAt: now },
-            ]);
-            await D.collection('notifications').insertOne({
-              id: uuidv4(), userId: referrer.userId, type: 'referral',
-              title: `+${REFERRER_BONUS} credits — new referral`,
-              body: `${profile.businessName || displayName} joined Punchlistings with your code.`,
-              link: '/pro/dashboard?tab=profile', read: false, createdAt: now,
-            });
-            // Reflect bonus on the profile we return to the client
-            profile.credits = (profile.credits || 0) + REFEREE_BONUS;
-            profile.referredBy = referrer.id;
-          }
-        } catch (_) { /* swallow — referral is non-critical */ }
+      // Shared durable redemption; signup is not rolled back if referral is pending.
+      if(typeof body.referralCode==='string'&&body.referralCode.trim()){
+        try{await redeemReferral(D,user,profile.id,body.referralCode);}
+        catch(e){console.warn('[referral] signup redemption pending or rejected',e.status||503);}
+        profile=await D.collection('pro_profiles').findOne({id:profile.id,userId:id});
       }
     } else if (role === 'client') {
       profile = {
