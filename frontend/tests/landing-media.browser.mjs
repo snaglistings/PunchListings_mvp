@@ -96,7 +96,14 @@ try {
   // Attach a rejection handler immediately; the awaited result below still fails the test.
   mediaResponse.catch(() => {});
   try {
+    const catalogResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/services' && response.request().method() === 'GET');
+    catalogResponse.catch(() => {});
     await page.goto(base, { waitUntil: 'domcontentloaded' });
+    const catalog = await catalogResponse;
+    assert.equal(catalog.status(), 200);
+    const services = await catalog.json();
+    assert.ok(Array.isArray(services), 'live service catalog must be an array');
+    assert.ok(services.some(service => service.slug === 'plumbing-pipefitting' && service.name === 'Plumbing & Pipefitting'), 'seeded plumbing service must be available');
     await page.getByTestId('hero-search-card').waitFor({ state: 'visible' });
     await Promise.race([intercepted, mediaResponse.then(() => { throw Error('Media response arrived before interception'); })]);
     const background = page.getByTestId('landing-media-background');
@@ -114,9 +121,10 @@ try {
     }
   }
   await page.getByTestId('hero-service-select').click();
-  await page.getByRole('option', { name: 'Plumbing', exact: true }).click();
+  await page.getByRole('option', { name: 'Plumbing & Pipefitting', exact: true }).click();
+  assert.equal(await page.getByTestId('hero-service-select').innerText(), 'Plumbing & Pipefitting');
   await page.getByTestId('hero-zip-input').fill('30309');
-  const searched = page.waitForResponse(response => response.url().includes('/api/pros?') && response.url().includes('zip=30309'));
+  const searched = page.waitForResponse(response => new URL(response.url()).pathname === '/api/pros' && new URL(response.url()).searchParams.get('zip') === '30309' && new URL(response.url()).searchParams.get('service') === 'plumbing-pipefitting');
   await page.getByTestId('hero-find-pros-btn').click();
   assert.equal((await searched).status(), 200);
   await page.locator('#results').waitFor();
