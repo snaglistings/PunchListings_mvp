@@ -6,7 +6,7 @@ async function fixture(path,actor){
  const filters=[];
  const collection={find:f=>{filters.push(f);return {sort:()=>({limit:()=>({toArray:async()=>[]})})};},updateMany:async f=>filters.push(f)};
  const context=vm.createContext({URL,Request});
- const deps={'@/lib/document-workflow.mjs':{flushDocumentNotifications:async()=>{}},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/core-integrity.mjs':{isAdmin:()=>false,ownedProfile:()=>null,ownsJob:()=>false,publicLead:()=>null,canSeeLead:()=>false},'@/lib/api-helpers':{db:async()=>({collection:()=>collection}),json:(body,status=200)=>({body,status}),stripPwd:x=>x}};
+ const deps={'@/lib/review-recovery.mjs':{flushReviewRecovery:async()=>{}},'@/lib/document-workflow.mjs':{flushDocumentNotifications:async()=>{}},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/core-integrity.mjs':{isAdmin:()=>false,ownedProfile:()=>null,ownsJob:()=>false,publicLead:()=>null,canSeeLead:()=>false},'@/lib/api-helpers':{db:async()=>({collection:()=>collection}),json:(body,status=200)=>({body,status}),stripPwd:x=>x}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/notifications/'+path+'/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>{const d=deps[s];return new vm.SyntheticModule(Object.keys(d),function(){for(const [k,v] of Object.entries(d))this.setExport(k,v);},{context});});await m.evaluate();return {api:m.namespace,filters};
 }
