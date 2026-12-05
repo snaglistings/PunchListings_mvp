@@ -21,6 +21,7 @@ from classify import SYSTEM_PROMPT, parse_llm_response
 from policy_access import protected_native_route, policy_session
 from urllib.parse import urlsplit
 from payment_ledger import fulfill_payment, reconcile_payments, PaymentConflict
+from coupon_ledger import snapshot_coupon
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -222,8 +223,12 @@ async def create_checkout(request: Request):
         if not configured_origin or origin_url.rstrip("/") != configured_origin or parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
             return Response(content='{"error":"trusted checkout origin required"}', status_code=400, media_type="application/json")
         origin_url = configured_origin
+        coupon_snapshot = None
         if coupon_code:
-            return Response(content='{"error":"Coupon fulfillment temporarily unavailable"}', status_code=503, media_type="application/json")
+            try:
+                coupon_snapshot = await snapshot_coupon(get_mongo(),coupon_code,pkg["credits"])
+            except (ValueError,ArithmeticError):
+                return Response(content='{"error":"Coupon unavailable"}',status_code=400,media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         if not stripe_key.startswith(("sk_test_", "sk_live_")) or not os.environ.get("STRIPE_WEBHOOK_SECRET"):
             return Response(content='{"error":"Payment verification not configured"}',status_code=503,media_type="application/json")
@@ -269,6 +274,7 @@ async def create_checkout(request: Request):
             "status": "pending",
             "paymentStatus": "unpaid",
             "couponCode": coupon_code or None,
+            "couponSnapshot": coupon_snapshot,
             "userId": actor["sub"],
             "amountCents": round(pkg["amount"]*100),
             "liveMode": stripe_key.startswith("sk_live_"),

@@ -2,6 +2,7 @@
 from datetime import datetime, UTC, timedelta
 from hashlib import sha256
 from pymongo.errors import DuplicateKeyError
+from coupon_ledger import fulfill_coupon
 
 class PaymentConflict(Exception):
     pass
@@ -46,9 +47,10 @@ async def fulfill_payment(D, txn, evidence=None):
     existing=await D["credits_transactions"].find_one({"_id":ident})
     if not existing or any(existing.get(k)!=doc[k] for k in ("proId","amount","stripeSessionId")):
         raise PaymentConflict("Ledger conflict")
+    bonus=await fulfill_coupon(D,txn,key)
     notice="stripe:"+key+":notice"
     await D["notifications"].update_one({"_id":notice},{"$setOnInsert":{"id":notice,"userId":txn["userId"],"type":"credit","title":"Payment credits added","body":f"{txn['credits']} credits added.","link":"/pro/wallet","read":False,"createdAt":txn["verifiedAt"]}},upsert=True)
-    await payments.update_one({"_id":txn["_id"],"fulfillmentState":"pending"},{"$set":{"fulfillmentState":"completed","status":"complete","updatedAt":datetime.now(UTC)},"$unset":{"lastError":1,"nextAttemptAt":1}})
+    await payments.update_one({"_id":txn["_id"],"fulfillmentState":"pending"},{"$set":{"fulfillmentState":"completed","status":"complete","couponApplied":bool(bonus),"couponBonus":bonus,"updatedAt":datetime.now(UTC)},"$unset":{"lastError":1,"nextAttemptAt":1}})
     return await payments.find_one({"_id":txn["_id"]})
 
 async def reconcile_payments(D):

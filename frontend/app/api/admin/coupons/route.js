@@ -120,7 +120,8 @@ export async function DELETE(req) {
     if (!code) return json({ error: 'code required' }, 400);
     const before = await D.collection('coupons').findOne({ code });
     if (!before) return json({ error: 'not found' }, 404);
-    await D.collection('coupons').deleteOne({ code });
+    // Retain capacity claims for recovery; deletion is a soft disable.
+    await D.collection('coupons').updateOne({ _id: before._id }, { $set: { disabled: true, disabledAt: new Date() } });
     await logAudit(D, {
       actorId: admin.id, actorRole: 'admin',
       action: 'coupon.delete',
