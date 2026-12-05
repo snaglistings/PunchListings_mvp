@@ -1,3 +1,4 @@
+import {financialDiscrepancies} from '@/lib/financial-discrepancies.mjs';
 import {getDb} from '@/lib/mongodb';
 import {requireAdmin} from '@/lib/rbac';
 export const dynamic='force-dynamic';
@@ -41,6 +42,7 @@ export async function GET(req){
    {$match:{$or:[{'settlements.v.liability':{$gt:0}},{'settlements.v.overlapReview':true}]}},
    {$limit:limit},{$project:{proId:1,settlementKey:'$settlements.k',target:'$settlements.v.target',deducted:'$settlements.v.deducted',liability:'$settlements.v.liability',overlapReview:'$settlements.v.overlapReview'}}
   ]).toArray();
-  return reply({settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
+  const discrepancies=await financialDiscrepancies(D,limit);
+  return reply({discrepancies,settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
  }catch{return reply({error:'Referral reporting unavailable'},503);}
 }

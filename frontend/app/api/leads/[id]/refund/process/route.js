@@ -32,7 +32,7 @@ export async function POST(req,{params}){
   const dec=evaluateRefund({proId,leadId:id,revealedAt:reveal.createdAt,creditCost:-reveal.amount},events,lead,flag);
   if(!dec.readyToProcess)return json({ok:false,readyAt:dec.eligibleAt.toISOString(),message:'Evaluation window not yet passed'});
   const key='refund:'+refundKey(id,proId);
-  await decisions.updateOne({_id:key},{$setOnInsert:{id:key,leadId:id,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status:dec.decision==='manual_review'?'pending_review':'fulfillment_pending',createdAt:new Date()}},{upsert:true});
+  try{await decisions.updateOne({_id:key},{$setOnInsert:{id:key,leadId:id,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status:dec.decision==='manual_review'?'pending_review':'fulfillment_pending',createdAt:new Date()}},{upsert:true});}catch(e){if(e.code!==11000)throw e;}
   const doc=await decisions.findOne({_id:key});
   if(doc.status==='fulfillment_pending')await claimRefund(D,doc,{decision:doc.decision,amount:doc.refundCredits,reason:doc.reason});
   if(doc.status==='pending_review')await D.collection('notifications').updateOne({_id:key+':review'},{$setOnInsert:{id:key+':review',userId:'ADMIN_BROADCAST',type:'guarantee_review',title:'Guarantee refund needs review',body:'A guarantee refund requires review.',link:'/admin/dashboard?tab=guarantees',read:false,createdAt:new Date()}},{upsert:true});

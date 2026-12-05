@@ -38,8 +38,10 @@ export function bootQueueWorkers() {
     const done = await D.collection('refund_decisions').findOne({ leadId, proId, status: { $in: ['applied', 'denied','pending_review'] } });
     if (done) return { skipped: true, alreadyProcessed: true };
 
-    const reveal = await D.collection('credits_transactions').findOne({ leadId, proId, type: { $in: ['reveal', 'auto_reveal'] } });
-    if (!reveal) return { skipped: true, reason: 'no reveal transaction' };
+    if(!Array.isArray(lead.revealedBy)||!lead.revealedBy.includes(proId))return {skipped:true,reason:'not purchased'};
+    const reveals=await D.collection('credits_transactions').find({leadId,proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
+    if(reveals.length!==1||!Number.isSafeInteger(reveals[0].amount)||reveals[0].amount>=0)return {skipped:true,reason:'ambiguous purchase evidence'};
+    const reveal=reveals[0];
 
     const events = await D.collection('lead_engagement_logs').find({ leadId, proId }).sort({ timestamp: 1 }).toArray();
     const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });

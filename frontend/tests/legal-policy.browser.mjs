@@ -98,7 +98,8 @@ try{
   await page.getByRole('heading',{name:'Historical review candidates'}).waitFor({timeout:30000});
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.getByRole('heading',{name:'Historical review candidates'}).waitFor({timeout:30000});
-  checks.push('administrator referral reconciliation report loads and refreshes');
+  for(const name of ['Payment reconciliation','Refund reconciliation','Administrator adjustment exceptions','Stripe reversal review','Reversal liability and overlap exceptions','Coupon reservation exceptions'])await page.getByRole('heading',{name,exact:true}).waitFor({timeout:30000});
+  checks.push('administrator reconciliation report loads and refreshes all financial sections');
   await page.getByRole('tab',{name:'Users',exact:true}).click();
   const userRow=page.getByTestId(`user-row-${fixture.accounts.admin.id}`);
   await userRow.locator('[role="button"]').first().click();

@@ -24,12 +24,19 @@ export async function claimRefund(D,doc,{decision,amount,reason,adminId}){
  let claim=await claims.findOne({_id:key});
  if(!claim){
   if(!['pending_review','fulfillment_pending'].includes(doc.status))throw Error('Legacy refund requires review');
-  const reveal=await D.collection('credits_transactions').findOne({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}});
-  const cost=Math.abs(reveal?.amount);
+  const reveals=await D.collection('credits_transactions').find({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
+  const cost=-reveals[0]?.amount;
+  if(reveals.length!==1||cost<=0)throw Error('Ambiguous reveal evidence');
   const pro=await D.collection('pro_profiles').findOne({id:doc.proId});
   if(!pro?.userId||!Number.isSafeInteger(cost)||!Number.isSafeInteger(amount)||amount<0||amount>cost)throw Error('Invalid refund amount');
-  if(await D.collection('credits_transactions').findOne({leadId:doc.leadId,proId:doc.proId,type:'refund'}))throw Error('Historical refund requires review');
-  if(await D.collection('refund_decisions').findOne({leadId:doc.leadId,proId:doc.proId,status:{$in:['applied','denied']}}))throw Error('Historical decision requires review');
+  const prior=await D.collection('credits_transactions').findOne({leadId:doc.leadId,proId:doc.proId,type:'refund'});
+  const priorDecision=await D.collection('refund_decisions').findOne({leadId:doc.leadId,proId:doc.proId,status:{$in:['applied','denied']}});
+  if(prior||priorDecision){
+   claim=await claims.findOne({_id:key});
+   if(!claim)throw Error('Historical refund requires review');
+   if(claim.decisionId!==doc.id||claim.decision!==decision||claim.amount!==amount)throw Error('Conflicting refund decision');
+   return claim.state==='completed'?claim:completeRefund(D,claim);
+  }
   const proposed={_id:key,version:1,state:'pending',leadId:doc.leadId,proId:doc.proId,userId:pro.userId,decisionId:doc.id,decision,amount,cost,reason,adminId:adminId||null,createdAt:new Date()};
   try{await claims.insertOne(proposed);}catch(e){if(e.code!==11000)throw e;}
   claim=await claims.findOne({_id:key});

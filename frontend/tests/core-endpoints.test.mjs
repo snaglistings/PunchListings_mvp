@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import * as refund from '../lib/refund-ledger.mjs';
 import * as referral from '../lib/referral-ledger.mjs';
 import * as core from '../lib/core-integrity.mjs';
 import * as verification from '../lib/account-verification.mjs';
@@ -21,6 +22,8 @@ async function route(path,actor,records={}){
  const deps={
  '@/lib/core-integrity.mjs':core,
  '@/lib/referral-ledger.mjs':referral,
+ '@/lib/refund-ledger.mjs':refund,
+ '@/lib/financial-discrepancies.mjs':{financialDiscrepancies:async()=>({})},
  '@/lib/account-verification.mjs':verification,
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
@@ -143,6 +146,15 @@ test('referral reconciliation reporting denies non-admins',async()=>{
  for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){
   const {api,writes}=await route('admin/referral-reconciliation',actor);
   assert.equal((await api.GET(new Request('https://example.test/api'))).status,403);
+  assert.equal(writes.length,0);
+ }
+});
+
+test('legacy refund processing rejects cross-account, guest, client, injected identifier and inline overrides before writes',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const [actor,body,status] of [[null,{proId:'p'},401],[{id:'other',role:'pro'},{proId:'p'},403],[{id:'owner',role:'client'},{proId:'p'},403],[{id:'owner',role:'pro'},{proId:{$ne:null}},400],[{id:'owner',role:'pro'},{proId:'p',adminOverride:{refundCredits:1000}},403],[{id:'a',role:'admin'},{proId:'p',adminOverride:{refundCredits:1000}},403]]){
+  const {api,writes}=await route('leads/[id]/refund/process',actor,records);
+  assert.equal((await api.POST(req(body),params('l'))).status,status);
   assert.equal(writes.length,0);
  }
 });

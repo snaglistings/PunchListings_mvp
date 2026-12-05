@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {MongoClient} from 'mongodb';
 import {isolatedTarget} from './isolated-target.mjs';
-import {claimRefund,reconcileRefunds} from '../lib/refund-ledger.mjs';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import {claimRefund,reconcileRefunds,refundKey} from '../lib/refund-ledger.mjs';
 const {uri,dbName}=isolatedTarget(),client=new MongoClient(uri);
 try{
  await client.connect();const D=client.db(dbName+'_refund_test');
@@ -30,6 +32,28 @@ try{
   await assert.rejects(claimRefund(wrap,y.doc,args));
   await reconcileRefunds(D);await claimRefund(D,y.doc,args);await verify(y);
  }
+ // Exercise the actual legacy route module with real MongoDB and real refund ledger;
+ // substitute only the authenticated actor and deterministic rules-engine result.
+ const fixture=await make();
+ await D.collection('refund_decisions').deleteOne({id:fixture.doc.id});
+ await D.collection('leads').insertOne({id:fixture.doc.leadId,revealedBy:[fixture.doc.proId]});
+ await D.collection('lead_scores').insertOne({leadId:fixture.doc.leadId,leadType:'guaranteed'});
+ await D.collection('credits_transactions').updateOne({leadId:fixture.doc.leadId},{$set:{createdAt:new Date(Date.now()-80*3600000)}});
+ const ctx=vm.createContext({Date,Request,Response,URL});
+ const src=await readFile(new URL('../app/api/leads/[id]/refund/process/route.js',import.meta.url),'utf8');
+ const mod=new vm.SourceTextModule(src,{context:ctx});
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status})},'@/lib/jwt':{getUserFromRequest:async()=>({id:fixture.userId,role:'pro'})},'@/lib/guarantee':{evaluateRefund:()=>({decision:'auto_full',refundCredits:10,reason:'isolated',factors:{},readyToProcess:true})},'@/lib/refund-ledger.mjs':{claimRefund,refundKey}};
+ await mod.link(async spec=>{const v=deps[spec];return new vm.SyntheticModule(Object.keys(v),function(){for(const [k,x] of Object.entries(v))this.setExport(k,x)},{context:ctx});});
+ await mod.evaluate();
+ const invoke=()=>mod.namespace.POST(new Request('https://example.test/refund',{method:'POST',body:JSON.stringify({proId:fixture.doc.proId})}),{params:Promise.resolve({id:fixture.doc.leadId})});
+ const responses=await Promise.all(Array.from({length:12},invoke));
+ assert.ok(responses.some(r=>r.status===200));
+ assert.ok(responses.every(r=>[200,503].includes(r.status)));
+ const applied=await D.collection('refund_decisions').findOne({leadId:fixture.doc.leadId,proId:fixture.doc.proId});
+ assert.equal(applied.status,'applied');
+ assert.equal(await D.collection('refund_decisions').countDocuments({leadId:fixture.doc.leadId,proId:fixture.doc.proId}),1);
+ await verify({...fixture,doc:{...fixture.doc,id:applied.id}});
+ assert.equal((await invoke()).status,200);
  await D.dropDatabase();
  console.log('PASS: real Mongo refund concurrency and six interrupted write stages');
 }finally{await client.close();}

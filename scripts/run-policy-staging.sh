@@ -79,7 +79,7 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
   referral_runtime_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" node tests/payment-runtime-staging.mjs)
   payment_runtime_status=$?
-  (cd "$ROOT/frontend"; "${safe[@]}" node tests/refund-staging.mjs)
+  (cd "$ROOT/frontend"; "${safe[@]}" node --experimental-vm-modules tests/refund-staging.mjs)
   refund_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" node tests/refund-runtime-staging.mjs)
   refund_runtime_status=$?
