@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BASE=$(realpath "${1:?baseline worktree required}")
 [[ "$BASE" == "$RUNNER_TEMP/rollback-baseline" && "$ROOT" != "$BASE" ]]
-[[ "$(git -C "$BASE" rev-parse HEAD)" == 0b5336cf680be1a3cf5ae4fbbb22a89d259129e8 ]]
+[[ "$(git -C "$BASE" rev-parse HEAD)" == 7beb66370af6b8362474116fbf606d688b918a2f ]]
 for root in "$ROOT" "$BASE"; do
   for dir in "$root" "$root/frontend" "$root/backend"; do
     for name in .env .env.local .env.production .env.production.local .env.development .env.development.local; do

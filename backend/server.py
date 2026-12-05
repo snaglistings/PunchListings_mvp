@@ -20,6 +20,7 @@ from apscheduler.triggers.cron import CronTrigger
 from classify import SYSTEM_PROMPT, parse_llm_response
 from policy_access import protected_native_route, policy_session
 from urllib.parse import urlsplit
+from payment_ledger import fulfill_payment, reconcile_payments, PaymentConflict
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -224,6 +225,8 @@ async def create_checkout(request: Request):
         if coupon_code:
             return Response(content='{"error":"Coupon fulfillment temporarily unavailable"}', status_code=503, media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
+        if not stripe_key.startswith(("sk_test_", "sk_live_")) or not os.environ.get("STRIPE_WEBHOOK_SECRET"):
+            return Response(content='{"error":"Payment verification not configured"}',status_code=503,media_type="application/json")
         host_url = origin_url.rstrip("/") + "/"
         webhook_url = f"{str(request.base_url)}api/webhook/stripe"
 
@@ -248,6 +251,7 @@ async def create_checkout(request: Request):
                 "packageId": package_id,
                 "credits": str(pkg["credits"]),
                 "internalId": session_id,
+                "userId": actor["sub"],
             },
         )
         session = await sc.create_checkout_session(checkout_req)
@@ -265,6 +269,11 @@ async def create_checkout(request: Request):
             "status": "pending",
             "paymentStatus": "unpaid",
             "couponCode": coupon_code or None,
+            "userId": actor["sub"],
+            "amountCents": round(pkg["amount"]*100),
+            "liveMode": stripe_key.startswith("sk_live_"),
+            "fulfillmentVersion": 1,
+            "fulfillmentState": "unverified",
             "couponApplied": False,
             "createdAt": datetime.now(UTC),
             "updatedAt": datetime.now(UTC),
@@ -300,46 +309,8 @@ async def checkout_status(request: Request, session_id: str):
         if not txn:
             return Response(content=_json.dumps({"error": "transaction not found"}), status_code=404, media_type="application/json")
 
-        already_credited = txn.get("paymentStatus") == "paid"
-
-        if status.payment_status == "paid" and not already_credited:
-            pro_id = txn["proId"]
-            credits = txn["credits"]
-
-            result = await D["payment_transactions"].update_one(
-                {"sessionId": session_id, "paymentStatus": {"$ne": "paid"}},
-                {"$set": {"status": "complete", "paymentStatus": "paid", "updatedAt": datetime.now(UTC)}},
-            )
-            if result.modified_count == 1:
-                try:
-                    await D["credits_transactions"].insert_one({
-                        "id": str(uuid.uuid4()),
-                        "proId": pro_id,
-                        "amount": credits,
-                        "type": "purchase",
-                        "cost": txn["amount"],
-                        "packageId": txn["packageId"],
-                        "stripeSessionId": session_id,
-                        "status": "paid",
-                        "source": "status_poll",
-                        "createdAt": datetime.now(UTC),
-                    })
-                    await D["pro_profiles"].update_one({"id": pro_id}, {"$inc": {"credits": credits}})
-                    logger.info(f"status_poll credited {credits} to pro={pro_id} session={session_id}")
-                except Exception as dup:
-                    logger.info(f"status_poll duplicate credit suppressed for session={session_id}: {dup}")
-                pro = await D["pro_profiles"].find_one({"id": pro_id})
-                if pro:
-                    await D["notifications"].insert_one({
-                        "id": str(uuid.uuid4()),
-                        "userId": pro["userId"],
-                        "type": "credit",
-                        "title": f"{credits} credits added",
-                        "body": f"Payment confirmed — {credits} credits ({txn['packageId']} pack, ${txn['amount']:.2f}) added to your wallet.",
-                        "link": "/pro/wallet",
-                        "read": False,
-                        "createdAt": datetime.now(UTC),
-                    })
+        if status.payment_status == "paid":
+            await fulfill_payment(D, txn, status)
 
         txn = await D["payment_transactions"].find_one({"sessionId": session_id}, {"_id": 0})
         pro = await D["pro_profiles"].find_one({"id": txn["proId"]}, {"_id": 0, "password": 0}) if txn else None
@@ -348,7 +319,7 @@ async def checkout_status(request: Request, session_id: str):
             content=_json.dumps({
                 "ok": True,
                 "status": status.status,
-                "paymentStatus": status.payment_status,
+                "paymentStatus": "paid" if txn and txn.get("fulfillmentState")=="completed" else "pending",
                 "transaction": {k: str(v) if not isinstance(v, (str, int, float, bool, type(None))) else v for k, v in (txn or {}).items()},
                 "balance": pro.get("credits", 0) if pro else 0,
             }, default=str),
@@ -400,37 +371,16 @@ async def stripe_webhook(request: Request):
                             status_code=400, media_type="application/json")
 
         if event and event.payment_status == "paid":
-            session_id = event.session_id
-            meta = event.metadata or {}
-            pro_id  = meta.get("proId", "")
-            credits = int(meta.get("credits", 0))
-
             D = get_mongo()
-            result = await D["payment_transactions"].update_one(
-                {"sessionId": session_id, "paymentStatus": {"$ne": "paid"}},
-                {"$set": {"status": "complete", "paymentStatus": "paid", "updatedAt": datetime.now(UTC)}},
-            )
-            if result.modified_count == 1 and pro_id and credits > 0:
-                try:
-                    await D["credits_transactions"].insert_one({
-                        "id": str(uuid.uuid4()), "proId": pro_id,
-                        "amount": credits, "type": "purchase",
-                        "stripeSessionId": session_id, "status": "paid",
-                        "source": "webhook",
-                        "createdAt": datetime.now(UTC),
-                    })
-                    await D["pro_profiles"].update_one({"id": pro_id}, {"$inc": {"credits": credits}})
-                    logger.info(f"webhook credited {credits} to pro={pro_id} session={session_id}")
-                except Exception as dup:
-                    # Unique index on stripeSessionId — duplicate suppressed
-                    logger.info(f"webhook duplicate credit suppressed for session={session_id}: {dup}")
-            else:
-                logger.info(f"webhook idempotent skip: session={session_id} already credited (or no metadata)")
+            txn = await D["payment_transactions"].find_one({"sessionId":event.session_id})
+            if not txn:
+                return Response(content='{"error":"Unknown payment session"}',status_code=503,media_type="application/json")
+            await fulfill_payment(D,txn,await sc.get_checkout_status(event.session_id))
 
         return Response(content='{"ok":true}', status_code=200, media_type="application/json")
     except Exception as e:
-        logger.warning(f"webhook error: {e}")
-        return Response(content=_json.dumps({"error": str(e)}), status_code=400, media_type="application/json")
+        logger.warning("webhook fulfillment incomplete: %s",type(e).__name__)
+        return Response(content='{"error":"Payment fulfillment pending"}', status_code=503, media_type="application/json")
 
 
 def _is_sse_request(request: Request, path: str) -> bool:
@@ -477,6 +427,9 @@ async def _startup_indexes_and_cron():
             replace_existing=True,
             misfire_grace_time=3600,
         )
+        async def recover_payment_grants():
+            await reconcile_payments(get_mongo())
+        scheduler.add_job(recover_payment_grants, "interval", seconds=60, id="payment-recovery", max_instances=1, coalesce=True, replace_existing=True)
         scheduler.start()
         logger.info(f"weekly spotlight cron scheduled: {day} {hour:02d}:00 UTC")
     except Exception as e:

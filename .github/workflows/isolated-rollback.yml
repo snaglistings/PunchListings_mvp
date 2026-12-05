@@ -25,7 +25,7 @@ jobs:
           python-version: '3.12'
       - name: Build candidate and pinned rollback revision
         run: |
-          git worktree add --detach "$RUNNER_TEMP/rollback-baseline" 0b5336cf680be1a3cf5ae4fbbb22a89d259129e8
+          git worktree add --detach "$RUNNER_TEMP/rollback-baseline" 7beb66370af6b8362474116fbf606d688b918a2f
           python -m pip install -r backend/requirements.txt apscheduler httpx
           for root in "$PWD" "$RUNNER_TEMP/rollback-baseline"; do
             npm --prefix "$root/frontend" ci --legacy-peer-deps --no-audit --no-fund
