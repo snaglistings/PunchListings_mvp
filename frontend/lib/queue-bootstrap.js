@@ -1,3 +1,4 @@
+import {claimRefund,refundKey} from '@/lib/refund-ledger.mjs';
 import { isBuildPhase } from './build-safety.mjs';
 /**
  * lib/queue-bootstrap.js
@@ -34,7 +35,7 @@ export function bootQueueWorkers() {
     if (!lead || score?.leadType !== 'guaranteed') return { skipped: true };
 
     // Idempotency guard
-    const done = await D.collection('refund_decisions').findOne({ leadId, proId, status: { $in: ['applied', 'denied'] } });
+    const done = await D.collection('refund_decisions').findOne({ leadId, proId, status: { $in: ['applied', 'denied','pending_review'] } });
     if (done) return { skipped: true, alreadyProcessed: true };
 
     const reveal = await D.collection('credits_transactions').findOne({ leadId, proId, type: { $in: ['reveal', 'auto_reveal'] } });
@@ -46,37 +47,15 @@ export function bootQueueWorkers() {
 
     if (!dec.readyToProcess) return { deferred: true, eligibleAt: dec.eligibleAt };
 
-    const docId = uuidv4();
-    const status = dec.decision === 'manual_review' ? 'pending_review' : 'applied';
-    await D.collection('refund_decisions').insertOne({
-      id: docId, leadId, proId, decision: dec.decision,
-      refundCredits: dec.refundCredits, reason: dec.reason,
-      factors: dec.factors, status, appliedAt: status === 'applied' ? new Date() : null,
-      createdAt: new Date(),
-    });
-
-    if (dec.refundCredits > 0 && status === 'applied') {
-      await D.collection('pro_profiles').updateOne({ id: proId }, { $inc: { credits: dec.refundCredits } });
-      await D.collection('credits_transactions').insertOne({
-        id: uuidv4(), proId, amount: dec.refundCredits, type: 'refund', status: 'paid',
-        note: `Auto guarantee refund: ${dec.reason}`, leadId, refundDecisionId: docId, createdAt: new Date(),
-      });
-      const pro = await D.collection('pro_profiles').findOne({ id: proId });
-      if (pro) {
-        await D.collection('notifications').insertOne({
-          id: uuidv4(), userId: pro.userId, type: 'credit',
-          title: `+${dec.refundCredits} credits refunded`,
-          body: `Guarantee refund: ${dec.reason}`, link: '/pro/wallet', read: false, createdAt: new Date(),
-        });
-      }
-    }
-    if (dec.decision === 'manual_review') {
-      await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: 'ADMIN_BROADCAST', type: 'guarantee_review',
-        title: 'Guarantee refund needs review',
-        body: `Lead ${leadId.slice(0,8)} for pro ${proId.slice(0,8)}: ${dec.reason}`,
-        link: '/admin/dashboard', read: false, createdAt: new Date(),
-      });
+    const docId='refund:'+refundKey(leadId,proId);
+    const decisions=D.collection('refund_decisions');
+    const status=dec.decision==='manual_review'?'pending_review':'fulfillment_pending';
+    // Deterministic record per lead/pro pair; never overwrite an existing decision.
+    await decisions.updateOne({_id:docId},{$setOnInsert:{id:docId,leadId,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status,createdAt:new Date()}},{upsert:true});
+    const doc=await decisions.findOne({_id:docId});
+    if(doc.status==='fulfillment_pending')await claimRefund(D,doc,{decision:doc.decision,amount:doc.refundCredits,reason:doc.reason});
+    if(doc.status==='pending_review'){
+      await D.collection('notifications').updateOne({_id:docId+':review'},{$setOnInsert:{id:docId+':review',userId:'ADMIN_BROADCAST',type:'guarantee_review',title:'Guarantee refund needs review',body:'A guarantee refund requires review.',link:'/admin/dashboard',read:false,createdAt:new Date()}},{upsert:true});
     }
     return { processed: true, decision: dec.decision, refundCredits: dec.refundCredits };
   });

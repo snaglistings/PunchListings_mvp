@@ -1,3 +1,4 @@
+import {claimRefund} from '@/lib/refund-ledger.mjs';
 /**
  * GET /api/admin/guarantees — Admin panel: pending refund decisions + fraud flags
  * ?status=pending_review|applied|denied|all  (default: pending_review)
@@ -55,22 +56,13 @@ export async function PATCH(req) {
 
     const doc = await D.collection('refund_decisions').findOne({ id: decisionId });
     if (!doc) return json({ error: 'not found' }, 404);
-    if (doc.status === 'applied') return json({ error: 'already applied' }, 409);
-
-    const refundMap = { admin_full: Math.abs(doc.factors?.creditCost ?? 0), admin_partial: Math.ceil((doc.factors?.creditCost ?? 0) * 0.5), admin_none: 0 };
-    const credits = refundMap[decision] ?? 0;
-
-    await D.collection('refund_decisions').updateOne({ id: decisionId }, {
-      $set: { decision, reason: reason || 'Admin override', refundCredits: credits, status: 'applied', appliedAt: new Date(), adminId: actor.id }
-    });
-
-    if (credits > 0) {
-      await D.collection('pro_profiles').updateOne({ id: doc.proId }, { $inc: { credits } });
-      await D.collection('credits_transactions').insertOne({
-        id: doc.id + '_refund', proId: doc.proId, amount: credits, type: 'refund', status: 'paid',
-        note: `Admin refund: ${reason}`, leadId: doc.leadId, refundDecisionId: decisionId, createdAt: new Date(),
-      });
-    }
+    if (doc.status !== 'pending_review' && doc.status !== 'fulfillment_pending') return json({ error: 'not pending review' }, 409);
+    if(!['admin_full','admin_partial','admin_none'].includes(decision))return json({error:'invalid decision'},400);
+    const reveal=await D.collection('credits_transactions').findOne({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}});
+    const cost=Math.abs(reveal?.amount);
+    if(!Number.isSafeInteger(cost))return json({error:'missing verified reveal'},409);
+    const credits=decision==='admin_full'?cost:decision==='admin_partial'?Math.ceil(cost/2):0;
+    await claimRefund(D,doc,{decision,amount:credits,reason:String(reason||'Admin override').slice(0,1000),adminId:actor.id});
 
     return json({ ok: true, decision, refundCredits: credits });
   } catch (err) { return json({ error: err.message }, 500); }

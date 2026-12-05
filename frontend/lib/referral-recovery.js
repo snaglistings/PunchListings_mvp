@@ -1,3 +1,4 @@
+import {reconcileRefunds} from './refund-ledger.mjs';
 import {getDb} from './mongodb.js';
 import {shouldInitializeRuntime} from './build-safety.mjs';
 import {reconcilePendingReferrals} from './referral-ledger.mjs';
@@ -8,7 +9,10 @@ export function bootReferralRecovery(){
  const run=async()=>{
   try{await reconcilePendingReferrals(await getDb());}
   catch{console.warn('[referral] reconciliation pass unavailable');}
-  finally{setTimeout(run,60000).unref();}
+  finally{
+   try{await reconcileRefunds(await getDb());}catch{console.warn('[refund] reconciliation pass unavailable');}
+   setTimeout(run,60000).unref();
+  }
  };
  setTimeout(run,60000).unref();
 }
