@@ -1,126 +1,51 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
-import { v4 as uuidv4 } from 'uuid';
-
-// Returns true if a proposed [start, end) on `date` overlaps with another
-// non-cancelled appointment for the same pro (excluding the appointment being edited).
-async function hasConflict(D, { proId, date, startTime, endTime, excludeId }) {
-  const same = await D.collection('appointments').find({
-    proId,
-    date,
-    status: { $nin: ['cancelled', 'declined', 'rejected'] },
-    id: { $ne: excludeId },
-  }).toArray();
-  return same.some(a => a.startTime < endTime && startTime < (a.endTime || a.startTime));
-}
-
-export async function PATCH(req, { params }) {
-  try {
-    const { id } = await params;
-    const body = await req.json();
-    const { status, date, startTime, endTime, notes, requesterRole, jobId, alarm } = body;
-    const D = await db();
-
-    const appt = await D.collection('appointments').findOne({ id });
-    if (!appt) return json({ error: 'not found' }, 404);
-
-    const updates = { updatedAt: new Date() };
-    if (notes   !== undefined) updates.notes  = notes;
-    if (jobId   !== undefined) updates.jobId  = jobId;
-    if (alarm   !== undefined) updates.alarm  = alarm;
-
-    const isTimeChange = !!(date || startTime || endTime);
-
-    if (status === 'reschedule_approved') {
-      // Client approves → apply pending time, resolve to confirmed
-      const newDate  = appt.pendingDate      || appt.date;
-      const newStart = appt.pendingStartTime || appt.startTime;
-      const newEnd   = appt.pendingEndTime   || appt.endTime;
-
-      // Guard: applying the pending time must not now clash with another appt
-      if (await hasConflict(D, { proId: appt.proId, date: newDate, startTime: newStart, endTime: newEnd, excludeId: id })) {
-        return json({ error: 'proposed time conflicts with another appointment' }, 409);
-      }
-
-      updates.date = newDate; updates.startTime = newStart; updates.endTime = newEnd;
-      updates.status = 'confirmed';
-      updates.pendingDate = null; updates.pendingStartTime = null; updates.pendingEndTime = null;
-
-      const pro = await D.collection('pro_profiles').findOne({ id: appt.proId });
-      if (pro) await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: pro.userId, type: 'appointment',
-        title: 'Reschedule approved',
-        body: `${appt.clientName} approved the new time: ${updates.date} at ${updates.startTime}`,
-        link: '/pro/dashboard?tab=schedule', read: false, createdAt: new Date(),
-      });
-
-    } else if (status === 'reschedule_rejected') {
-      // Client rejects → clear pending, keep original confirmed
-      updates.status = 'confirmed';
-      updates.pendingDate = null; updates.pendingStartTime = null; updates.pendingEndTime = null;
-      const pro = await D.collection('pro_profiles').findOne({ id: appt.proId });
-      if (pro) await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: pro.userId, type: 'appointment',
-        title: 'Reschedule declined',
-        body: `${appt.clientName} declined your reschedule request`,
-        link: '/pro/dashboard?tab=schedule', read: false, createdAt: new Date(),
-      });
-
-    } else if (isTimeChange && requesterRole === 'pro' && appt.clientId) {
-      // Pro reschedules a booked appointment → client must approve.
-      // Guard: the proposed pending time must not overlap another appointment.
-      const newDate  = date      || appt.date;
-      const newStart = startTime || appt.startTime;
-      const newEnd   = endTime   || appt.endTime;
-      if (await hasConflict(D, { proId: appt.proId, date: newDate, startTime: newStart, endTime: newEnd, excludeId: id })) {
-        return json({ error: 'proposed time conflicts with another appointment' }, 409);
-      }
-      updates.status            = 'pending_reschedule';
-      updates.pendingDate       = newDate;
-      updates.pendingStartTime  = newStart;
-      updates.pendingEndTime    = newEnd;
-      await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: appt.clientId, type: 'appointment',
-        title: 'Reschedule proposed',
-        body: `Your ${appt.service} appointment has a proposed change to ${updates.pendingDate} at ${updates.pendingStartTime}. Approve or decline.`,
-        link: '/client/dashboard?tab=appointments', read: false, createdAt: new Date(),
-      });
-
-    } else if (isTimeChange) {
-      // Direct reschedule (no client, or client-initiated)
-      const newDate  = date      || appt.date;
-      const newStart = startTime || appt.startTime;
-      const newEnd   = endTime   || appt.endTime;
-      if (await hasConflict(D, { proId: appt.proId, date: newDate, startTime: newStart, endTime: newEnd, excludeId: id })) {
-        return json({ error: 'time conflicts with another appointment' }, 409);
-      }
-      updates.date = newDate; updates.startTime = newStart; updates.endTime = newEnd;
-      if (appt.clientId) await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: appt.clientId, type: 'appointment',
-        title: 'Appointment rescheduled',
-        body: `Your ${appt.service} appointment moved to ${newDate} at ${newStart}`,
-        link: '/client/dashboard?tab=appointments', read: false, createdAt: new Date(),
-      });
-    }
-
-    // Direct status changes (confirm, cancel, complete, pending)
-    if (status && !['reschedule_approved', 'reschedule_rejected'].includes(status) && !isTimeChange) {
-      updates.status = status;
-      if (status === 'cancelled') updates.cancelledAt = new Date();
-      if (status === 'completed') updates.completedAt = new Date();
-      if (appt.clientId && ['confirmed', 'cancelled', 'completed'].includes(status)) {
-        await D.collection('notifications').insertOne({
-          id: uuidv4(), userId: appt.clientId, type: 'appointment',
-          title: `Appointment ${status}`,
-          body: `Your appointment on ${appt.date} at ${appt.startTime} has been ${status}`,
-          link: '/client/dashboard?tab=appointments', read: false, createdAt: new Date(),
-        });
-      }
-    }
-
-    await D.collection('appointments').updateOne({ id }, { $set: updates });
-    const updated = await D.collection('appointments').findOne({ id });
-    return json({ ok: true, appointment: stripPwd(updated) });
-  } catch (err) {
-    return json({ error: err.message }, 500);
+import {db,json,stripPwd} from '@/lib/api-helpers';
+import {getUserFromRequest} from '@/lib/jwt';
+import {v4 as uuid} from 'uuid';
+import {appointmentRole,validWindow,validAlarm,allowedJob} from '@/lib/schedule-security.mjs';
+export async function PATCH(req,{params}){
+ try{
+  const {id}=await params,D=await db(),actor=await getUserFromRequest(req,D),body=await req.json();
+  if(!actor)return json({error:'unauthorized'},401);
+  const col=D.collection('appointments'),a=await col.findOne({id}),role=await appointmentRole(D,actor,a);
+  if(!role)return json({error:'not found'},404);
+  if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request'},400);
+  const {status,date,startTime,endTime,notes,jobId,alarm}=body;
+  const changeTime=['date','startTime','endTime'].some(k=>Object.hasOwn(body,k));
+  const resolution=['reschedule_approved','reschedule_rejected'].includes(status);
+  if(['cancelled','completed','declined','rejected'].includes(a.status))return json({error:'Appointment closed'},409);
+  if(status!==undefined&&!['confirmed','cancelled','completed','reschedule_approved','reschedule_rejected'].includes(status))return json({error:'Invalid status'},400);
+  if(status!==undefined&&changeTime)return json({error:'Separate status and time changes'},400);
+  if(resolution&&(role!=='client'||a.status!=='pending_reschedule'))return json({error:'Reschedule approval requires the booked client'},403);
+  if(['confirmed','completed'].includes(status)&&role!=='pro'&&a.proId)return json({error:'Professional confirmation required'},403);
+  if(status==='confirmed'&&a.status!=='pending'||status==='completed'&&a.status!=='confirmed')return json({error:'Invalid status transition'},409);
+  if(notes!==undefined&&typeof notes!=='string'||!validAlarm(alarm))return json({error:'Invalid schedule data'},400);
+  if(jobId!==undefined&&!await allowedJob(D,actor,jobId,a.proId,a.clientId))return json({error:'Invalid job association'},403);
+  const upd={updatedAt:new Date()};
+  if(notes!==undefined)upd.notes=notes.slice(0,2000);
+  if(jobId!==undefined)upd.jobId=jobId||null;
+  if(alarm!==undefined)upd.alarm=alarm?{enabled:alarm.enabled,minutesBefore:alarm.minutesBefore}:null;
+  if(changeTime||status==='reschedule_approved'){
+   if(a.slotId)return json({error:'Booked slots must be cancelled and rebooked'},409);
+   const d=status==='reschedule_approved'?a.pendingDate:date??a.date;
+   const s=status==='reschedule_approved'?a.pendingStartTime:startTime??a.startTime;
+   const e=status==='reschedule_approved'?a.pendingEndTime:endTime??a.endTime;
+   if(!validWindow(d,s,e))return json({error:'Invalid appointment time'},400);
+   if(a.proId){
+    const others=await col.find({proId:a.proId,date:d,id:{$ne:id},status:{$nin:['cancelled','declined','rejected']}}).toArray();
+    if(others.some(o=>o.startTime<e&&s<(o.endTime||o.startTime)))return json({error:'Appointment conflict'},409);
+   }
+   if(changeTime&&role==='pro'&&a.clientId)Object.assign(upd,{status:'pending_reschedule',pendingDate:d,pendingStartTime:s,pendingEndTime:e});
+   else Object.assign(upd,{date:d,startTime:s,endTime:e,...(resolution?{status:'confirmed',pendingDate:null,pendingStartTime:null,pendingEndTime:null}:{})});
+  }else if(status==='reschedule_rejected')Object.assign(upd,{status:'confirmed',pendingDate:null,pendingStartTime:null,pendingEndTime:null});
+  else if(status){upd.status=status;if(status==='cancelled')upd.cancelledAt=new Date();if(status==='completed')upd.completedAt=new Date();}
+  const result=await col.updateOne({id,proId:a.proId??null,clientId:a.clientId??null,status:a.status,updatedAt:a.updatedAt??null},{$set:upd});
+  if(!result.matchedCount)return json({error:'Appointment changed; reload'},409);
+  if(status==='cancelled'&&a.slotId)await D.collection('schedule_slots').updateOne({id:a.slotId,proId:a.proId,appointmentId:id},{$set:{isBooked:false,appointmentId:null}}).catch(()=>{});
+  if(upd.status||changeTime){
+   const pro=a.proId?await D.collection('pro_profiles').findOne({id:a.proId}):null;
+   const recipient=role==='client'?pro?.userId:a.clientId;
+   if(recipient)await D.collection('notifications').insertOne({id:uuid(),userId:recipient,type:'appointment',title:'Appointment updated',body:'Open your schedule to review the change.',link:role==='client'?'/pro/dashboard?tab=schedule':'/client/dashboard?tab=appointments',read:false,createdAt:new Date()}).catch(()=>{});
   }
+  return json({ok:true,appointment:stripPwd(await col.findOne({id,proId:a.proId??null,clientId:a.clientId??null}))});
+ }catch{return json({error:'Appointment operation failed'},500);}
 }
