@@ -20,7 +20,7 @@ from apscheduler.triggers.cron import CronTrigger
 from classify import SYSTEM_PROMPT, parse_llm_response
 from policy_access import protected_native_route, policy_session
 from urllib.parse import urlsplit
-from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, PaymentConflict
+from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, record_checkout_failure, PaymentConflict
 from reversal_ledger import record_reversal, reconcile_reversals
 from coupon_ledger import snapshot_coupon, reserve_coupon, reservation_key
 
@@ -334,7 +334,7 @@ async def checkout_status(request: Request, session_id: str):
         return Response(
             content=_json.dumps({
                 "ok": True,
-                "status": status.status,
+                "status": "payment_failed" if txn and txn.get("paymentStatus")=="unpaid" and txn.get("status")=="payment_failed" else status.status,
                 "paymentStatus": "paid" if txn and txn.get("fulfillmentState")=="completed" else "pending",
                 "transaction": {k: str(v) if not isinstance(v, (str, int, float, bool, type(None))) else v for k, v in (txn or {}).items()},
                 "balance": pro.get("credits", 0) if pro else 0,
@@ -375,6 +375,11 @@ async def stripe_webhook(request: Request):
             return Response(content='{"error":"Provider mode mismatch"}',status_code=400,media_type="application/json")
         if event and event.object_id:
             await record_reversal(get_mongo(),event,await sc.get_reversal_evidence(event))
+        elif event and event.event_type in ("checkout.session.async_payment_failed","checkout.session.expired"):
+            D=get_mongo()
+            txn=await D["payment_transactions"].find_one({"sessionId":event.session_id})
+            if not txn: raise PaymentConflict("Unknown payment session")
+            await record_checkout_failure(D,txn,event,await sc.get_checkout_status(event.session_id))
         elif event and event.payment_status == "paid":
             D = get_mongo()
             txn = await D["payment_transactions"].find_one({"sessionId":event.session_id})

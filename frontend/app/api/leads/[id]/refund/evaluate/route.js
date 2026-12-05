@@ -28,12 +28,13 @@ export async function POST(req, { params }) {
     const body = await req.json().catch(() => ({}));
 
     let proId = body.proId || await getProId(req, D);
-    if (!proId) return json({ error: 'proId required' }, 400);
+    if (typeof proId!=='string'||!proId||proId.length>128) return json({ error: 'Invalid proId' }, 400);
 
     // Only the pro who revealed or an admin can evaluate
     const actor = user;
     if (!actor) return json({ error: 'unauthorized' }, 401);
     if (actor.role !== 'admin' && actor.role !== 'subAdmin') {
+      if(actor.role!=='pro')return json({error:'forbidden'},403);
       const proProfile = await D.collection('pro_profiles').findOne({ userId: actor.id });
       if (proProfile?.id !== proId) return json({ error: 'forbidden' }, 403);
     }
@@ -65,5 +66,5 @@ export async function POST(req, { params }) {
     if (existing) return json({ ok: true, decision: existing.decision, status: existing.status, refundCredits: existing.refundCredits, reason: existing.reason, alreadyProcessed: true });
 
     return json({ ok: true, dryRun: true, ...decision, eligibleAt: decision.eligibleAt.toISOString(), leadType: score.leadType });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({ error: 'Refund evaluation unavailable' }, 503); }
 }

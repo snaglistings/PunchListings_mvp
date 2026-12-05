@@ -57,6 +57,10 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                 assert (await h.post(webhook,**signed("checkout.session.completed","unpaid"))).status_code==200
                 assert (await h.get(poll,headers=auth(t["userId"]))).json()["paymentStatus"]=="pending"
                 assert await balance()==20
+                failed=signed("checkout.session.async_payment_failed","unpaid",event_id="evt_failed_"+i)
+                assert all(r.status_code==200 for r in await asyncio.gather(*[h.post(webhook,**failed) for _ in range(8)]))
+                assert (await h.get(poll,headers=auth(t["userId"]))).json()["status"]=="payment_failed"
+                assert await balance()==20
                 e.payment_status="paid"
                 for key in md:
                     e.metadata={**md,key:"incorrect"}
@@ -66,6 +70,8 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                 e.metadata=md
                 responses=await asyncio.gather(*[h.post(webhook,**signed("checkout.session.async_payment_succeeded")) for _ in range(8)],*[h.get(poll,headers=auth(t["userId"])) for _ in range(8)])
                 assert all(r.status_code==200 for r in responses),[r.status_code for r in responses]
+                assert await balance()==30
+                assert (await h.post(webhook,**failed)).status_code==200
                 assert await balance()==30
                 assert await D["credits_transactions"].count_documents({"proId":t["proId"]})==1
                 assert await D["notifications"].count_documents({"userId":t["userId"]})==1

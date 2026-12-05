@@ -103,3 +103,22 @@ async def reconcile_payments(D):
             await fulfill_payment(D,txn)
         except Exception:
             await D["payment_transactions"].update_one({"_id":txn["_id"],"fulfillmentState":"pending"},{"$set":{"lastError":"reconciliation_required","nextAttemptAt":now+timedelta(minutes=5)},"$inc":{"attempts":1}})
+
+async def record_checkout_failure(D,txn,event,evidence):
+    """Failure is observational; never overwrite a paid transaction or release uncertain capacity."""
+    validate_session_binding(txn,evidence)
+    if evidence.payment_status=="paid":
+        return await fulfill_payment(D,txn,evidence)
+    if evidence.payment_status!="unpaid":
+        raise PaymentConflict("Unexpected unpaid status")
+    expired=event.event_type=="checkout.session.expired"
+    if evidence.status!=("expired" if expired else "complete"):
+        raise PaymentConflict("Failure evidence mismatch")
+    now=datetime.now(UTC)
+    fields={"providerFailureEvent":event.event_id,"providerFailureAt":now,"status":"expired" if expired else "payment_failed"}
+    if expired: fields.update({"paymentStatus":"expired","providerExpiredAt":now})
+    await D["payment_transactions"].update_one({"_id":txn["_id"],"paymentStatus":"unpaid"},{"$set":fields})
+    fresh=await D["payment_transactions"].find_one({"_id":txn["_id"]})
+    if expired and fresh.get("paymentStatus")=="expired" and (fresh.get("couponSnapshot") or {}).get("reservationKey"):
+        await release_reservation(D,fresh)
+    return fresh

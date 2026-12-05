@@ -122,7 +122,7 @@ class StripeCheckout:
         if not isinstance(event,dict) or type(event.get("livemode")) is not bool:
             raise ValueError("Invalid event envelope")
         event_type=event.get("type")
-        checkout_types=("checkout.session.completed","checkout.session.async_payment_succeeded")
+        checkout_types=("checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired")
         reversal_types=("charge.refunded","refund.created","refund.updated","refund.failed","charge.dispute.created","charge.dispute.updated","charge.dispute.closed","charge.dispute.funds_reinstated","charge.dispute.funds_withdrawn")
         if event_type not in checkout_types+reversal_types:
             return None
