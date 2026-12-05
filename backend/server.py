@@ -328,8 +328,14 @@ async def checkout_status(request: Request, session_id: str):
         if status.payment_status == "paid":
             await fulfill_payment(D, txn, status)
 
-        txn = await D["payment_transactions"].find_one({"sessionId": session_id}, {"_id": 0})
-        pro = await D["pro_profiles"].find_one({"id": txn["proId"]}, {"_id": 0, "password": 0}) if txn else None
+        owner = {"id": txn["proId"], "userId": actor["sub"]}
+        txn = await D["payment_transactions"].find_one(
+            {"_id": txn["_id"], "sessionId": session_id, "proId": owner["id"], "userId": owner["userId"]},
+            {"_id": 0},
+        )
+        pro = await D["pro_profiles"].find_one(owner, {"credits": 1})
+        if txn is None or pro is None:
+            return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
 
         return Response(
             content=_json.dumps({
