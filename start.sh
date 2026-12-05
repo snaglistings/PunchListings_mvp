@@ -1,6 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
+# Explicit disposable CI mode: use preinstalled dependencies and loopback listeners.
+BIND_HOST=0.0.0.0
+if [[ "${PUNCHLISTINGS_ISOLATED_SUPERVISOR:-}" == true ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${CONFIRM_ISOLATED_STAGING:-}" == true && "${PUNCHLISTINGS_START_MODE:-}" == production && "${DB_NAME:-}" =~ ^policy_staging_rollback_[0-9]+_[0-9]+$ && "${MONGO_URL:-}" == "mongodb://127.0.0.1:42491/$DB_NAME" && "${APP_ORIGIN:-}" == http://127.0.0.1:5000 && "${TWILIO_MODE:-}" == mock && "${SMS_LIVE_APPROVED:-}" == false && "${LANDING_MEDIA_STORAGE_MODE:-}" == isolated-local ]] || { echo 'Unsafe isolated supervisor configuration' >&2; exit 1; }
+  for dir in "$ROOT" "$ROOT/frontend" "$ROOT/backend"; do
+    for name in .env .env.local .env.production .env.production.local .env.development .env.development.local; do
+      [[ ! -e "$dir/$name" ]] || { echo 'Runtime dotenv refused' >&2; exit 1; }
+    done
+  done
+  [[ -d "$ROOT/frontend/.next" && -d "$ROOT/frontend/node_modules/next" ]]
+  BIND_HOST=127.0.0.1
+fi
 # Lock is held by the supervisor, not its children.
 exec 9>"$ROOT/.git/punchlistings-start.lock"
 if ! flock -n 9; then
@@ -122,10 +134,10 @@ fi
 # ── Python backend ────────────────────────────────────────────────────────────
 echo "Installing Python dependencies..."
 cd "$ROOT/backend"
-pip install -r requirements.txt --quiet 2>&1 | tail -3
+if [[ "${PUNCHLISTINGS_ISOLATED_SUPERVISOR:-}" != true ]]; then pip install -r requirements.txt --quiet 2>&1 | tail -3; fi
 
 start_backend() {
-  local -a args=(server:app --host 0.0.0.0 --port 8001)
+  local -a args=(server:app --host "$BIND_HOST" --port 8001)
   if [ "${PUNCHLISTINGS_START_MODE:-development}" != production ]; then args+=(--reload); fi
   (cd "$ROOT/backend"; exec setsid uvicorn "${args[@]}") 9>&- &
   BACKEND_PID=$!
@@ -144,7 +156,7 @@ fi
 start_frontend() {
   local mode=dev
   if [ "${PUNCHLISTINGS_START_MODE:-development}" = production ]; then mode=start; fi
-  (cd "$ROOT/frontend"; exec setsid npm run "$mode" -- -p 5000) 9>&- &
+  (cd "$ROOT/frontend"; exec setsid npm run "$mode" -- -H "$BIND_HOST" -p 5000) 9>&- &
   FRONTEND_PID=$!
   service_event "Next.js started pid=$FRONTEND_PID mode=$mode"
 }

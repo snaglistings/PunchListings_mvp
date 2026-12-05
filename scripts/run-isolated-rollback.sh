@@ -30,10 +30,10 @@ safe=(env -i "PATH=$PATH" "HOME=$RUN" "TMPDIR=$RUN" "LANG=C.UTF-8"
  "CONFIRM_ISOLATED_STAGING=true" "LANDING_MEDIA_STORAGE_MODE=isolated-local"
  "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
  "STRIPE_WEBHOOK_SECRET=" "GROQ_API_KEY=" "OPENAI_API_KEY=" "GOOGLE_AI_API_KEY=")
-front='' back=''
+front='' back='' supervisor=''
 stop_group(){ if [[ -n "$1" ]]; then kill -TERM -- "-$1" 2>/dev/null || true; wait "$1" 2>/dev/null || true; fi; }
 stop_apps(){ stop_group "$front"; stop_group "$back"; front=''; back=''; }
-cleanup(){ stop_apps; docker rm -f punchlistings-rollback-ci >/dev/null 2>&1 || true; }
+cleanup(){ if [[ -n "$supervisor" ]]; then kill -TERM "$supervisor" 2>/dev/null || true; wait "$supervisor" 2>/dev/null || true; fi; stop_apps; docker rm -f punchlistings-rollback-ci >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -92,3 +92,43 @@ code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' http://127.0.0.1:50
 [[ "$code" == 503 ]]
 start_mongo; ready; probe verify
 echo 'PASS: isolated frontend/backend restart and Mongo outage readiness/reconnection'
+
+# Run actual start.sh with real prebuilt services and the existing disposable DB.
+stop_apps
+(cd "$ROOT"; exec "${safe[@]}" GITHUB_ACTIONS=true PUNCHLISTINGS_ISOLATED_SUPERVISOR=true PUNCHLISTINGS_START_MODE=production bash "$ROOT/start.sh") >"$RUN/supervisor.log" 2>&1 & supervisor=$!
+ready; probe verify
+service_pid(){
+ sed -n "s/.*\\[supervisor\\] $1 started pid=\\([0-9][0-9]*\\).*/\\1/p" "$RUN/supervisor.log" | tail -1
+}
+terminate_child(){
+ local pid=$1
+ [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]]
+ # Only signal a process group whose leader is a direct child of our launcher.
+ [[ "$(ps -o ppid= -p "$pid" | tr -d ' ')" == "$supervisor" ]]
+ [[ "$(ps -o pgid= -p "$pid" | tr -d ' ')" == "$pid" ]]
+ kill -TERM -- "-$pid"
+}
+await_restart(){
+ local name=$1 old=$2 current
+ for i in $(seq 1 60); do
+  kill -0 "$supervisor"
+  current=$(service_pid "$name")
+  if [[ -n "$current" && "$current" != "$old" ]]; then ready; return; fi
+  sleep 1
+ done
+ return 1
+}
+old_front=$(service_pid Next.js); old_back=$(service_pid FastAPI)
+terminate_child "$old_front"; await_restart Next.js "$old_front"
+[[ "$(service_pid FastAPI)" == "$old_back" ]]; probe verify
+new_front=$(service_pid Next.js)
+terminate_child "$old_back"; await_restart FastAPI "$old_back"
+[[ "$(service_pid Next.js)" == "$new_front" ]]; probe verify
+grep -F 'Next.js restart attempt=1/3' "$RUN/supervisor.log"
+grep -F 'FastAPI restart attempt=1/3' "$RUN/supervisor.log"
+kill -TERM "$supervisor"
+status=0; wait "$supervisor" || status=$?
+supervisor=''
+[[ "$status" == 143 ]]
+[[ ! -e "$ROOT/.git/punchlistings-start.pid" ]]
+echo 'PASS: actual supervisor independently restarted real frontend and backend; fixture preserved and clean shutdown'
