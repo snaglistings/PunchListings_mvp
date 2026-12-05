@@ -108,6 +108,7 @@ export async function evaluateGuaranteePurchase(D,{leadId,proId}){
     const reveals=await D.collection('credits_transactions').find({leadId,proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
     if(reveals.length!==1||!Number.isSafeInteger(reveals[0].amount)||reveals[0].amount>=0)return {skipped:true,reason:'ambiguous purchase evidence'};
     const reveal=reveals[0];
+    if(reveal.purchaseAttempt&&!reveal.revealedAt)return {deferred:true};
 
     const events = await D.collection('lead_engagement_logs').find({ leadId, proId }).sort({ timestamp: 1 }).toArray();
     const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });
@@ -119,7 +120,7 @@ export async function evaluateGuaranteePurchase(D,{leadId,proId}){
     const decisions=D.collection('refund_decisions');
     const status=dec.decision==='manual_review'?'pending_review':'fulfillment_pending';
     // Deterministic record per lead/pro pair; never overwrite an existing decision.
-    await decisions.updateOne({_id:docId},{$setOnInsert:{id:docId,leadId,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status,createdAt:new Date()}},{upsert:true});
+    try{await decisions.updateOne({_id:docId},{$setOnInsert:{id:docId,leadId,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status,createdAt:new Date()}},{upsert:true});}catch(e){if(e.code!==11000)throw e;}
     const doc=await decisions.findOne({_id:docId});
     if(doc.status==='fulfillment_pending')await claimRefund(D,doc,{decision:doc.decision,amount:doc.refundCredits,reason:doc.reason});
     if(doc.status==='pending_review'){

@@ -24,7 +24,8 @@ export async function financialDiscrepancies(D,limit=50){
  ['payment_transactions',{fulfillmentVersion:1,fulfillmentState:'completed'},'payment'],
  ['refund_claims',{state:'completed'},'refund'],
  ['referral_redemptions',{state:'completed'},'referral'],
- ['admin_credit_adjustments',{state:'completed'},'adjustment']
+ ['admin_credit_adjustments',{state:'completed'},'adjustment'],
+ ['lead_purchase_claims',{state:'completed'},'leadPurchase']
  ];
  const {createHash}=await import('node:crypto');
  const coverage=[];
@@ -40,6 +41,7 @@ export async function financialDiscrepancies(D,limit=50){
    }else if(kind==='refund'&&r.amount>0)expected=[['refund:'+r._id,r.proId,r.amount]];
    else if(kind==='referral')expected=[['referral:'+r._id+':referee',r.profileId,r.refereeBonus],['referral:'+r._id+':referrer',r.referrerId,r.referrerBonus]];
    else if(kind==='adjustment')expected=[['admin-adjust:'+r._id,r.proId,r.amount]];
+   else if(kind==='leadPurchase'){expected=[['lead-purchase:'+r._id,r.proId,-r.cost]];if(r.bonus>0)expected.push(['lead-purchase:'+r._id+':bonus',r.proId,r.bonus]);}
    for(const [id,proId,amount] of expected){
     const tx=await D.collection('credits_transactions').findOne({_id:id},{projection:{proId:1,amount:1}});
     if(!tx||tx.proId!==proId||tx.amount!==amount)findings.push({kind:tx?'conflicting_ledger':'missing_ledger',collection,record:String(r._id),expectedId:id,proId,amount});

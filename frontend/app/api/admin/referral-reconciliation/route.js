@@ -54,9 +54,14 @@ export async function GET(req){
    {$match:{$or:[{'settlements.v.liability':{$gt:0}},{'settlements.v.overlapReview':true}]}},
    {$limit:limit},{$project:{proId:1,settlementKey:'$settlements.k',target:'$settlements.v.target',deducted:'$settlements.v.deducted',liability:'$settlements.v.liability',overlapReview:'$settlements.v.overlapReview'}}
   ]).toArray();
+  const purchaseClaims=D.collection('lead_purchase_claims');
+  const [purchasePending,purchaseCompleted,purchaseRows]=await Promise.all([
+   purchaseClaims.countDocuments({state:'pending'}),purchaseClaims.countDocuments({state:'completed'}),
+   purchaseClaims.find({state:'pending'},{projection:{_id:0,leadId:1,proId:1,cost:1,bonus:1,mode:1,createdAt:1,lastError:1,nextAttemptAt:1}}).sort({createdAt:1}).limit(limit).toArray()
+  ]);
   const discrepancies=await financialDiscrepancies(D,limit);
   const reviewHistory=await D.collection('financial_review_runs').find({},{projection:{_id:0,id:1,actorId:1,createdAt:1,findingsDetected:1,coverage:1}}).sort({createdAt:-1}).limit(20).toArray();
-  return reply({reviewHistory,discrepancies,settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
+  return reply({leadPurchases:{pending:purchasePending,completed:purchaseCompleted,rows:purchaseRows},reviewHistory,discrepancies,settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
  }catch{return reply({error:'Referral reporting unavailable'},503);}
 }
 

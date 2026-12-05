@@ -26,7 +26,7 @@ export function json(data, status = 200) {
 
 export function stripPwd(u) {
   if (!u) return u;
-  const { password, _id, ...rest } = u;
+  const { password, _id, leadPurchaseGrants, leadPurchaseSlots, leadPurchaseVersion, leadPurchaseHeldCount, paymentGrants, couponGrants, refundGrants, referralGrants, adminAdjustmentGrants, reversalSettlements, boostAccountingPending, ...rest } = u;
   return rest;
 }
 

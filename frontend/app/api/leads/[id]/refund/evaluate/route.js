@@ -54,12 +54,13 @@ export async function POST(req, { params }) {
     if(!reveals.length)return json({error:'reveal transaction not found'},404);
     if(reveals.length!==1||!Number.isSafeInteger(reveals[0].amount)||reveals[0].amount>=0)return json({error:'Purchase evidence requires review'},409);
     const reveal=reveals[0];
+    if(reveal.purchaseAttempt&&!reveal.revealedAt)return json({error:'Purchase completion pending reconciliation'},409);
 
     const events = await D.collection('lead_engagement_logs').find({ leadId: id, proId }).sort({ timestamp: 1 }).toArray();
     const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });
 
     const decision = evaluateRefund(
-      { proId, leadId: id, revealedAt: reveal.createdAt, creditCost: Math.abs(reveal.amount) },
+      { proId, leadId: id, revealedAt: reveal.revealedAt??reveal.createdAt, creditCost: Math.abs(reveal.amount) },
       events, lead, flag
     );
 

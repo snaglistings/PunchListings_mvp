@@ -107,7 +107,7 @@ async function finalizeSlot(D,c,accepted,reason){
 function rejected(reason){return conflict(reason==='insufficient'?402:reason==='lead_unavailable'?410:409,reason);}
 async function result(D,c){
  const l=await D.collection('leads').findOne(leadQuery(c)),p=await D.collection('pro_profiles').findOne(profileQuery(c));
- if(!p||!l||!l.revealedBy?.includes(c.proId))throw Error('Completed purchase evidence missing');
+ if(!p||!l||!l.revealedBy?.includes(c.proId)||l.leadPurchaseSlots?.[c._id]?.state!=='committed'||l.leadPurchaseSlots[c._id].attempt!==c.attempt)throw Error('Completed purchase evidence missing');
  return {status:200,lead:l,pro:p,cap:c.cap,claimId:c._id};
 }
 export async function completeLeadPurchase(D,c){
@@ -176,7 +176,7 @@ export async function reconcileLeadPurchases(D,evaluate){
  const due=await claims.find({state:'completed',guaranteeDueAt:{$lte:now},guaranteeEvaluatedAt:{$exists:false},$or:[{nextGuaranteeAt:{$exists:false}},{nextGuaranteeAt:{$lte:now}}]}).sort({guaranteeDueAt:1}).limit(25).toArray();
  for(const c of due){try{
   const r=await evaluate(D,{leadId:c.leadId,proId:c.proId});
-  if(r?.processed||r?.skipped)await claims.updateOne({_id:c._id,attempt:c.attempt,state:'completed'},{$set:{guaranteeEvaluatedAt:new Date()}});
+  if(r?.processed||(r?.skipped&&!r?.reason))await claims.updateOne({_id:c._id,attempt:c.attempt,state:'completed'},{$set:{guaranteeEvaluatedAt:new Date()}});
   else throw Error('Guarantee deferred');
  }catch{await claims.updateOne({_id:c._id,attempt:c.attempt,state:'completed'},{$set:{nextGuaranteeAt:new Date(+now+300000)}});}}
 }

@@ -158,7 +158,37 @@ try{
   await mkLead('lower',2);
   const low=await Promise.all(pros.slice(0,3).map(p=>purchaseLead(L,p,'lower')));
   assert.equal(low.filter(x=>x.status===200).length,2);
-  console.log('PASS: durable lead purchases, five-buyer and lower caps, manual/automatic collision, eight interrupted stages');
+  const wallet=await mkPro('wallet');await L.collection('pro_profiles').updateOne({id:wallet.id},{$set:{credits:15}});
+  await mkLead('wallet-a');await mkLead('wallet-b');
+  const competing=await Promise.all([purchaseLead(L,wallet,'wallet-a'),purchaseLead(L,wallet,'wallet-b')]);
+  assert.equal(competing.filter(x=>x.status===200).length,1);
+  assert.equal((await L.collection('pro_profiles').findOne({id:wallet.id})).credits,0);
+  const denied=competing[0].status===200?'wallet-b':'wallet-a';
+  assert.deepEqual((await L.collection('leads').findOne({id:denied})).revealedBy,[]);
+  assert.equal((await L.collection('leads').findOne({id:denied})).leadPurchaseHeldCount??0,0);
+  await L.collection('pro_profiles').updateOne({id:wallet.id},{$set:{credits:15}});
+  assert.equal((await purchaseLead(L,wallet,denied)).status,200);
+  assert.equal((await L.collection('pro_profiles').findOne({id:wallet.id})).credits,0);
+  const held=await mkPro('held');await mkLead('held');
+  const H={collection(name){const c=L.collection(name);return new Proxy(c,{get(t,k){const v=t[k];if(typeof v!=='function')return v;if(name==='leads'&&k==='updateOne')return async(...a)=>{await v.apply(t,a);throw Error('reservation acknowledgement lost');};return v.bind(t);}});}};
+  await assert.rejects(purchaseLead(H,held,'held'));
+  const reserved=await L.collection('leads').findOne({id:'held'});
+  assert.deepEqual(reserved.revealedBy,[]);assert.equal(reserved.leadPurchaseHeldCount,1);
+  assert.equal((await L.collection('pro_profiles').findOne({id:held.id})).credits,30);
+  assert.equal((await L.collection('leads').updateOne({id:'held',leadPurchaseHeldCount:{$in:[null,0]}},{$set:{status:'cancelled'}})).modifiedCount,0);
+  await reconcileLeadPurchases(L);
+  assert.deepEqual((await L.collection('leads').findOne({id:'held'})).revealedBy,[held.id]);
+  for(let stage=1;stage<=9;stage++){
+   const id='auto-lost-'+stage,p=await mkPro(id);await mkLead(id);let writes=0;
+   const W={collection(name){const c=L.collection(name);return new Proxy(c,{get(t,k){const v=t[k];if(typeof v!=='function')return v;if(!['insertOne','updateOne'].includes(k))return v.bind(t);return async(...a)=>{const out=await v.apply(t,a);if(++writes===stage)throw Error('lost automatic acknowledgement');return out;};}});}};
+   await assert.rejects(purchaseLead(W,p,id,'auto'));
+   await reconcileLeadPurchases(L);
+   assert.equal((await L.collection('pro_profiles').findOne({id:p.id})).credits,17);
+   assert.equal(await L.collection('credits_transactions').countDocuments({leadId:id,type:'auto_reveal',amount:-15}),1);
+   assert.equal(await L.collection('credits_transactions').countDocuments({leadId:id,type:'auto_match_bonus',amount:2}),1);
+   assert.deepEqual((await L.collection('leads').findOne({id})).revealedBy,[p.id]);
+  }
+  console.log('PASS: durable lead purchases, buyer caps, competing wallets, contact gating, manual/automatic collision and 17 interrupted stages');
  }finally{await L.dropDatabase();}
  await D.dropDatabase();
  console.log('PASS: real Mongo refund concurrency and six interrupted write stages');

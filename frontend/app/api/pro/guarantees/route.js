@@ -33,8 +33,8 @@ export async function GET(req) {
       const existing = await D.collection('refund_decisions').findOne({ leadId: txn.leadId, proId });
 
       const isGuaranteed = score?.leadType === 'guaranteed';
-      const decision = isGuaranteed
-        ? evaluateRefund({ proId, leadId: txn.leadId, revealedAt: txn.createdAt, creditCost: Math.abs(txn.amount) }, events, lead, flag)
+      const decision = isGuaranteed&&(!txn.purchaseAttempt||txn.revealedAt)
+        ? evaluateRefund({ proId, leadId: txn.leadId, revealedAt: txn.revealedAt??txn.createdAt, creditCost: Math.abs(txn.amount) }, events, lead, flag)
         : null;
 
       return {
@@ -42,7 +42,7 @@ export async function GET(req) {
         serviceSlug: lead.serviceSlug,
         zip: lead.zip,
         budget: lead.budget,
-        revealedAt: txn.createdAt,
+        revealedAt: txn.revealedAt??txn.createdAt,
         creditCost: Math.abs(txn.amount),
         leadType: score?.leadType ?? 'standard',
         intentScore: score?.intentScore ?? null,
