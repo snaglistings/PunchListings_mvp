@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-import {passwordResetOrigin} from '../lib/password-reset-origin.mjs';
+import {documentLinkOrigin} from '../lib/password-reset-origin.mjs';
 import {ownsPro} from '../lib/core-integrity.mjs';
 
 async function load(path, deps, env = {}) {
@@ -30,7 +30,7 @@ async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https:
  const document={id:'doc',proId:'pro',clientName:'Test',total:100};
  const D={collection:name=>({findOne:async()=>name==='pro_profiles'?{id:'pro',userId:'owner',businessName:'Fixture'}:document,updateOne:async(...args)=>writes.push(args)})};
  const api=await load('app/api/'+kind+'/[id]/send/route.js',{
-  '@/lib/password-reset-origin.mjs':{passwordResetOrigin},
+  '@/lib/password-reset-origin.mjs':{documentLinkOrigin},
   '@/lib/jwt':{getUserFromRequest:async()=>actor},
   '@/lib/core-integrity.mjs':{ownsPro},
   '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status})},
