@@ -97,6 +97,7 @@ try{
   await D.collection('payment_transactions').insertOne({id:'browser-payment-review',proId:'browser-pro-review',paymentStatus:'paid',credits:9,createdAt:new Date()});
   await D.collection('credits_transactions').insertMany([{id:'browser-refund-review',proId:'browser-pro-review',type:'refund',amount:3,createdAt:new Date()},{id:'browser-referral-review',proId:'browser-pro-review',type:'referral_bonus',amount:4,createdAt:new Date()}]);
   await D.collection('payment_transactions').insertOne({id:'browser-missing-ledger',sessionId:'browser-missing-session',fulfillmentVersion:1,fulfillmentState:'completed',proId:'browser-pro-review',credits:8});
+  await D.collection('lead_purchase_claims').insertOne({_id:'browser-lead-review',state:'pending',leadId:'browser-review-lead',proId:'browser-pro-review',cost:7,bonus:0,mode:'manual',createdAt:new Date(),nextAttemptAt:new Date(Date.now()+3600000),lastError:'reconciliation_required'});
   await page.getByRole('tab',{name:'Referral Reconciliation',exact:true}).click();
   await page.getByRole('heading',{name:'Historical review candidates'}).waitFor({timeout:30000});
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
@@ -104,6 +105,10 @@ try{
   for(const name of ['Payment reconciliation','Refund reconciliation','Administrator adjustment exceptions','Stripe reversal review','Reversal liability and overlap exceptions','Coupon reservation exceptions'])await page.getByRole('heading',{name,exact:true}).waitFor({timeout:30000});
   for(const id of ['browser-payment-review','browser-refund-review','browser-referral-review'])await page.getByText(id,{exact:true}).waitFor({timeout:30000});
   await page.getByText(/missing_ledger.*payment_transactions/).first().waitFor({timeout:30000});
+  await page.getByRole('heading',{name:'Lead purchase reconciliation',exact:true}).waitFor({timeout:30000});
+  await page.getByText(/browser-review-lead.*7 credits.*reconciliation_required/).waitFor({timeout:30000});
+  await page.getByRole('link',{name:'Export leadDebit review page (JSON)',exact:true}).waitFor({timeout:30000});
+  await page.getByRole('link',{name:'Export leadAccess review page (JSON)',exact:true}).waitFor({timeout:30000});
   await page.getByRole('button',{name:'Record review snapshot',exact:true}).click();
   await page.getByText('Review snapshot recorded',{exact:true}).waitFor({timeout:30000});
   assert.ok(await D.collection('financial_review_runs').countDocuments({actorId:fixture.accounts.admin.id})>0);

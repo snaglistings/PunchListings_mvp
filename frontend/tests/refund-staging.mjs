@@ -5,7 +5,7 @@ import {isolatedTarget} from './isolated-target.mjs';
 import vm from 'node:vm';
 import {purchaseLead,reconcileLeadPurchases} from '../lib/lead-purchase-ledger.mjs';
 import {purchaseBoost,reconcileBoosts} from '../lib/boost-ledger.mjs';
-import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor,historicalEvidence} from '../lib/financial-discrepancies.mjs';
+import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor,historicalEvidence,historicalLeadPage} from '../lib/financial-discrepancies.mjs';
 import {readFile} from 'node:fs/promises';
 import {claimRefund,reconcileRefunds,refundKey} from '../lib/refund-ledger.mjs';
 const {uri,dbName}=isolatedTarget(),client=new MongoClient(uri);
@@ -97,6 +97,19 @@ try{
   assert.ok(historical[0].reviewIssues.includes('missing_account_identifier'));
   assert.ok(historical[1].reviewIssues.includes('purchase_missing_or_ambiguous'));
   assert.equal(await I.collection('credits_transactions').countDocuments({}),before);
+  const reviewLead={id:'review-lead',revealedBy:['no-debit'],email:'private@example.invalid',phone:'private'};
+  await I.collection('leads').insertOne(reviewLead);
+  await I.collection('credits_transactions').insertOne({_id:'orphan-debit',id:'orphan-debit',leadId:'review-lead',proId:'no-access',type:'reveal',amount:-5});
+  const debits=await historicalLeadPage(I,'leadDebit'),access=await historicalLeadPage(I,'leadAccess');
+  assert.ok(debits.rows.some(r=>r.id==='orphan-debit'&&r.reviewIssues.includes('debit_without_contact_entitlement')));
+  const exception=access.rows.find(r=>r.leadId==='review-lead');
+  assert.ok(exception.entitlementExceptions.some(r=>r.proId==='no-debit'&&r.reviewIssues.includes('contact_without_unique_debit')));
+  assert.equal(exception.email,undefined);assert.equal(exception.phone,undefined);
+  assert.equal((await I.collection('leads').findOne({id:'review-lead'})).revealedBy[0],'no-debit');
+  assert.equal((await I.collection('credits_transactions').findOne({_id:'orphan-debit'})).amount,-5);
+  await I.collection('leads').createIndex({id:1},{unique:true});
+  await assert.rejects(I.collection('leads').insertOne({id:'review-lead'}),e=>e.code===11000);
+  console.log('PASS: bidirectional historical lead review and isolated lead identity uniqueness');
   console.log('PASS: isolated financial identity constraints, duplicate preservation and mixed BSON historical paging');
  }finally{await I.dropDatabase();}
  const B=client.db(dbName+'_boost_test');

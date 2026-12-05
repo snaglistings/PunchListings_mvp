@@ -2,6 +2,7 @@
  * GET /api/leads/[id]/guarantee
  * Returns full guarantee status for a lead: score, verification, type, eligibility.
  */
+import {leadCap} from '@/lib/lead-purchase-ledger.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 
@@ -23,7 +24,8 @@ export async function GET(req, { params }) {
 
     // Count active reveals (don't expose locked contacts, just the count)
     const revealCount = (lead.revealedBy || []).length;
-    const maxBuyers = score?.maxBuyers ?? 5;
+    const maxBuyers = leadCap(score);
+    const held=Number.isSafeInteger(lead.leadPurchaseHeldCount)&&lead.leadPurchaseHeldCount>=0?lead.leadPurchaseHeldCount:0;
 
     return json({
       leadId: id,
@@ -37,7 +39,7 @@ export async function GET(req, { params }) {
         phone: { sent: !!phoneVerif, verified: !!phoneVerif?.verified, at: phoneVerif?.verifiedAt },
       },
       maxBuyers,
-      buyersRemaining: Math.max(0, maxBuyers - revealCount),
+      buyersRemaining: Math.max(0, maxBuyers - revealCount - held),
       fraudFlag: !!flag,
       scoredAt: score?.updatedAt ?? score?.createdAt ?? null,
     });

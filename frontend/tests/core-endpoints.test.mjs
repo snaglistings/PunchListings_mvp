@@ -191,3 +191,5 @@ test('review snapshot requires an explicit valid operation identifier',async()=>
 });
 
 test('lead capacity is capped at five and preserves lower configured limits',()=>{assert.equal(leadPurchases.leadCap({maxBuyers:99}),5);assert.equal(leadPurchases.leadCap({maxBuyers:3}),3);assert.equal(leadPurchases.leadCap({maxBuyers:-1}),5);assert.deepEqual(leadPurchases.safeLead({id:'l',leadPurchaseSlots:{x:1},leadPurchaseHeldCount:1}),{id:'l'});});
+
+test('lead expiration is restricted to administrators before bulk mutation',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'c',role:'client'},{id:'m',role:'moderator'}]){const {api,writes}=await route('leads/expire',actor);assert.equal((await api.POST(req({}))).status,403);assert.equal((await api.GET(new Request('https://example.test/api'))).status,403);assert.equal(writes.length,0);}for(const role of ['admin','subAdmin']){const {api,writes}=await route('leads/expire',{id:'a',role});assert.equal((await api.POST(req({}))).status,200);assert.equal(writes.length,1);assert.deepEqual(JSON.parse(JSON.stringify(writes[0][1].leadPurchaseHeldCount)),{$in:[null,0]});}});

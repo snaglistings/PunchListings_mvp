@@ -5,7 +5,7 @@ export async function financialDiscrepancies(D,limit=50){
  const groups=[
  ['payment_transactions','sessionId'],['payment_transactions','id'],['credits_transactions','id'],
  ['pro_profiles','id'],['pro_profiles','userId'],['coupons','code'],['refund_decisions','id'],
- ['admin_credit_adjustments','operationId']
+ ['admin_credit_adjustments','operationId'],['leads','id']
  ];
  const indexReview=[];
  for(const [collection,field] of groups){
@@ -41,7 +41,14 @@ export async function financialDiscrepancies(D,limit=50){
    }else if(kind==='refund'&&r.amount>0)expected=[['refund:'+r._id,r.proId,r.amount]];
    else if(kind==='referral')expected=[['referral:'+r._id+':referee',r.profileId,r.refereeBonus],['referral:'+r._id+':referrer',r.referrerId,r.referrerBonus]];
    else if(kind==='adjustment')expected=[['admin-adjust:'+r._id,r.proId,r.amount]];
-   else if(kind==='leadPurchase'){expected=[['lead-purchase:'+r._id,r.proId,-r.cost]];if(r.bonus>0)expected.push(['lead-purchase:'+r._id+':bonus',r.proId,r.bonus]);}
+   else if(kind==='leadPurchase'){
+    expected=[['lead-purchase:'+r._id,r.proId,-r.cost]];if(r.bonus>0)expected.push(['lead-purchase:'+r._id+':bonus',r.proId,r.bonus]);
+    const lead=await D.collection('leads').findOne({_id:r.leadRecordId,id:r.leadId});
+    const profile=await D.collection('pro_profiles').findOne({_id:r.profileRecordId,id:r.proId,userId:r.userId});
+    const slot=lead?.leadPurchaseSlots?.[r._id],mark=profile?.leadPurchaseGrants?.[r.attempt];
+    if(!lead?.revealedBy?.includes(r.proId)||slot?.state!=='committed'||slot?.attempt!==r.attempt)findings.push({kind:'missing_contact_entitlement',collection,record:String(r._id),proId:r.proId});
+    if(mark?.state!=='accepted'||mark?.claimId!==r._id||mark?.cost!==r.cost||mark?.bonus!==r.bonus)findings.push({kind:'missing_or_conflicting_debit_marker',collection,record:String(r._id),proId:r.proId});
+   }
    for(const [id,proId,amount] of expected){
     const tx=await D.collection('credits_transactions').findOne({_id:id},{projection:{proId:1,amount:1}});
     if(!tx||tx.proId!==proId||tx.amount!==amount)findings.push({kind:tx?'conflicting_ledger':'missing_ledger',collection,record:String(r._id),expectedId:id,proId,amount});
@@ -122,4 +129,49 @@ export async function historicalEvidence(D,kind,rows){
   output.push({...row,reviewIssues:issues,reviewStatus:issues.length?'review_required':'linked_records_present'});
  }
  return output;
+}
+
+/** Bidirectional historical lead reconciliation: read-only pages, no contact PII. */
+export async function historicalLeadPage(D,kind,{after=null,limit=100}={}){
+ if(!['leadDebit','leadAccess'].includes(kind)||!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('Invalid lead review');
+ const debit=kind==='leadDebit',collection=debit?'credits_transactions':'leads';
+ const filter=debit?{type:{$in:['reveal','auto_reveal']},purchaseAttempt:{$exists:false}}:{'revealedBy.0':{$exists:true}};
+ const query=after===null?filter:{$and:[filter,{$expr:{$gt:['$_id',{$literal:after}]}}}]};
+ const projection=debit?{id:1,leadId:1,proId:1,amount:1,type:1,createdAt:1}:{id:1,revealedBy:1,leadPurchaseSlots:1,createdAt:1};
+ const docs=await D.collection(collection).find(query,{projection}).sort({_id:1}).limit(limit+1).toArray();
+ const rows=[];
+ for(const d of docs.slice(0,limit)){
+  if(debit){
+   const issues=[];
+   const valid=x=>typeof x==='string'&&x.length>0;
+   if(!valid(d.leadId)||!valid(d.proId))issues.push('missing_purchase_identity');
+   else{
+    const leads=await D.collection('leads').find({id:d.leadId},{projection:{revealedBy:1}}).limit(2).toArray();
+    if(leads.length!==1||!leads[0].revealedBy?.includes(d.proId))issues.push('debit_without_contact_entitlement');
+    const profiles=await D.collection('pro_profiles').find({id:d.proId},{projection:{_id:1}}).limit(2).toArray();
+    if(profiles.length!==1)issues.push('missing_or_ambiguous_account');
+    const matches=await D.collection('credits_transactions').find({leadId:d.leadId,proId:d.proId,type:{$in:['reveal','auto_reveal']}},{projection:{_id:1}}).limit(2).toArray();
+    if(matches.length!==1)issues.push('duplicate_or_missing_purchase_record');
+   }
+   if(!Number.isSafeInteger(d.amount)||d.amount>=0)issues.push('invalid_historical_debit');
+   rows.push({...d,reviewIssues:issues,reviewStatus:issues.length?'review_required':'linked_records_present'});
+  }else{
+   const buyers=Array.isArray(d.revealedBy)?d.revealedBy:[],issues=[];
+   if(buyers.length>5)issues.push('historical_capacity_exceeded');
+   if(new Set(buyers).size!==buyers.length)issues.push('duplicate_contact_entitlement');
+   if(buyers.some(x=>typeof x!=='string'||!x))issues.push('invalid_contact_entitlement');
+   const entitlements=[];
+   // Historical corrupt arrays may be large; expose the bound explicitly.
+   for(const proId of [...new Set(buyers)].filter(x=>typeof x==='string'&&x).slice(0,100)){
+    const matches=await D.collection('credits_transactions').find({leadId:d.id,proId,type:{$in:['reveal','auto_reveal']}},{projection:{amount:1,purchaseAttempt:1}}).limit(2).toArray();
+    const problems=[];
+    if(matches.length!==1)problems.push('contact_without_unique_debit');
+    else if(!Number.isSafeInteger(matches[0].amount)||matches[0].amount>=0)problems.push('invalid_purchase_debit');
+    if(problems.length)entitlements.push({proId,reviewIssues:problems});
+   }
+   if(buyers.length>100)issues.push('entitlement_scan_truncated');
+   rows.push({_id:d._id,leadId:d.id,buyerCount:buyers.length,createdAt:d.createdAt,reviewIssues:issues,entitlementExceptions:entitlements,reviewStatus:issues.length||entitlements.length?'review_required':'linked_records_present'});
+  }
+ }
+ return {rows,hasMore:docs.length>limit,next:docs.length>limit?docs[limit-1]._id:null};
 }

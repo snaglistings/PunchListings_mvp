@@ -46,7 +46,7 @@ export async function GET(req) {
         service: sMap[l.serviceId] || null,
         unlockCount,
         maxUnlocks: maxBuyers,
-        slotsLeft: Math.max(0, maxBuyers - unlockCount),
+        slotsLeft: Math.max(0, maxBuyers - unlockCount - (Number.isSafeInteger(l.leadPurchaseHeldCount)&&l.leadPurchaseHeldCount>=0?l.leadPurchaseHeldCount:0)),
         // Guarantee + scoring enrichment (denormalized for UI):
         leadType:        sc?.leadType    ?? l.leadType    ?? 'standard',
         isGuaranteed:    sc ? sc.leadType === 'guaranteed' : !!l.isGuaranteed,
