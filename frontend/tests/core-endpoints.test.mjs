@@ -25,6 +25,7 @@ async function route(path,actor,records={}){
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
  '@/lib/mongodb':{getDb:async()=>D},
+ '@/lib/rbac':{requireAdmin:async()=>actor?.role==='admin'?actor:null},
  '@/lib/email':{sendEmail:async()=>{}},
  '@/lib/realtime':{publishLeadEvent:()=>{}},
  '@/lib/sms':{sendLeadNotificationSms:async()=>{}},
@@ -134,6 +135,14 @@ test('referral history is private and unsafe redemption fails closed',async()=>{
   const {api,writes}=await route(path,{id:'other',role:'pro'},records);
   if(api.GET)assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);
   if(api.POST)assert.equal((await api.POST(req({proId:'p',enabled:true,credits:100}))).status,404);
+  assert.equal(writes.length,0);
+ }
+});
+
+test('referral reconciliation reporting denies non-admins',async()=>{
+ for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){
+  const {api,writes}=await route('admin/referral-reconciliation',actor);
+  assert.equal((await api.GET(new Request('https://example.test/api'))).status,403);
   assert.equal(writes.length,0);
  }
 });

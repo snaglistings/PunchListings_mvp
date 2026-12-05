@@ -96,11 +96,9 @@ class StripeCheckout:
 
     async def handle_webhook(self, body: bytes, sig: str) -> Optional[WebhookEvent]:
         s = self._client()
-        if self._webhook_secret:
-            event = s.Webhook.construct_event(body, sig, self._webhook_secret)
-        else:
-            import json
-            event = json.loads(body)
+        if not self._webhook_secret or not sig:
+            raise ValueError("Webhook signature verification required")
+        event = s.Webhook.construct_event(body, sig, self._webhook_secret)
 
         event_type = event.get("type") if isinstance(event, dict) else event["type"]
         if event_type == "checkout.session.completed":

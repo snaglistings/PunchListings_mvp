@@ -19,6 +19,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from classify import SYSTEM_PROMPT, parse_llm_response
 from policy_access import protected_native_route, policy_session
+from urllib.parse import urlsplit
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -215,6 +216,13 @@ async def create_checkout(request: Request):
         if not origin_url:
             return Response(content='{"error":"originUrl required"}', status_code=400, media_type="application/json")
 
+        configured_origin = os.environ.get("APP_ORIGIN", "").rstrip("/")
+        parsed = urlsplit(configured_origin)
+        if not configured_origin or origin_url.rstrip("/") != configured_origin or parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+            return Response(content='{"error":"trusted checkout origin required"}', status_code=400, media_type="application/json")
+        origin_url = configured_origin
+        if coupon_code:
+            return Response(content='{"error":"Coupon fulfillment temporarily unavailable"}', status_code=503, media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         host_url = origin_url.rstrip("/") + "/"
         webhook_url = f"{str(request.base_url)}api/webhook/stripe"
@@ -277,8 +285,8 @@ async def create_checkout(request: Request):
 async def checkout_status(request: Request, session_id: str):
     try:
         actor = _get_jwt_payload(request)
-        if not actor:
-            return Response(content='{"error":"authentication required"}', status_code=401, media_type="application/json")
+        if not actor or actor.get("role") != "pro":
+            return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
         D = get_mongo()
         txn = await D["payment_transactions"].find_one({"sessionId": session_id})
         if not txn or not await D["pro_profiles"].find_one({"id": txn["proId"], "userId": actor["sub"]}):
@@ -369,18 +377,19 @@ async def stripe_webhook(request: Request):
       - When STRIPE_WEBHOOK_SECRET is set, emergentintegrations.handle_webhook
         calls stripe.Webhook.construct_event(payload, signature, secret) which
         verifies the HMAC and raises on mismatch — we return 400 in that case.
-      - When unset (dev/local), library falls back to parsing the JSON payload
-        without verification. We log a warning so this is visible in prod.
+      - Missing verification configuration fails closed.
     """
     try:
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "") or None
-        if not webhook_secret:
-            logger.warning("STRIPE_WEBHOOK_SECRET not set — webhook signature NOT verified")
+        if not webhook_secret or not stripe_key:
+            return Response(content='{"error":"Webhook verification unavailable"}', status_code=503, media_type="application/json")
 
         sc = StripeCheckout(api_key=stripe_key, webhook_secret=webhook_secret, webhook_url="")
         body = await request.body()
         sig = request.headers.get("Stripe-Signature", "")
+        if not sig:
+            return Response(content='{"error":"signature required"}', status_code=400, media_type="application/json")
 
         try:
             event = await sc.handle_webhook(body, sig)
