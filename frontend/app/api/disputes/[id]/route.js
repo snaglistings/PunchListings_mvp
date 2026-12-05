@@ -1,3 +1,5 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {isAdmin,ownsPro} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { sendEmail } from '@/lib/email';
@@ -5,12 +7,16 @@ import { sendEmail } from '@/lib/email';
 const VALID_STATUSES = ['open', 'in_review', 'resolved', 'closed'];
 
 // GET /api/disputes/[id] — full dispute with timeline
-export async function GET(_req, { params }) {
+export async function GET(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
     const d = await D.collection('disputes').findOne({ id }, { projection: { _id: 0 } });
     if (!d) return json({ error: 'not found' }, 404);
+    const actor=await getUserFromRequest(req,D);
+    if(!actor)return json({error:'unauthorized'},401);
+    const pro=d.proId&&actor.role==='pro'?await D.collection('pro_profiles').findOne({id:d.proId}):null;
+    if(!isAdmin(actor)&&!(actor.role==='client'&&actor.id===d.clientId)&&!ownsPro(actor,pro))return json({error:'not found'},404);
     return json(stripPwd(d));
   } catch (err) {
     return json({ error: err.message }, 500);
@@ -50,13 +56,15 @@ async function notifyParties(D, dispute, event) {
 }
 
 // PATCH /api/disputes/[id]
-// body may include: status, resolution, adminNote, evidenceUrl, adminId
+// body may include: status, resolution, adminNote, evidenceUrl
 export async function PATCH(req, { params }) {
   try {
     const { id } = await params;
     const body = await req.json();
     const { status, resolution, adminNote, evidenceUrl, adminId } = body || {};
     const D = await db();
+    const actor=await getUserFromRequest(req,D);
+    if(!isAdmin(actor))return json({error:'forbidden'},403);
     const existing = await D.collection('disputes').findOne({ id });
     if (!existing) return json({ error: 'not found' }, 404);
 
@@ -77,7 +85,7 @@ export async function PATCH(req, { params }) {
         type: 'status_change',
         from: existing.status,
         to: status,
-        actorId: adminId || 'admin',
+        actorId: actor.id,
         at: now,
       });
     }
@@ -90,7 +98,7 @@ export async function PATCH(req, { params }) {
         id: uuidv4(),
         type: 'note',
         body: String(adminNote).trim(),
-        actorId: adminId || 'admin',
+        actorId: actor.id,
         at: now,
       });
     }
@@ -99,7 +107,7 @@ export async function PATCH(req, { params }) {
         id: uuidv4(),
         type: 'evidence',
         url: String(evidenceUrl).trim(),
-        actorId: adminId || 'admin',
+        actorId: actor.id,
         at: now,
       });
     }

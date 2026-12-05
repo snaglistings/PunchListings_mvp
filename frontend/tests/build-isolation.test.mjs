@@ -192,3 +192,12 @@ test('MongoDB shares concurrent initial connection and retries after failed star
   const [a,b]=await Promise.all([api.getDb(),api.getDb()]);
   assert.equal(a,database);assert.equal(b,database);assert.equal(constructed,2);
 });
+
+
+test('root layout uses offline system typography without Google font loader', async () => {
+ const layout=await readFile(new URL('../app/layout.js',import.meta.url),'utf8');
+ const css=await readFile(new URL('../app/globals.css',import.meta.url),'utf8');
+ assert.doesNotMatch(layout,/next\/font\/google/);
+ assert.match(css,/--font-outfit:[^;]*system-ui/);
+ assert.match(css,/--font-ibm-plex:[^;]*system-ui/);
+});

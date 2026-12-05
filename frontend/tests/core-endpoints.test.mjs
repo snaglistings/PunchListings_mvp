@@ -97,3 +97,31 @@ test('Google review import and removal deny guest and cross-account mutations',a
   assert.equal(writes.length,0);
  }
 });
+
+
+test('dispute detail rejects outsiders and administrative mutation rejects participants',async()=>{
+ const records={disputes:[{id:'d',clientId:'c',proId:'p'}],pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const actor of [null,{id:'other',role:'client'},{id:'other',role:'pro'}]){
+  const {api,writes}=await route('disputes/[id]',actor,records);
+  assert.equal((await api.GET(req({}),params('d'))).status,actor?404:401);
+  assert.equal((await api.PATCH(req({status:'closed'}),params('d'))).status,403);
+  assert.equal(writes.length,0);
+ }
+ const {api,writes}=await route('disputes/[id]',{id:'c',role:'client'},records);
+ assert.equal((await api.GET(req({}),params('d'))).status,200);
+ assert.equal((await api.PATCH(req({status:'closed'}),params('d'))).status,403);
+ assert.equal(writes.length,0);
+});
+test('dispute creation denies forged participant linkage',async()=>{
+ const records={leads:[{id:'l',clientId:'c',revealedBy:['p']}],pro_profiles:[{id:'p',userId:'owner'}]};
+ const {api,writes}=await route('disputes',{id:'other',role:'client'},records);
+ assert.equal((await api.POST(req({leadId:'l',clientId:'c',proId:'p',subject:'s',description:'d'}))).status,404);
+ assert.equal(writes.length,0);
+});
+test('referral history is private and unsafe redemption fails closed',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ const {api,writes}=await route('credits/referral',{id:'other',role:'pro'},records);
+ assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);
+ assert.equal((await api.POST(req({code:'x',newProId:'p'}))).status,503);
+ assert.equal(writes.length,0);
+});
