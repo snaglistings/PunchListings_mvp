@@ -33,6 +33,7 @@ export async function purchaseBoost(D,profile){
  return {status:200,boost:order,balance:updated.credits};
 }
 export async function reconcileBoosts(D){
- const rows=await D.collection('pro_profiles').find({boostAccountingPending:{$exists:true}}).limit(25).toArray();
- for(const p of rows){try{await completeBoost(D,p);}catch{console.warn('[boost] accounting requires reconciliation');}}
+ const now=new Date();
+ const rows=await D.collection('pro_profiles').find({boostAccountingPending:{$exists:true},$or:[{'boostAccountingPending.nextAttemptAt':{$exists:false}},{'boostAccountingPending.nextAttemptAt':{$lte:now}}]}).sort({'boostAccountingPending.activatedAt':1}).limit(25).toArray();
+ for(const p of rows){try{await completeBoost(D,p);}catch{await D.collection('pro_profiles').updateOne({id:p.id,userId:p.userId,'boostAccountingPending.id':p.boostAccountingPending?.id},{$set:{'boostAccountingPending.nextAttemptAt':new Date(now.getTime()+300000)},$inc:{'boostAccountingPending.attempts':1}});console.warn('[boost] accounting requires reconciliation');}}
 }

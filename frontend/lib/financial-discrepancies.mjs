@@ -54,3 +54,20 @@ export async function historicalPage(D,kind,{after=null,limit=100}={}){
  const rows=await D.collection(collection).find(q,{projection:{id:1,proId:1,amount:1,credits:1,sessionId:1,leadId:1,refundDecisionId:1,'meta.referredProId':1,'meta.referrerProId':1,createdAt:1}}).sort({_id:1}).limit(limit+1).toArray();
  return {rows:rows.slice(0,limit),hasMore:rows.length>limit,next:rows.length>limit?rows[limit-1]._id:null};
 }
+
+// Only supported identifier types are accepted across the HTTP boundary.
+export function encodeHistoricalCursor(id){
+ if(id===null)return null;
+ if(typeof id==='string'&&id.length<=512)return 's:'+id;
+ if(id?._bsontype==='ObjectId'&&typeof id.toHexString==='function')return 'o:'+id.toHexString();
+ throw Error('Unsupported historical identifier; export requires review');
+}
+export async function decodeHistoricalCursor(raw){
+ if(raw===null)return null;
+ if(typeof raw!=='string'||raw.length>514)throw Error('Invalid historical cursor');
+ if(raw.startsWith('s:'))return raw.slice(2);
+ if(/^o:[a-f0-9]{24}$/i.test(raw)){
+  const {ObjectId}=await import('mongodb');return new ObjectId(raw.slice(2));
+ }
+ throw Error('Invalid historical cursor');
+}

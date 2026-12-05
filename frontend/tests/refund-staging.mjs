@@ -4,7 +4,7 @@ import {MongoClient} from 'mongodb';
 import {isolatedTarget} from './isolated-target.mjs';
 import vm from 'node:vm';
 import {purchaseBoost,reconcileBoosts} from '../lib/boost-ledger.mjs';
-import {financialDiscrepancies,historicalPage} from '../lib/financial-discrepancies.mjs';
+import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor} from '../lib/financial-discrepancies.mjs';
 import {readFile} from 'node:fs/promises';
 import {claimRefund,reconcileRefunds,refundKey} from '../lib/refund-ledger.mjs';
 const {uri,dbName}=isolatedTarget(),client=new MongoClient(uri);
@@ -72,6 +72,23 @@ try{
   await I.collection('credits_transactions').insertMany([{_id:'legacy-a',type:'refund',amount:1},{_id:'legacy-b',type:'refund',amount:2}]);
   const first=await historicalPage(I,'refund',{limit:1}),second=await historicalPage(I,'refund',{limit:1,after:first.next});
   assert.equal(first.rows[0]._id,'legacy-a');assert.equal(second.rows[0]._id,'legacy-b');assert.equal(second.hasMore,false);
+  assert.equal(await decodeHistoricalCursor(encodeHistoricalCursor(first.next)),'legacy-a');
+  const {ObjectId}=await import('mongodb'),oid=new ObjectId();
+  assert.equal((await decodeHistoricalCursor(encodeHistoricalCursor(oid))).toHexString(),oid.toHexString());
+  await I.collection('credits_transactions').insertOne({_id:oid,type:'refund',amount:3});
+  const mixed=await historicalPage(I,'refund',{after:'legacy-b',limit:1});
+  assert.equal(mixed.rows[0]._id.toHexString(),oid.toHexString());
+  for(const [name,field] of [['credits_transactions','id'],['pro_profiles','id'],['pro_profiles','userId'],['coupons','code'],['refund_decisions','id'],['admin_credit_adjustments','operationId']]){
+   const c=I.collection(name);
+   await c.createIndex({[field]:1},{unique:true,partialFilterExpression:{[field]:{$type:'string'}}});
+   await c.insertOne({[field]:'unique-fixture'});
+   await assert.rejects(c.insertOne({[field]:'unique-fixture'}),e=>e.code===11000);
+   assert.equal(await c.countDocuments({[field]:'unique-fixture'}),1);
+  }
+  await I.collection('payment_reversal_events').createIndex({liveMode:1,eventId:1},{unique:true});
+  await I.collection('payment_reversal_events').insertMany([{liveMode:false,eventId:'same'},{liveMode:true,eventId:'same'}]);
+  await assert.rejects(I.collection('payment_reversal_events').insertOne({liveMode:false,eventId:'same'}),e=>e.code===11000);
+  console.log('PASS: isolated financial identity constraints, duplicate preservation and mixed BSON historical paging');
  }finally{await I.dropDatabase();}
  const B=client.db(dbName+'_boost_test');
  try{

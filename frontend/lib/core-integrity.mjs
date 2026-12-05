@@ -44,3 +44,10 @@ export function settingsPatch(body,current){
 export function publicProject(p){
  return {...pick(p,['id','title','description','date']),address:pick(p.address,['city','state','zip']),images:(Array.isArray(p.images)?p.images:[]).map(i=>pick(i,['url','before','after','title']))};
 }
+
+// Accounting markers are server-only even for the owner-facing profile.
+export function privateProfile(p){
+ const out={...p};
+ for(const key of ['password','_id','paymentGrants','couponGrants','refundGrants','referralGrants','adminAdjustmentGrants','reversalSettlements','boostAccountingPending'])delete out[key];
+ return out;
+}

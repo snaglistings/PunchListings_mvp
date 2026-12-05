@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {financialDiscrepancies} from '@/lib/financial-discrepancies.mjs';
+import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor} from '@/lib/financial-discrepancies.mjs';
 import {getDb} from '@/lib/mongodb';
 import {requireAdmin} from '@/lib/rbac';
 export const dynamic='force-dynamic';
@@ -8,6 +8,17 @@ export async function GET(req){
  try{
   const D=await getDb();
   if(!await requireAdmin(req,D))return reply({error:'forbidden'},403);
+  const params=new URL(req.url).searchParams;
+  if(params.has('historical')){
+   const kind=params.get('historical'),size=Number(params.get('limit')||100);
+   if(!['payment','referral','refund'].includes(kind)||!Number.isSafeInteger(size)||size<1||size>100)return reply({error:'Invalid historical export request'},400);
+   let after;try{after=await decodeHistoricalCursor(params.get('after'));}catch{return reply({error:'Invalid historical cursor'},400);}
+   const page=await historicalPage(D,kind,{after,limit:size});
+   const next=encodeHistoricalCursor(page.next);
+   const nextParams=new URLSearchParams({historical:kind,limit:String(size)});
+   if(next!==null)nextParams.set('after',next);
+   return reply({kind,rows:page.rows,hasMore:page.hasMore,next, nextUrl:next===null?null:'/api/admin/referral-reconciliation?'+nextParams.toString(),notice:'Read-only historical candidates; not a consistent point-in-time snapshot or certified balances.'});
+  }
   const claims=D.collection('referral_redemptions');
   const raw=Number(new URL(req.url).searchParams.get('limit')||50);
   const limit=Number.isSafeInteger(raw)?Math.max(1,Math.min(100,raw)):50;

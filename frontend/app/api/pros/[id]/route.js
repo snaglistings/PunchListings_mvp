@@ -1,6 +1,6 @@
 import {professionalVerification} from '@/lib/account-verification.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
-import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile} from '@/lib/core-integrity.mjs';
+import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile,privateProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd, homeProScore } from '@/lib/api-helpers';
 
 export async function GET(req, { params }) {
@@ -25,7 +25,7 @@ export async function GET(req, { params }) {
     ]);
 
     return json({
-      ...(await ownedProfile(D,await actorFrom(req,D),id)?stripPwd(professionalVerification(pro)):publicProfile(pro)),
+      ...(await ownedProfile(D,await actorFrom(req,D),pro.id)&& (await actorFrom(req,D))?.id===pro.userId?privateProfile(professionalVerification(pro)):publicProfile(pro)),
       industry,
       skills,
       reviews: reviews.map(r=>({id:r.id,rating:r.rating,comment:r.comment,authorName:r.authorName,createdAt:r.createdAt,source:r.source})),
@@ -66,8 +66,8 @@ export async function PUT(req, { params }) {
     }
 
     await D.collection('pro_profiles').updateOne({ id:owner.id,userId:owner.userId }, { $set: update });
-    const pro = await D.collection('pro_profiles').findOne({ id:owner.id });
-    return json({ ok: true, pro: { ...stripPwd(professionalVerification(pro)), homeProScore: homeProScore(pro) } });
+    const pro = await D.collection('pro_profiles').findOne({ id:owner.id,userId:owner.userId });
+    return json({ ok: true, pro: { ...privateProfile(professionalVerification(pro)), homeProScore: homeProScore(pro) } });
   } catch (err) {
     return json({ error: err.message }, 500);
   }
@@ -88,7 +88,8 @@ export async function PATCH(req, { params }) {
     const pro = await D.collection('pro_profiles').findOne({ id });
     if (!pro) return json({ error: 'pro not found' }, 404);
 
-    if(!await ownedProfile(D,await actorFrom(req,D),id))return json({error:'forbidden'},403);
+    const actor=await actorFrom(req,D);
+    if(actor?.role!=='pro'||actor.id!==pro.userId)return json({error:'forbidden'},403);
     const patch = {};
 
     // ── industryId ───────────────────────────────────────────────────────
@@ -134,9 +135,9 @@ export async function PATCH(req, { params }) {
     if (!Object.keys(patch).length) return json({ error: 'no valid fields to update (accepted: industryId, skillIds)' }, 422);
 
     patch.updatedAt = new Date();
-    await D.collection('pro_profiles').updateOne({ id }, { $set: patch });
+    await D.collection('pro_profiles').updateOne({ id,userId:pro.userId }, { $set: patch });
 
-    const updated = await D.collection('pro_profiles').findOne({ id });
+    const updated = await D.collection('pro_profiles').findOne({ id,userId:pro.userId });
     const [industry, skills] = await Promise.all([
       updated.industryId
         ? D.collection('industries').findOne({ id: updated.industryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
@@ -148,7 +149,7 @@ export async function PATCH(req, { params }) {
 
     return json({
       ok: true,
-      pro: { ...stripPwd(professionalVerification(updated)), industry, skills, homeProScore: homeProScore(updated) },
+      pro: { ...privateProfile(professionalVerification(updated)), industry, skills, homeProScore: homeProScore(updated) },
     });
   } catch (err) {
     return json({ error: err.message }, 500);
