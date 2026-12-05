@@ -50,8 +50,10 @@ export async function POST(req, { params }) {
     if (!(lead.revealedBy || []).includes(proId)) return json({ error: 'lead not revealed by this pro' }, 403);
 
     // Get reveal record
-    const reveal = await D.collection('credits_transactions').findOne({ leadId: id, proId, type: { $in: ['reveal', 'auto_reveal'] } });
-    if (!reveal) return json({ error: 'reveal transaction not found' }, 404);
+    const reveals=await D.collection('credits_transactions').find({leadId:id,proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
+    if(!reveals.length)return json({error:'reveal transaction not found'},404);
+    if(reveals.length!==1||!Number.isSafeInteger(reveals[0].amount)||reveals[0].amount>=0)return json({error:'Purchase evidence requires review'},409);
+    const reveal=reveals[0];
 
     const events = await D.collection('lead_engagement_logs').find({ leadId: id, proId }).sort({ timestamp: 1 }).toArray();
     const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });

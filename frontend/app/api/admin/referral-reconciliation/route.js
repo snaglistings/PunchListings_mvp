@@ -1,5 +1,4 @@
-import {randomUUID} from 'node:crypto';
-import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor} from '@/lib/financial-discrepancies.mjs';
+import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor,historicalEvidence} from '@/lib/financial-discrepancies.mjs';
 import {getDb} from '@/lib/mongodb';
 import {requireAdmin} from '@/lib/rbac';
 export const dynamic='force-dynamic';
@@ -17,7 +16,8 @@ export async function GET(req){
    const next=encodeHistoricalCursor(page.next);
    const nextParams=new URLSearchParams({historical:kind,limit:String(size)});
    if(next!==null)nextParams.set('after',next);
-   return reply({kind,rows:page.rows,hasMore:page.hasMore,next, nextUrl:next===null?null:'/api/admin/referral-reconciliation?'+nextParams.toString(),notice:'Read-only historical candidates; not a consistent point-in-time snapshot or certified balances.'});
+   const rows=await historicalEvidence(D,kind,page.rows);
+   return reply({kind,rows,hasMore:page.hasMore,next, nextUrl:next===null?null:'/api/admin/referral-reconciliation?'+nextParams.toString(),notice:'Read-only historical candidates; not a consistent point-in-time snapshot or certified balances.'});
   }
   const claims=D.collection('referral_redemptions');
   const raw=Number(new URL(req.url).searchParams.get('limit')||50);
@@ -66,9 +66,15 @@ export async function POST(req){
   const D=await getDb(),actor=await requireAdmin(req,D);
   if(!actor)return reply({error:'forbidden'},403);
   const body=await req.json().catch(()=>null);
-  if(body?.action!=='snapshot')return reply({error:'invalid action'},400);
-  const report=await financialDiscrepancies(D,100),id=randomUUID();
-  await D.collection('financial_review_runs').insertOne({_id:id,id,actorId:actor.id,createdAt:new Date(),version:1,...report});
+  if(body?.action!=='snapshot'||typeof body.operationId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.operationId))return reply({error:'invalid action or operation identifier'},400);
+  const id=body.operationId.toLowerCase(),runs=D.collection('financial_review_runs');
+  let saved=await runs.findOne({_id:id});
+  if(!saved){
+   const report=await financialDiscrepancies(D,100);
+   try{await runs.updateOne({_id:id},{$setOnInsert:{id,actorId:actor.id,createdAt:new Date(),version:1,...report}},{upsert:true});}catch(e){if(e.code!==11000)throw e;}
+   saved=await runs.findOne({_id:id});
+  }
+  if(!saved||saved.actorId!==actor.id)return reply({error:'Conflicting review identifier'},409);
   return reply({ok:true,id});
  }catch{return reply({error:'Review snapshot unavailable'},503);}
 }

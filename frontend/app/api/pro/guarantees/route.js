@@ -4,6 +4,7 @@
 import { db, json } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import { evaluateRefund } from '@/lib/guarantee';
+import {ownedProfile} from '@/lib/core-integrity.mjs';
 
 export async function GET(req) {
   try {
@@ -12,13 +13,11 @@ export async function GET(req) {
     if (!user) return json({ error: 'unauthorized' }, 401);
 
     const { searchParams } = new URL(req.url);
-    let proId = searchParams.get('proId');
-
-    if (!proId) {
-      const p = await D.collection('pro_profiles').findOne({ userId: user.id });
-      proId = p?.id;
-    }
-    if (!proId) return json({ error: 'proId not found' }, 404);
+    const requested=searchParams.get('proId')||user.id;
+    if(typeof requested!=='string'||!requested||requested.length>128)return json({error:'Invalid profile identifier'},400);
+    const profile=await ownedProfile(D,user,requested);
+    if(!profile)return json({error:'not found'},404);
+    const proId=profile.id;
 
     // All guaranteed leads this pro has revealed
     const revealTxns = await D.collection('credits_transactions').find({
@@ -27,7 +26,7 @@ export async function GET(req) {
 
     const results = await Promise.all(revealTxns.map(async txn => {
       const lead  = await D.collection('leads').findOne({ id: txn.leadId });
-      if (!lead) return null;
+      if(!lead||!Array.isArray(lead.revealedBy)||!lead.revealedBy.includes(proId)||!Number.isSafeInteger(txn.amount)||txn.amount>=0)return null;
       const score = await D.collection('lead_scores').findOne({ leadId: txn.leadId });
       const events= await D.collection('lead_engagement_logs').find({ leadId: txn.leadId, proId }).toArray();
       const flag  = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });
@@ -72,5 +71,5 @@ export async function GET(req) {
     };
 
     return json({ ok: true, leads: rows, stats });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({error:'Guarantee summary unavailable'},503); }
 }

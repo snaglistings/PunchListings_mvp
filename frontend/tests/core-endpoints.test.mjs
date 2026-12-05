@@ -170,3 +170,20 @@ test('financial review snapshot rejects non-admins before writes',async()=>{for(
 test('historical review cursor preserves literal values and rejects unsupported categories',async()=>{let query;const D={collection:()=>({find:q=>{query=q;return {sort(){return this},limit(){return this},async toArray(){return [{_id:'a'},{_id:'b'}]}}}})};const result=await discrepancies.historicalPage(D,'refund',{after:'$literal-id',limit:1});assert.deepEqual(query.$and[1],{$expr:{$gt:['$_id',{$literal:'$literal-id'}]}});assert.equal(result.next,'a');assert.equal(result.hasMore,true);await assert.rejects(discrepancies.historicalPage(D,'__proto__'));});
 
 test('historical export rejects unauthorized and invalid requests',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){const {api,writes}=await route('admin/referral-reconciliation',actor);assert.equal((await api.GET(new Request('https://example.test/api?historical=payment'))).status,403);assert.equal(writes.length,0);}const {api,writes}=await route('admin/referral-reconciliation',{id:'a',role:'admin'});assert.equal((await api.GET(new Request('https://example.test/api?historical=invalid'))).status,400);assert.equal((await api.GET(new Request('https://example.test/api?historical=refund&after=invalid'))).status,400);assert.equal(writes.length,0);});
+
+test('professional activity and guarantee history enforce account ownership before financial reads',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const path of ['pro/activity','pro/guarantees']){
+  for(const [actor,status] of [[null,401],[{id:'foreign',role:'pro'},404],[{id:'owner',role:'client'},404]]){
+   const {api,writes}=await route(path,actor,records);
+   assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,status);
+   assert.equal(writes.length,0);
+  }
+ }
+});
+test('review snapshot requires an explicit valid operation identifier',async()=>{
+ const {api,writes}=await route('admin/referral-reconciliation',{id:'a',role:'admin'});
+ assert.equal((await api.POST(req({action:'snapshot'}))).status,400);
+ assert.equal((await api.POST(req({action:'snapshot',operationId:{$ne:null}}))).status,400);
+ assert.equal(writes.length,0);
+});

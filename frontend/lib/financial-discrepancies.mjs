@@ -5,7 +5,7 @@ export async function financialDiscrepancies(D,limit=50){
  const groups=[
  ['payment_transactions','sessionId'],['payment_transactions','id'],['credits_transactions','id'],
  ['pro_profiles','id'],['pro_profiles','userId'],['coupons','code'],['refund_decisions','id'],
- ['admin_credit_adjustments','operationId'],['payment_reversal_events','eventId']
+ ['admin_credit_adjustments','operationId']
  ];
  const indexReview=[];
  for(const [collection,field] of groups){
@@ -15,6 +15,11 @@ export async function financialDiscrepancies(D,limit=50){
   indexReview.push({collection,field,unique:indexes.some(i=>i.unique&&Object.keys(i.key).length===1&&i.key[field]===1),duplicateGroups:duplicates.length,truncated:duplicates.length===bounded});
   for(const r of duplicates)findings.push({kind:'duplicate_identity',collection,field,record:r._id,count:r.count});
  }
+ const reversalCollection=D.collection('payment_reversal_events');
+ const modeDuplicates=await reversalCollection.aggregate([{$match:{eventId:{$type:'string',$ne:''},liveMode:{$type:'bool'}}},{$group:{_id:{liveMode:'$liveMode',eventId:'$eventId'},count:{$sum:1}}},{$match:{count:{$gt:1}}},{$sort:{count:-1,'_id.liveMode':1,'_id.eventId':1}},{$limit:bounded}],{maxTimeMS:5000}).toArray();
+ const reversalIndexes=await reversalCollection.listIndexes().toArray().catch(e=>{if(e.code===26)return [];throw e;});
+ indexReview.push({collection:'payment_reversal_events',field:'liveMode,eventId',unique:reversalIndexes.some(i=>i.unique&&Object.keys(i.key).length===2&&i.key.liveMode===1&&i.key.eventId===1),duplicateGroups:modeDuplicates.length,truncated:modeDuplicates.length===bounded});
+ for(const r of modeDuplicates)findings.push({kind:'duplicate_identity',collection:'payment_reversal_events',field:'liveMode,eventId',record:(r._id.liveMode?'live:':'test:')+r._id.eventId,count:r.count});
  const checks=[
  ['payment_transactions',{fulfillmentVersion:1,fulfillmentState:'completed'},'payment'],
  ['refund_claims',{state:'completed'},'refund'],
@@ -51,7 +56,7 @@ export async function historicalPage(D,kind,{after=null,limit=100}={}){
  const [collection,filter]=filters[kind];
  const cursorFilter={$expr:{$gt:['$_id',{$literal:after}]}};
  const q=after===null?filter:{$and:[filter,cursorFilter]};
- const rows=await D.collection(collection).find(q,{projection:{id:1,proId:1,amount:1,credits:1,sessionId:1,leadId:1,refundDecisionId:1,'meta.referredProId':1,'meta.referrerProId':1,createdAt:1}}).sort({_id:1}).limit(limit+1).toArray();
+ const rows=await D.collection(collection).find(q,{projection:{id:1,proId:1,amount:1,amountCents:1,currency:1,liveMode:1,paymentStatus:1,credits:1,sessionId:1,leadId:1,refundDecisionId:1,'meta.referredProId':1,'meta.referrerProId':1,createdAt:1}}).sort({_id:1}).limit(limit+1).toArray();
  return {rows:rows.slice(0,limit),hasMore:rows.length>limit,next:rows.length>limit?rows[limit-1]._id:null};
 }
 
@@ -70,4 +75,49 @@ export async function decodeHistoricalCursor(raw){
   const {ObjectId}=await import('mongodb');return new ObjectId(raw.slice(2));
  }
  throw Error('Invalid historical cursor');
+}
+
+// Historical comparison is intentionally conservative: missing evidence is not
+// permission to write or a certification that the original transaction was valid.
+export async function historicalEvidence(D,kind,rows){
+ const output=[];
+ for(const row of rows){
+  const issues=[];
+  const validPro=typeof row.proId==='string'&&row.proId.length>0;
+  if(!validPro)issues.push('missing_account_identifier');
+  else{
+   const matches=await D.collection('pro_profiles').find({id:row.proId},{projection:{_id:1}}).limit(2).toArray();
+   if(matches.length!==1)issues.push('account_missing_or_ambiguous');
+  }
+  if(kind==='payment'){
+   if(typeof row.sessionId!=='string'||!row.sessionId)issues.push('missing_provider_session');
+   if(!Number.isSafeInteger(row.credits)||row.credits<=0)issues.push('invalid_credit_quantity');
+   issues.push('external_provider_evidence_required');
+  }else if(kind==='refund'){
+   if(!Number.isSafeInteger(row.amount)||row.amount<=0)issues.push('invalid_refund_amount');
+   if(typeof row.leadId!=='string'||!row.leadId||!validPro)issues.push('missing_purchase_link');
+   else{
+    const q={leadId:row.leadId,proId:row.proId};
+    const reveals=await D.collection('credits_transactions').find({...q,type:{$in:['reveal','auto_reveal']}},{projection:{amount:1}}).limit(2).toArray();
+    if(reveals.length!==1||!Number.isSafeInteger(reveals[0].amount)||reveals[0].amount>=0)issues.push('purchase_missing_or_ambiguous');
+    else if(row.amount> -reveals[0].amount)issues.push('refund_exceeds_purchase');
+    const decisions=await D.collection('refund_decisions').find({...q,status:'applied'},{projection:{refundCredits:1,id:1}}).limit(2).toArray();
+    if(decisions.length!==1||decisions[0].refundCredits!==row.amount||(row.refundDecisionId&&decisions[0].id!==row.refundDecisionId))issues.push('decision_missing_or_conflicting');
+    const duplicate=await D.collection('credits_transactions').find({...q,type:'refund'},{projection:{_id:1}}).limit(2).toArray();
+    if(duplicate.length>1)issues.push('multiple_refund_records');
+   }
+  }else if(kind==='referral'){
+   if(!Number.isSafeInteger(row.amount)||row.amount<=0)issues.push('invalid_referral_amount');
+   const referrer=row.meta?.referrerProId,referee=row.meta?.referredProId;
+   if(!validPro||Boolean(referrer)===Boolean(referee)||typeof(referrer||referee)!=='string'||(referrer||referee)===row.proId)issues.push('referral_link_missing_or_invalid');
+   else{
+    const counterpart=referrer?{proId:referrer,'meta.referredProId':row.proId}:{proId:referee,'meta.referrerProId':row.proId};
+    const matches=await D.collection('credits_transactions').find({type:'referral_bonus',...counterpart},{projection:{amount:1}}).limit(2).toArray();
+    if(matches.length!==1||!Number.isSafeInteger(matches[0].amount)||matches[0].amount<=0)issues.push('counterpart_missing_or_ambiguous');
+    issues.push('historical_award_policy_requires_review');
+   }
+  }else throw Error('Unsupported category');
+  output.push({...row,reviewIssues:issues,reviewStatus:issues.length?'review_required':'linked_records_present'});
+ }
+ return output;
 }

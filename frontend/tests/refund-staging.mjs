@@ -4,7 +4,7 @@ import {MongoClient} from 'mongodb';
 import {isolatedTarget} from './isolated-target.mjs';
 import vm from 'node:vm';
 import {purchaseBoost,reconcileBoosts} from '../lib/boost-ledger.mjs';
-import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor} from '../lib/financial-discrepancies.mjs';
+import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor,historicalEvidence} from '../lib/financial-discrepancies.mjs';
 import {readFile} from 'node:fs/promises';
 import {claimRefund,reconcileRefunds,refundKey} from '../lib/refund-ledger.mjs';
 const {uri,dbName}=isolatedTarget(),client=new MongoClient(uri);
@@ -88,6 +88,14 @@ try{
   await I.collection('payment_reversal_events').createIndex({liveMode:1,eventId:1},{unique:true});
   await I.collection('payment_reversal_events').insertMany([{liveMode:false,eventId:'same'},{liveMode:true,eventId:'same'}]);
   await assert.rejects(I.collection('payment_reversal_events').insertOne({liveMode:false,eventId:'same'}),e=>e.code===11000);
+  const modeReport=await financialDiscrepancies(I);
+  assert.ok(modeReport.indexReview.some(r=>r.collection==='payment_reversal_events'&&r.field==='liveMode,eventId'&&r.unique&&r.duplicateGroups===0));
+  assert.ok(!modeReport.findings.some(r=>r.collection==='payment_reversal_events'));
+  const before=await I.collection('credits_transactions').countDocuments({});
+  const historical=await historicalEvidence(I,'refund',[{_id:'legacy-a',amount:1},{_id:'legacy-b',proId:'missing',leadId:'unknown',amount:2}]);
+  assert.ok(historical[0].reviewIssues.includes('missing_account_identifier'));
+  assert.ok(historical[1].reviewIssues.includes('purchase_missing_or_ambiguous'));
+  assert.equal(await I.collection('credits_transactions').countDocuments({}),before);
   console.log('PASS: isolated financial identity constraints, duplicate preservation and mixed BSON historical paging');
  }finally{await I.dropDatabase();}
  const B=client.db(dbName+'_boost_test');

@@ -1,10 +1,11 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import {Card} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 export default function ReferralReconciliationTab(){
  const [snapshot,setSnapshot]=useState(''),[recording,setRecording]=useState(false);
- async function record(){setRecording(true);setSnapshot('');try{const r=await fetch('/api/admin/referral-reconciliation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'snapshot'})});if(!r.ok)throw Error();setSnapshot('Review snapshot recorded');await load();}catch{setSnapshot('Review snapshot unavailable');}finally{setRecording(false);}}
+ const pendingReview=useRef(null),reviewBusy=useRef(false);
+ async function record(){if(reviewBusy.current)return;reviewBusy.current=true;setRecording(true);setSnapshot('');try{const operationId=pendingReview.current||(pendingReview.current=crypto.randomUUID());const r=await fetch('/api/admin/referral-reconciliation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'snapshot',operationId})});if(!r.ok)throw Error();pendingReview.current=null;setSnapshot('Review snapshot recorded');await load();}catch{setSnapshot('Review snapshot unavailable');}finally{reviewBusy.current=false;setRecording(false);}}
  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  async function load(){setLoading(true);setError('');try{const r=await fetch('/api/admin/referral-reconciliation',{cache:'no-store'});if(!r.ok)throw Error();setData(await r.json());}catch{setError('Reconciliation report unavailable');setData(null);}finally{setLoading(false);}}
  useEffect(()=>{load();},[]);

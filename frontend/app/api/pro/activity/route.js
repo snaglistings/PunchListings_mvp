@@ -1,18 +1,20 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
+import { db, json } from '@/lib/api-helpers';
+import {getUserFromRequest} from '@/lib/jwt';
+import {ownedProfile} from '@/lib/core-integrity.mjs';
 
 // GET /api/pro/activity?proId=xxx&limit=60
 // Derives activity stream from existing collections (no separate collection needed)
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const proId = searchParams.get('proId');
-    const limit = Math.min(100, parseInt(searchParams.get('limit') || '60', 10));
-    if (!proId) return json({ error: 'proId required' }, 400);
-
-    const D = await db();
-    await D.collection('credits_transactions').createIndex({ proId: 1, createdAt: -1 }).catch(() => {});
-    await D.collection('invoices').createIndex({ proId: 1, createdAt: -1 }).catch(() => {});
-    await D.collection('quotes').createIndex({ proId: 1, createdAt: -1 }).catch(() => {});
+    const requested=searchParams.get('proId');
+    const raw=Number(searchParams.get('limit')||60);
+    if(!requested||requested.length>128||!Number.isSafeInteger(raw)||raw<1||raw>100)return json({error:'Invalid activity request'},400);
+    const limit=raw,D=await db(),actor=await getUserFromRequest(req,D);
+    if(!actor)return json({error:'unauthorized'},401);
+    const profile=await ownedProfile(D,actor,requested);
+    if(!profile)return json({error:'not found'},404);
+    const proId=profile.id;
     const [txns, invoices, quotes] = await Promise.all([
       D.collection('credits_transactions').find({ proId }).sort({ createdAt: -1 }).limit(40).toArray(),
       D.collection('invoices').find({ proId }).sort({ createdAt: -1 }).limit(20).toArray(),
@@ -89,6 +91,6 @@ export async function GET(req) {
     events.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return json(events.slice(0, limit));
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({error:'Activity unavailable'},503);
   }
 }
