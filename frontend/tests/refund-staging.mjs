@@ -216,6 +216,21 @@ try{
    assert.equal((await L.collection('pro_profiles').findOne({id:p.id})).credits,17+amount);
    assert.equal(await L.collection('credits_transactions').countDocuments({leadId:id,type:'refund',amount}),1);
   }
+  const dup=await mkPro('net-ambiguous-owner');await mkLead('net-ambiguous-owner');
+  assert.equal((await purchaseLead(L,dup,'net-ambiguous-owner','auto')).status,200);
+  const duplicateDoc={id:'refund:'+refundKey('net-ambiguous-owner',dup.id),leadId:'net-ambiguous-owner',proId:dup.id,status:'pending_review'};
+  await L.collection('refund_decisions').insertOne(duplicateDoc);
+  await L.collection('pro_profiles').insertOne({id:dup.id,userId:'unrelated-refund-owner',credits:40});
+  await assert.rejects(claimRefund(L,duplicateDoc,{decision:'admin_full',amount:13,reason:'ambiguous owner'}),/ambiguous/);
+  assert.equal(await L.collection('refund_claims').countDocuments({leadId:duplicateDoc.leadId}),0);
+  assert.equal((await L.collection('pro_profiles').findOne({id:dup.id,userId:dup.userId})).credits,17);
+  assert.equal((await L.collection('pro_profiles').findOne({userId:'unrelated-refund-owner'})).credits,40);
+  const badBonus=await mkPro('net-conflicting-bonus');await mkLead('net-conflicting-bonus');
+  assert.equal((await purchaseLead(L,badBonus,'net-conflicting-bonus','auto')).status,200);
+  await L.collection('credits_transactions').updateOne({leadId:'net-conflicting-bonus',type:'auto_match_bonus'},{$set:{amount:3}});
+  await assert.rejects(refundBasis(L,'net-conflicting-bonus',badBonus.id),/promotional evidence/);
+  assert.equal((await L.collection('pro_profiles').findOne({id:badBonus.id})).credits,17);
+  console.log('PASS: net refund rejects ambiguous account and conflicting bonus without financial writes');
   const hist=await mkPro('historical-auto');await mkLead('historical-auto');
   await L.collection('credits_transactions').insertMany([{leadId:'historical-auto',proId:hist.id,type:'auto_reveal',amount:-15},{leadId:'historical-auto',proId:hist.id,type:'auto_match_bonus',amount:1.5}]);
   await assert.rejects(refundBasis(L,'historical-auto',hist.id));
