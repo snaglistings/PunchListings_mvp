@@ -1,3 +1,4 @@
+import {safeLead} from '@/lib/lead-purchase-ledger.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import { v4 as uuidv4 } from 'uuid';
@@ -26,10 +27,8 @@ export async function PATCH(req, { params }) {
       // Idempotent: already cancelled → success without re-notifying
       if (lead.status === 'cancelled') return json({ ok: true });
 
-      await D.collection('leads').updateOne(
-        { id },
-        { $set: { status: 'cancelled', cancelledAt: new Date() } }
-      );
+      const cancelled=await D.collection('leads').updateOne({id,status:{$ne:'cancelled'},leadPurchaseHeldCount:{$in:[null,0]}},{$set:{status:'cancelled',cancelledAt:new Date()}});
+      if(cancelled.modifiedCount!==1)return json({error:'Purchase pending or lead changed; retry'},409);
       // Notify pros who already revealed this lead (only on first cancel)
       const revealedBy = lead.revealedBy || [];
       if (revealedBy.length > 0) {
@@ -59,7 +58,7 @@ export async function PATCH(req, { params }) {
 
     // Atomic lock: update only succeeds when revealedBy is still empty
     const result = await D.collection('leads').updateOne(
-      { id, $or: [{ revealedBy: { $exists: false } }, { revealedBy: { $size: 0 } }] },
+      { id,status:{$nin:['cancelled','closed','expired']},leadPurchaseHeldCount:{$in:[null,0]},$or: [{ revealedBy: { $exists: false } }, { revealedBy: { $size: 0 } }] },
       { $set: { ...update, updatedAt: new Date() } }
     );
 
@@ -68,7 +67,7 @@ export async function PATCH(req, { params }) {
     }
 
     const updated = await D.collection('leads').findOne({ id });
-    return json({ ok: true, lead: stripPwd(updated) });
+    return json({ ok: true, lead: safeLead(updated) });
   } catch (err) {
     return json({ error: err.message }, 500);
   }

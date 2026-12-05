@@ -48,6 +48,6 @@ export function publicProject(p){
 // Accounting markers are server-only even for the owner-facing profile.
 export function privateProfile(p){
  const out={...p};
- for(const key of ['password','_id','paymentGrants','couponGrants','refundGrants','referralGrants','adminAdjustmentGrants','reversalSettlements','boostAccountingPending'])delete out[key];
+ for(const key of ['password','_id','paymentGrants','couponGrants','refundGrants','referralGrants','adminAdjustmentGrants','reversalSettlements','boostAccountingPending','leadPurchaseGrants'])delete out[key];
  return out;
 }

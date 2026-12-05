@@ -26,41 +26,7 @@ export function bootQueueWorkers() {
   registerWorker('email:dispatch',async (job) => { return { provider: 'mock', sent: true, ...job.data }; });
 
   // ── guarantee:evaluate — runs for a single {leadId, proId} pair ──────────
-  registerWorker('guarantee:evaluate', async (job) => {
-    const { leadId, proId } = job.data;
-    const D = await getDb();
-
-    const lead  = await D.collection('leads').findOne({ id: leadId });
-    const score = await D.collection('lead_scores').findOne({ leadId });
-    if (!lead || score?.leadType !== 'guaranteed') return { skipped: true };
-
-    // Idempotency guard
-    const done = await D.collection('refund_decisions').findOne({ leadId, proId, status: { $in: ['applied', 'denied','pending_review'] } });
-    if (done) return { skipped: true, alreadyProcessed: true };
-
-    if(!Array.isArray(lead.revealedBy)||!lead.revealedBy.includes(proId))return {skipped:true,reason:'not purchased'};
-    const reveals=await D.collection('credits_transactions').find({leadId,proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
-    if(reveals.length!==1||!Number.isSafeInteger(reveals[0].amount)||reveals[0].amount>=0)return {skipped:true,reason:'ambiguous purchase evidence'};
-    const reveal=reveals[0];
-
-    const events = await D.collection('lead_engagement_logs').find({ leadId, proId }).sort({ timestamp: 1 }).toArray();
-    const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });
-    const dec    = evaluateRefund({ proId, leadId, revealedAt: reveal.createdAt, creditCost: Math.abs(reveal.amount) }, events, lead, flag);
-
-    if (!dec.readyToProcess) return { deferred: true, eligibleAt: dec.eligibleAt };
-
-    const docId='refund:'+refundKey(leadId,proId);
-    const decisions=D.collection('refund_decisions');
-    const status=dec.decision==='manual_review'?'pending_review':'fulfillment_pending';
-    // Deterministic record per lead/pro pair; never overwrite an existing decision.
-    await decisions.updateOne({_id:docId},{$setOnInsert:{id:docId,leadId,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status,createdAt:new Date()}},{upsert:true});
-    const doc=await decisions.findOne({_id:docId});
-    if(doc.status==='fulfillment_pending')await claimRefund(D,doc,{decision:doc.decision,amount:doc.refundCredits,reason:doc.reason});
-    if(doc.status==='pending_review'){
-      await D.collection('notifications').updateOne({_id:docId+':review'},{$setOnInsert:{id:docId+':review',userId:'ADMIN_BROADCAST',type:'guarantee_review',title:'Guarantee refund needs review',body:'A guarantee refund requires review.',link:'/admin/dashboard',read:false,createdAt:new Date()}},{upsert:true});
-    }
-    return { processed: true, decision: dec.decision, refundCredits: dec.refundCredits };
-  });
+  registerWorker('guarantee:evaluate',async job=>evaluateGuaranteePurchase(await getDb(),job.data));
 
   // ── guarantee:abuse-check — runs for a pro or client ─────────────────────
   registerWorker('guarantee:abuse-check', async (job) => {
@@ -126,4 +92,38 @@ export function bootQueueWorkers() {
       return { leadId, leadType, intentScore, hps };
     } catch (e) { return { error: e.message }; }
   });
+}
+
+export async function evaluateGuaranteePurchase(D,{leadId,proId}){
+
+    const lead  = await D.collection('leads').findOne({ id: leadId });
+    const score = await D.collection('lead_scores').findOne({ leadId });
+    if (!lead || score?.leadType !== 'guaranteed') return { skipped: true };
+
+    // Idempotency guard
+    const done = await D.collection('refund_decisions').findOne({ leadId, proId, status: { $in: ['applied', 'denied','pending_review'] } });
+    if (done) return { skipped: true, alreadyProcessed: true };
+
+    if(!Array.isArray(lead.revealedBy)||!lead.revealedBy.includes(proId))return {skipped:true,reason:'not purchased'};
+    const reveals=await D.collection('credits_transactions').find({leadId,proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
+    if(reveals.length!==1||!Number.isSafeInteger(reveals[0].amount)||reveals[0].amount>=0)return {skipped:true,reason:'ambiguous purchase evidence'};
+    const reveal=reveals[0];
+
+    const events = await D.collection('lead_engagement_logs').find({ leadId, proId }).sort({ timestamp: 1 }).toArray();
+    const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });
+    const dec    = evaluateRefund({ proId, leadId, revealedAt: reveal.revealedAt??reveal.createdAt, creditCost: Math.abs(reveal.amount) }, events, lead, flag);
+
+    if (!dec.readyToProcess) return { deferred: true, eligibleAt: dec.eligibleAt };
+
+    const docId='refund:'+refundKey(leadId,proId);
+    const decisions=D.collection('refund_decisions');
+    const status=dec.decision==='manual_review'?'pending_review':'fulfillment_pending';
+    // Deterministic record per lead/pro pair; never overwrite an existing decision.
+    await decisions.updateOne({_id:docId},{$setOnInsert:{id:docId,leadId,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status,createdAt:new Date()}},{upsert:true});
+    const doc=await decisions.findOne({_id:docId});
+    if(doc.status==='fulfillment_pending')await claimRefund(D,doc,{decision:doc.decision,amount:doc.refundCredits,reason:doc.reason});
+    if(doc.status==='pending_review'){
+      await D.collection('notifications').updateOne({_id:docId+':review'},{$setOnInsert:{id:docId+':review',userId:'ADMIN_BROADCAST',type:'guarantee_review',title:'Guarantee refund needs review',body:'A guarantee refund requires review.',link:'/admin/dashboard',read:false,createdAt:new Date()}},{upsert:true});
+    }
+    return { processed: true, decision: dec.decision, refundCredits: dec.refundCredits };
 }

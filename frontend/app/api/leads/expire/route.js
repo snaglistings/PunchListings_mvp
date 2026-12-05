@@ -14,6 +14,7 @@ export async function POST(req) {
       {
         status: { $in: ['new', 'active'] },
         createdAt: { $lt: cutoff },
+        leadPurchaseHeldCount:{$in:[null,0]},
       },
       { $set: { status: 'expired', expiredAt: new Date() } }
     );

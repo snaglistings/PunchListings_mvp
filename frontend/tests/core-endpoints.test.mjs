@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import * as leadPurchases from '../lib/lead-purchase-ledger.mjs';
 import * as discrepancies from '../lib/financial-discrepancies.mjs';
 import * as boost from '../lib/boost-ledger.mjs';
 import * as refund from '../lib/refund-ledger.mjs';
@@ -23,6 +24,7 @@ async function route(path,actor,records={}){
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/lead-purchase-ledger.mjs':leadPurchases,
  '@/lib/referral-ledger.mjs':referral,
  '@/lib/refund-ledger.mjs':refund,
  '@/lib/boost-ledger.mjs':boost,
@@ -187,3 +189,5 @@ test('review snapshot requires an explicit valid operation identifier',async()=>
  assert.equal((await api.POST(req({action:'snapshot',operationId:{$ne:null}}))).status,400);
  assert.equal(writes.length,0);
 });
+
+test('lead capacity is capped at five and preserves lower configured limits',()=>{assert.equal(leadPurchases.leadCap({maxBuyers:99}),5);assert.equal(leadPurchases.leadCap({maxBuyers:3}),3);assert.equal(leadPurchases.leadCap({maxBuyers:-1}),5);assert.deepEqual(leadPurchases.safeLead({id:'l',leadPurchaseSlots:{x:1},leadPurchaseHeldCount:1}),{id:'l'});});

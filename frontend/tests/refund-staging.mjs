@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {MongoClient} from 'mongodb';
 import {isolatedTarget} from './isolated-target.mjs';
 import vm from 'node:vm';
+import {purchaseLead,reconcileLeadPurchases} from '../lib/lead-purchase-ledger.mjs';
 import {purchaseBoost,reconcileBoosts} from '../lib/boost-ledger.mjs';
 import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor,historicalEvidence} from '../lib/financial-discrepancies.mjs';
 import {readFile} from 'node:fs/promises';
@@ -120,6 +121,45 @@ try{
   }
   console.log('PASS: isolated boost concurrency and four interrupted accounting stages');
  }finally{await B.dropDatabase();}
+ const L=client.db(dbName+'_lead_purchase_test');
+ try{
+  const mkLead=async(id,cap=5)=>{await L.collection('leads').insertOne({id,status:'active',revealedBy:[],creditCost:15,serviceSlug:'plumbing',lat:33.7,lng:-84.4});await L.collection('lead_scores').insertOne({leadId:id,maxBuyers:cap});};
+  const mkPro=async(id)=>{const p={id,userId:'u-'+id,credits:30,lat:33.7,lng:-84.4,services:['plumbing'],autoMatch:{enabled:true,radiusMiles:20,maxCreditCost:20}};await L.collection('pro_profiles').insertOne(p);return p;};
+  await mkLead('cap',99);
+  const pros=await Promise.all(Array.from({length:12},(_,i)=>mkPro('p'+i)));
+  const calls=await Promise.all(pros.map(p=>purchaseLead(L,p,'cap')));
+  assert.equal(calls.filter(r=>r.status===200).length,5);
+  assert.equal((await L.collection('leads').findOne({id:'cap'})).revealedBy.length,5);
+  assert.equal(await L.collection('credits_transactions').countDocuments({leadId:'cap',type:'reveal'}),5);
+  for(const p of pros){const l=await L.collection('leads').findOne({id:'cap'});assert.equal((await L.collection('pro_profiles').findOne({id:p.id})).credits,l.revealedBy.includes(p.id)?15:30);}
+  await mkLead('same');const same=await mkPro('same');
+  const repeated=await Promise.all(Array.from({length:12},()=>purchaseLead(L,same,'same')));
+  assert.ok(repeated.every(r=>r.status===200));
+  assert.equal((await L.collection('pro_profiles').findOne({id:same.id})).credits,15);
+  assert.equal(await L.collection('credits_transactions').countDocuments({leadId:'same'}),1);
+  await mkLead('auto');const auto=await mkPro('auto');
+  await Promise.all([purchaseLead(L,auto,'auto','auto'),purchaseLead(L,auto,'auto','manual')]);
+  const autoTx=await L.collection('credits_transactions').find({leadId:'auto'}).toArray();
+  const debit=autoTx.find(x=>['auto_reveal','reveal'].includes(x.type));
+  assert.equal(autoTx.filter(x=>['auto_reveal','reveal'].includes(x.type)).length,1);
+  assert.equal((await L.collection('pro_profiles').findOne({id:auto.id})).credits,debit.type==='auto_reveal'?17:15);
+  for(let stage=1;stage<=8;stage++){
+   const id='lost-'+stage,p=await mkPro(id);await mkLead(id);
+   let writes=0;
+   const W={collection(name){const c=L.collection(name);return new Proxy(c,{get(target,k){const v=target[k];if(typeof v!=='function')return v;if(!['insertOne','updateOne'].includes(k))return v.bind(target);return async(...args)=>{const out=await v.apply(target,args);if(++writes===stage)throw Error('lost acknowledgement');return out;};}});}};
+   await assert.rejects(purchaseLead(W,p,id));
+   await reconcileLeadPurchases(L);await reconcileLeadPurchases(L);
+   assert.equal((await L.collection('pro_profiles').findOne({id:p.id})).credits,15);
+   const l=await L.collection('leads').findOne({id});assert.deepEqual(l.revealedBy,[p.id]);assert.equal(l.leadPurchaseHeldCount,0);
+   assert.equal(await L.collection('credits_transactions').countDocuments({leadId:id,type:'reveal'}),1);
+   assert.equal(await L.collection('notifications').countDocuments({userId:p.userId}),1);
+   assert.equal((await L.collection('lead_purchase_claims').findOne({leadId:id,proId:p.id})).state,'completed');
+  }
+  await mkLead('lower',2);
+  const low=await Promise.all(pros.slice(0,3).map(p=>purchaseLead(L,p,'lower')));
+  assert.equal(low.filter(x=>x.status===200).length,2);
+  console.log('PASS: durable lead purchases, five-buyer and lower caps, manual/automatic collision, eight interrupted stages');
+ }finally{await L.dropDatabase();}
  await D.dropDatabase();
  console.log('PASS: real Mongo refund concurrency and six interrupted write stages');
 }finally{await client.close();}

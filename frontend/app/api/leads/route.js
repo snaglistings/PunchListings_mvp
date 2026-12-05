@@ -1,3 +1,4 @@
+import {purchaseLead,safeLead,leadCap} from '@/lib/lead-purchase-ledger.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd, milesBetween } from '@/lib/api-helpers';
@@ -38,9 +39,9 @@ export async function GET(req) {
     return json(leads.map(l => {
       const unlockCount = (l.revealedBy || []).length;
       const sc = scoreMap[l.id] || null;
-      const maxBuyers = sc?.maxBuyers ?? MAX_UNLOCKS;
+      const maxBuyers = leadCap(sc);
       return {
-        ...(canSeeLead(actor,l,pro)?stripPwd(l):publicLead(l)),
+        ...(canSeeLead(actor,l,pro)?safeLead(l):publicLead(l)),
         revealedBy:isAdmin(actor)||ownsJob(actor,l)?l.revealedBy:(pro&&l.revealedBy?.includes(pro.id)?[pro.id]:[]),
         service: sMap[l.serviceId] || null,
         unlockCount,
@@ -147,42 +148,12 @@ export async function POST(req) {
       })
       .sort((a, b) => (b.pro.rating || 0) - (a.pro.rating || 0)); // highest-rated first
 
-    if (eligible.length > 0) {
-      autoPro = eligible[0].pro;
-      const cost = pricing.adjustedCost;
-      const bonus = Math.round(cost * 0.10 * 100) / 100; // 10% refund bonus
-
-      // 1) Deduct full cost
-      await D.collection('pro_profiles').updateOne({ id: autoPro.id }, { $inc: { credits: -cost } });
-      // 2) Refund 10% as bonus
-      await D.collection('pro_profiles').updateOne({ id: autoPro.id }, { $inc: { credits: bonus } });
-      // 3) Mark lead revealed + assigned
-      await D.collection('leads').updateOne(
-        { id: leadId },
-        { $addToSet: { revealedBy: autoPro.id }, $set: { status: 'revealed', assignedProId: autoPro.id, autoMatched: true } }
-      );
-      // 4) Transactions
-      await D.collection('credits_transactions').insertMany([
-        { id: uuidv4(), proId: autoPro.id, leadId, amount: -cost, type: 'auto_reveal', createdAt: new Date() },
-        { id: uuidv4(), proId: autoPro.id, leadId, amount: bonus, type: 'auto_match_bonus', note: '10% auto-match refund', createdAt: new Date() },
-      ]);
-      // 5) Notify pro
-      await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: autoPro.userId, type: 'lead_auto_matched',
-        title: 'Auto-matched lead!',
-        body: `${body.name || 'Client'} · ${serviceSlug || 'service'} near ${body.zip} · Contact unlocked (10% refund applied)`,
-        link: '/pro/dashboard?tab=leads', read: false, createdAt: new Date()
-      });
-      // 6) Mock SMS
-      const proUser = await D.collection('users').findOne({ id: autoPro.userId });
-      if (proUser?.phone) {
-        await sendLeadNotificationSms({
-          phone: proUser.phone,
-          proName: autoPro.ownerName || autoPro.businessName,
-          serviceSlug: serviceSlug || 'home service',
-          zip: body.zip || autoPro.zip,
-        }).catch(() => {});
-      }
+    if(eligible.length>0){
+      // Both manual and automatic purchases use the same durable accounting.
+      try{
+        const purchase=await purchaseLead(D,eligible[0].pro,leadId,'auto');
+        if(purchase.status===200)autoPro=eligible[0].pro;
+      }catch{console.warn('[lead] automatic purchase pending reconciliation');}
     }
 
     // ── Standard pool notifications (for non-auto-matched pros) ──────
@@ -274,7 +245,7 @@ export async function POST(req) {
       publishLeadEvent({
         type: 'lead_assigned',
         proId: autoPro.id,
-        lead: stripPwd(await D.collection('leads').findOne({ id: leadId })),
+        lead: publicLead(await D.collection('leads').findOne({ id: leadId })),
         autoMatched: true,
       });
       await pushQueue.add({
@@ -310,8 +281,8 @@ export async function POST(req) {
       zip:         body.zip || '',
       budget:      body.budget || '',
       timing:      body.timing || 'Flexible',
-      status:      autoPro ? 'assigned' : 'open',
-      assignedProId: autoPro?.id || null,
+      status:      'open',
+      assignedProId: null,
       leadId,
       createdAt:   new Date(),
     });
@@ -319,7 +290,7 @@ export async function POST(req) {
     const finalLead = await D.collection('leads').findOne({ id: leadId });
     return json({
       ok: true,
-      lead: stripPwd(finalLead),
+      lead: safeLead(finalLead),
       autoMatched: !!autoPro,
       autoMatchedPro: autoPro ? { id: autoPro.id, businessName: autoPro.businessName, rating: autoPro.rating } : null,
     });

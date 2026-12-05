@@ -1,3 +1,5 @@
+import {reconcileLeadPurchases} from './lead-purchase-ledger.mjs';
+import {evaluateGuaranteePurchase} from './queue-bootstrap.js';
 import {reconcileBoosts} from './boost-ledger.mjs';
 import {reconcileAdjustments} from './admin-adjustment-ledger.mjs';
 import {reconcileRefunds} from './refund-ledger.mjs';
@@ -15,6 +17,7 @@ export function bootReferralRecovery(){
    try{await reconcileRefunds(await getDb());}catch{console.warn('[refund] reconciliation pass unavailable');}
    try{await reconcileAdjustments(await getDb());}catch{console.warn('[adjustments] reconciliation pass unavailable');}
    try{await reconcileBoosts(await getDb());}catch{console.warn('[boost] reconciliation pass unavailable');}
+   try{await reconcileLeadPurchases(await getDb(),evaluateGuaranteePurchase);}catch{console.warn('[lead purchase] reconciliation pass unavailable');}
    setTimeout(run,60000).unref();
   }
  };

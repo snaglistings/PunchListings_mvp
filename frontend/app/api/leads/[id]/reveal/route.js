@@ -1,93 +1,19 @@
-import {getUserFromRequest as actorFrom} from '@/lib/jwt';
-import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
-import { db, json, stripPwd } from '@/lib/api-helpers';
-import { v4 as uuidv4 } from 'uuid';
-import { sendLeadNotificationSms } from '@/lib/sms';
-import { publishLeadEvent } from '@/lib/realtime';
-import { getQueue } from '@/lib/queue';
-import { SLA } from '@/lib/guarantee';
-
-
-// Default cap when the lead has no score yet.
-const DEFAULT_MAX_UNLOCKS = 5;
-
-export async function POST(req, { params }) {
-  try {
-    const { id } = await params;
-    const body = await req.json();
-    const { proId } = body;
-    const D = await db();
-    const pro = await ownedProfile(D,await actorFrom(req,D),proId);
-    if(!pro||pro.id!==proId)return json({error:'forbidden'},403);
-    const settings = await D.collection('settings').findOne({ id: 'global' });
-    const lead = await D.collection('leads').findOne({ id });
-    if (!lead) return json({ error: 'lead not found' }, 404);
-    // Reject cancelled leads before any credit/pro check — client has withdrawn the request
-    if (lead.status === 'cancelled') return json({ error: 'lead has been cancelled by the client', cancelled: true }, 410);
-    if (!pro) return json({ error: 'pro not found' }, 404);
-    // Use lead snapshot creditCost (risk-adjusted at creation), then service-level, then global default
-    const svc = lead.serviceId ? await D.collection('services').findOne({ id: lead.serviceId }) : null;
-    const cost = lead.creditCost ?? svc?.creditCost ?? settings?.leadCost ?? 5;
-    if ((pro.credits || 0) < cost) return json({ error: 'not enough credits', needed: cost, balance: pro.credits || 0 }, 402);
-    if ((lead.revealedBy || []).includes(proId))
-      return json({ ok: true, alreadyRevealed: true, lead: stripPwd(lead), pro: stripPwd(pro) });
-
-    // Resolve the lead's max-buyers cap from its score (falls back to default).
-    const leadScore = await D.collection('lead_scores').findOne({ leadId: id });
-    const MAX_UNLOCKS = leadScore?.maxBuyers ?? DEFAULT_MAX_UNLOCKS;
-
-    // Refuse new reveals once the lead has hit the cap (status='closed').
-    if (lead.status === 'closed' || (lead.revealedBy || []).length >= MAX_UNLOCKS) {
-      return json({ error: 'lead is closed (max unlocks reached)', closed: true }, 409);
-    }
-    await D.collection('pro_profiles').updateOne({ id: proId }, { $inc: { credits: -cost } });
-
-    // Compute next unlock count to decide if we should close
-    const nextCount = (lead.revealedBy || []).length + 1;
-    const nextStatus = nextCount >= MAX_UNLOCKS ? 'closed' : 'revealed';
-    await D.collection('leads').updateOne(
-      { id },
-      { $addToSet: { revealedBy: proId }, $set: { status: nextStatus, ...(nextStatus === 'closed' ? { closedAt: new Date() } : {}) } }
-    );
-    const updatedPro = await D.collection('pro_profiles').findOne({ id: proId });
-    const updatedLead = await D.collection('leads').findOne({ id });
-    await D.collection('credits_transactions').insertOne({ id: uuidv4(), proId, leadId: id, amount: -cost, type: 'reveal', createdAt: new Date() });
-
-    // Automatic grants require verified payment; legacy mock recharge disabled.
-
-    // Mock SMS: notify pro that they've unlocked a lead contact
-    const proUser = await D.collection('users').findOne({ id: pro.userId });
-    if (proUser?.phone || updatedLead?.phone) {
-      await sendLeadNotificationSms({
-        phone: proUser?.phone || '+14045550000',
-        proName: pro.ownerName || pro.businessName,
-        serviceSlug: updatedLead?.serviceSlug || 'home service',
-        zip: updatedLead?.zip || pro.zip
-      }).catch(() => {});
-    }
-
-    const finalPro = await D.collection('pro_profiles').findOne({ id: proId });
-
-    // Realtime: notify other matched pros that the lead has a new unlock,
-    // and broadcast a close event when the cap is hit.
-    publishLeadEvent({
-      type: nextStatus === 'closed' ? 'lead_closed' : 'lead_revealed',
-      proId, // the pro who just unlocked — UI may use this to dedupe
-      lead: stripPwd(updatedLead),
-      unlockCount: nextCount,
-      slotsLeft: Math.max(0, MAX_UNLOCKS - nextCount),
-    });
-
-    // ── Guaranteed leads: schedule automatic refund evaluation 73h after reveal ──
-    // The worker is idempotent and a no-op for non-guaranteed leads.
-    if (leadScore?.leadType === 'guaranteed') {
-      getQueue('guarantee:evaluate')
-        .add({ leadId: id, proId }, { delayMs: SLA.EVAL_DELAY_MS })
-        .catch(() => {});
-    }
-
-    return json({ ok: true, pro: stripPwd(finalPro), lead: stripPwd(updatedLead), unlockCount: nextCount, closed: nextStatus === 'closed' });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+import {getUserFromRequest} from '@/lib/jwt';
+import {ownedProfile,privateProfile,publicLead} from '@/lib/core-integrity.mjs';
+import {db,json} from '@/lib/api-helpers';
+import {purchaseLead,safeLead} from '@/lib/lead-purchase-ledger.mjs';
+import {publishLeadEvent} from '@/lib/realtime';
+export async function POST(req,{params}){
+ try{
+  const {id}=await params,body=await req.json().catch(()=>null),proId=body?.proId;
+  if(typeof proId!=='string'||!proId||proId.length>128)return json({error:'Invalid professional identifier'},400);
+  const D=await db(),pro=await ownedProfile(D,await getUserFromRequest(req,D),proId);
+  if(!pro||pro.id!==proId)return json({error:'forbidden'},403);
+  const r=await purchaseLead(D,pro,id);
+  if(r.status!==200)return json({error:r.error,closed:r.status===409},r.status);
+  const count=r.lead.revealedBy.length,closed=r.lead.status==='closed';
+  if(r.lead.status==='cancelled')return json({error:'lead has been cancelled',cancelled:true},410);
+  publishLeadEvent({type:closed?'lead_closed':'lead_revealed',proId,lead:publicLead(r.lead),unlockCount:count,slotsLeft:Math.max(0,r.cap-count)});
+  return json({ok:true,alreadyRevealed:!!r.alreadyRevealed,pro:privateProfile(r.pro),lead:safeLead(r.lead),unlockCount:count,closed});
+ }catch{return json({error:'Purchase outcome unavailable; retry the same lead'},503);}
 }
