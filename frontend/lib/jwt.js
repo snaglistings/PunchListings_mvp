@@ -59,7 +59,7 @@ export async function getSessionUser(req, db) {
   const payload = verifyToken(token);
   if (!payload || payload.type !== 'access') return null;
   const user = await db.collection('users').findOne({ id: payload.sub }, { projection: { _id: 0, password: 0 } });
-  if (!user) return null;
+  if (!user || (user.status != null && user.status !== 'active')) return null;
   // Invalidate sessions when tokenVersion bumps (e.g., after password reset)
   if ((user.tokenVersion || 0) !== (payload.tv || 0)) return null;
   return user;

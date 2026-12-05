@@ -15,7 +15,7 @@ export async function GET(req, { params }) {
     if(isAdmin(actor)||ownsJob(actor,job)||(job.assignedProId&&await ownedProfile(D,actor,job.assignedProId)))return json(stripPwd(job));
     return job.status==='open'?json(publicJob(job)):json({error:'not found'},404);
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Job operation failed' }, 500);
   }
 }
 
@@ -38,11 +38,17 @@ export async function PATCH(req, { params }) {
     if(!ownsJob(await actorFrom(req,D),job))return json({error:'forbidden'},403);
     if(!['accepted','hired','completed','cancelled','open','assigned'].includes(status))return json({error:'invalid status'},400);
     if(proId&&(typeof proId!=='string'||!await D.collection('pro_profiles').findOne({id:proId})))return json({error:'invalid professional'},400);
+    if (['completed','cancelled'].includes(job.status)) return json({error:'Job closed'},409);
+    if (status === 'completed' && (!['assigned','accepted','hired','in_progress'].includes(job.status) || !job.assignedProId || (proId && proId!==job.assignedProId))) return json({error:'Completion requires an existing assigned job'},409);
+    if (job.assignedProId && proId && proId!==job.assignedProId) return json({error:'Cannot change assigned professional'},409);
+    if (['assigned','accepted','hired'].includes(status) && !(proId||job.assignedProId)) return json({error:'Professional required'},400);
+    if (status==='open' && job.assignedProId) return json({error:'Assigned job cannot be reopened'},409);
     const patch = { status };
     if (proId) patch.assignedProId = proId;
     if (status === 'completed') patch.completedAt = new Date();
     if (status === 'cancelled') patch.cancelledAt = new Date();
-    await D.collection('jobs').updateOne({ id }, { $set: patch });
+    const changed=await D.collection('jobs').updateOne({id,clientId:job.clientId,status:job.status,assignedProId:job.assignedProId??null},{$set:patch});
+    if(!changed.matchedCount)return json({error:'Job changed; reload'},409);
 
     // ── Hire event ────────────────────────────────────────────────────────
     if (HIRE_STATUSES.has(status)) {
@@ -89,7 +95,7 @@ export async function PATCH(req, { params }) {
     const updated = await D.collection('jobs').findOne({ id });
     return json({ ok: true, job: stripPwd(updated) });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Job operation failed' }, 500);
   }
 }
 
@@ -106,11 +112,12 @@ export async function DELETE(req, { params }) {
       return json({ error: `cannot cancel a ${job.status} job` }, 400);
     }
 
-    await D.collection('jobs').updateOne(
-      { id },
+    const cancelled=await D.collection('jobs').updateOne(
+      { id,clientId:job.clientId,status:job.status,assignedProId:job.assignedProId??null },
       { $set: { status: 'cancelled', cancelledAt: new Date() } }
     );
 
+    if(!cancelled.matchedCount)return json({error:'Job changed; reload'},409);
     // Notify assigned pro (if any)
     const notifs = [];
     if (job.assignedProId) {
@@ -135,6 +142,6 @@ export async function DELETE(req, { params }) {
     const updated = await D.collection('jobs').findOne({ id });
     return json({ ok: true, job: stripPwd(updated) });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Job operation failed' }, 500);
   }
 }

@@ -42,7 +42,7 @@ export async function POST(req) {
     const hash = user?.password || DUMMY_HASH;
     const passwordOk = bcrypt.compareSync(password || '', hash);
 
-    const credentialsOk = !!user && passwordOk;
+    const credentialsOk = !!user && passwordOk && (user.status == null || user.status === 'active');
     // Allow subAdmin and moderator users to login via the admin login page
     const ADMIN_ROLES = ['admin', 'subAdmin', 'moderator'];
     const roleOk = !role || (user && (user.role === role || (role === 'admin' && ADMIN_ROLES.includes(user.role))));
