@@ -1,3 +1,4 @@
+import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {v4 as uuid} from 'uuid';
@@ -36,6 +37,7 @@ export async function POST(req){
    if(!lead||(actor.role==='client'?lead.clientId!==actor.id:!Array.isArray(lead.revealedBy)||!lead.revealedBy.includes(pro.id)))return json({error:'Invalid lead association'},403);
   }
   const appointments=D.collection('appointments'),slots=D.collection('schedule_slots');
+  return await withCalendarLock(D,pro?.id||'client:'+actor.id,async()=>{
   if(pro){
    const rows=await appointments.find({proId:pro.id,date,status:{$nin:['cancelled','declined','rejected']}}).toArray();
    if(rows.some(a=>a.startTime<end&&startTime<(a.endTime||a.startTime)))return json({error:'Time slot conflicts with an existing appointment'},409);
@@ -43,12 +45,13 @@ export async function POST(req){
   const appt={id:uuid(),proId:pro?.id||null,clientId:effectiveClientId,clientName:name,slotId:slotId||null,leadId:leadId||null,jobId:jobId||null,date,startTime,endTime:end,service:String(service||'').slice(0,200),notes:String(notes||'').slice(0,2000),status:'pending',alarm:alarm?{enabled:alarm.enabled,minutesBefore:alarm.minutesBefore}:{enabled:false,minutesBefore:30},createdAt:new Date(),updatedAt:new Date()};
   if(slotId){
    if(!pro)return json({error:'Slot requires professional'},400);
-   const claim=await slots.updateOne({id:slotId,proId:pro.id,date,startTime,endTime:end,isBooked:false},{$set:{isBooked:true,appointmentId:appt.id}});
+   const claim=await slots.updateOne({id:slotId,proId:pro.id,date,startTime,endTime:end,isBooked:false},{$set:{isBooked:true,appointmentId:appt.id,bookingClaim:{createdAt:new Date(),appointmentId:appt.id}}});
    if(!claim.matchedCount)return json({error:'Slot unavailable or does not match'},409);
   }
   // On ambiguous insertion failure retain the claim; never make a potentially
   // committed appointment's slot available to another customer.
   await appointments.insertOne(appt);
+  if(slotId)await slots.updateOne({id:slotId,appointmentId:appt.id},{$unset:{bookingClaim:1}});
   const notices=[];
   if(pro)notices.push({userId:pro.userId,title:'Appointment request',link:'/pro/dashboard?tab=schedule'});
   if(effectiveClientId)notices.push({userId:effectiveClientId,title:'Appointment booked',link:'/client/dashboard?tab=appointments'});
@@ -56,5 +59,6 @@ export async function POST(req){
   // SMS deferred until consent and verified delivery are approved. No browser
   // supplied or hard-coded fallback destination is ever used.
   return json({ok:true,appointment:stripPwd(appt)});
+  },()=>json({error:'Calendar busy or requires reconciliation'},409));
  }catch{return json({error:'Appointment creation could not be confirmed; reload before retrying'},500);}
 }

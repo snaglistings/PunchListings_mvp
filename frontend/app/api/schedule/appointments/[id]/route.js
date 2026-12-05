@@ -1,3 +1,4 @@
+import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {v4 as uuid} from 'uuid';
@@ -8,6 +9,7 @@ export async function PATCH(req,{params}){
   if(!actor)return json({error:'unauthorized'},401);
   const col=D.collection('appointments'),a=await col.findOne({id}),role=await appointmentRole(D,actor,a);
   if(!role)return json({error:'not found'},404);
+  return await withCalendarLock(D,a.proId||'client:'+actor.id,async()=>{
   if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request'},400);
   const {status,date,startTime,endTime,notes,jobId,alarm}=body;
   const changeTime=['date','startTime','endTime'].some(k=>Object.hasOwn(body,k));
@@ -47,5 +49,6 @@ export async function PATCH(req,{params}){
    if(recipient)await D.collection('notifications').insertOne({id:uuid(),userId:recipient,type:'appointment',title:'Appointment updated',body:'Open your schedule to review the change.',link:role==='client'?'/pro/dashboard?tab=schedule':'/client/dashboard?tab=appointments',read:false,createdAt:new Date()}).catch(()=>{});
   }
   return json({ok:true,appointment:stripPwd(await col.findOne({id,proId:a.proId??null,clientId:a.clientId??null}))});
+  },()=>json({error:'Calendar busy or requires reconciliation'},409));
  }catch{return json({error:'Appointment operation failed'},500);}
 }

@@ -1,3 +1,4 @@
+import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {v4 as uuid} from 'uuid';
@@ -22,9 +23,11 @@ export async function POST(req){
   const {proId,date,startTime,endTime}=body||{};
   const pro=await ownCalendar(D,actor,proId);if(!pro)return json({error:'forbidden'},403);
   if(!validWindow(date,startTime,endTime))return json({error:'Invalid slot time'},400);
+  return await withCalendarLock(D,pro.id,async()=>{
   const col=D.collection('schedule_slots'),rows=await col.find({proId:pro.id,date}).toArray();
   if(rows.some(s=>s.startTime<endTime&&startTime<s.endTime))return json({error:'Slot overlaps existing slot'},409);
   const slot={id:uuid(),proId:pro.id,date,startTime,endTime,isBooked:false,appointmentId:null,createdAt:new Date(),updatedAt:new Date()};
   await col.insertOne(slot);return json({ok:true,slot:stripPwd(slot)});
+  },()=>json({error:'Calendar busy or requires reconciliation'},409));
  }catch{return json({error:'Slot creation failed'},500);}
 }

@@ -18,7 +18,7 @@ async function fixture(path,actor,options={}){
  deleteOne:async q=>{const i=rows.findIndex(d=>match(d,q));if(i<0)return {deletedCount:0};writes.push({name,method:'delete',q});rows.splice(i,1);return {deletedCount:1};}
  };}};
  const context=vm.createContext({URL,Response,Date});
- const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':security,uuid:{v4:()=> 'fixture-'+writes.length}};
+ const deps={'@/lib/calendar-lock.mjs':{withCalendarLock:async(D,key,work)=>work()},'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':security,uuid:{v4:()=> 'fixture-'+writes.length}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/schedule/'+path+'/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v)},{context}));await m.evaluate();
  return {writes,reads,slots,appointments,call:(method,body={},query='')=>m.namespace[method]({url:'https://example.test/api?'+query,json:async()=>body},{params:Promise.resolve({id:'a1',slotId:'slot'})})};
