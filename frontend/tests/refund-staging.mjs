@@ -7,7 +7,7 @@ import {purchaseLead,reconcileLeadPurchases} from '../lib/lead-purchase-ledger.m
 import {purchaseBoost,reconcileBoosts} from '../lib/boost-ledger.mjs';
 import {financialDiscrepancies,historicalPage,encodeHistoricalCursor,decodeHistoricalCursor,historicalEvidence,historicalLeadPage} from '../lib/financial-discrepancies.mjs';
 import {readFile} from 'node:fs/promises';
-import {claimRefund,reconcileRefunds,refundKey} from '../lib/refund-ledger.mjs';
+import {claimRefund,reconcileRefunds,refundKey,refundBasis,refundAmount} from '../lib/refund-ledger.mjs';
 const {uri,dbName}=isolatedTarget(),client=new MongoClient(uri);
 try{
  await client.connect();const D=client.db(dbName+'_refund_test');
@@ -45,7 +45,7 @@ try{
  const ctx=vm.createContext({Date,Request,Response,URL});
  const src=await readFile(new URL('../app/api/leads/[id]/refund/process/route.js',import.meta.url),'utf8');
  const mod=new vm.SourceTextModule(src,{context:ctx});
- const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status})},'@/lib/jwt':{getUserFromRequest:async()=>({id:fixture.userId,role:'pro'})},'@/lib/guarantee':{evaluateRefund:()=>({decision:'auto_full',refundCredits:10,reason:'isolated',factors:{},readyToProcess:true})},'@/lib/refund-ledger.mjs':{claimRefund,refundKey}};
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status})},'@/lib/jwt':{getUserFromRequest:async()=>({id:fixture.userId,role:'pro'})},'@/lib/guarantee':{evaluateRefund:()=>({decision:'auto_full',refundCredits:10,reason:'isolated',factors:{},readyToProcess:true})},'@/lib/refund-ledger.mjs':{claimRefund,refundKey,refundBasis}};
  await mod.link(async spec=>{const v=deps[spec];return new vm.SyntheticModule(Object.keys(v),function(){for(const [k,x] of Object.entries(v))this.setExport(k,x)},{context:ctx});});
  await mod.evaluate();
  const invoke=()=>mod.namespace.POST(new Request('https://example.test/refund',{method:'POST',body:JSON.stringify({proId:fixture.doc.proId})}),{params:Promise.resolve({id:fixture.doc.leadId})});
@@ -201,6 +201,27 @@ try{
    assert.equal(await L.collection('credits_transactions').countDocuments({leadId:id,type:'auto_match_bonus',amount:2}),1);
    assert.deepEqual((await L.collection('leads').findOne({id})).revealedBy,[p.id]);
   }
+  // Approved net-credit guarantee accounting, real purchase and refund ledgers.
+  for(const decision of ['admin_full','admin_partial','auto_full','auto_partial']){
+   const id='net-'+decision,p=await mkPro(id);await mkLead(id);
+   assert.equal((await purchaseLead(L,p,id,'auto')).status,200);
+   const basis=await refundBasis(L,id,p.id);assert.deepEqual([basis.gross,basis.bonus,basis.cost],[15,2,13]);
+   const doc={id:'refund:'+refundKey(id,p.id),leadId:id,proId:p.id,status:'pending_review'};
+   await L.collection('refund_decisions').insertOne(doc);
+   const amount=refundAmount(decision,basis.cost);
+   assert.equal(amount,decision.endsWith('full')?13:7);
+   await assert.rejects(claimRefund(L,doc,{decision,amount:15,reason:'gross not permitted'}));
+   await Promise.allSettled(Array.from({length:12},()=>claimRefund(L,doc,{decision,amount,reason:'approved net policy'})));
+   await claimRefund(L,doc,{decision,amount,reason:'approved net policy'});
+   assert.equal((await L.collection('pro_profiles').findOne({id:p.id})).credits,17+amount);
+   assert.equal(await L.collection('credits_transactions').countDocuments({leadId:id,type:'refund',amount}),1);
+  }
+  const hist=await mkPro('historical-auto');await mkLead('historical-auto');
+  await L.collection('credits_transactions').insertMany([{leadId:'historical-auto',proId:hist.id,type:'auto_reveal',amount:-15},{leadId:'historical-auto',proId:hist.id,type:'auto_match_bonus',amount:1.5}]);
+  await assert.rejects(refundBasis(L,'historical-auto',hist.id));
+  assert.equal((await L.collection('pro_profiles').findOne({id:hist.id})).credits,30);
+  assert.equal(await L.collection('credits_transactions').countDocuments({leadId:'historical-auto',type:'refund'}),0);
+  console.log('PASS: approved net-credit full and partial guarantee refunds, concurrent replay, gross rejection and historical read-only review');
   console.log('PASS: durable lead purchases, buyer caps, competing wallets, contact gating, manual/automatic collision and 17 interrupted stages');
  }finally{await L.dropDatabase();}
  await D.dropDatabase();

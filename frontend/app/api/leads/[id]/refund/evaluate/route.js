@@ -6,6 +6,7 @@
 import { db, json } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import { requireRole } from '@/lib/rbac';
+import {refundBasis} from '@/lib/refund-ledger.mjs';
 import { evaluateRefund } from '@/lib/guarantee';
 import { logAudit, ipFromReq } from '@/lib/audit';
 import { publishLeadEvent } from '@/lib/realtime';
@@ -59,14 +60,14 @@ export async function POST(req, { params }) {
     const events = await D.collection('lead_engagement_logs').find({ leadId: id, proId }).sort({ timestamp: 1 }).toArray();
     const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });
 
+    const existing = await D.collection('refund_decisions').findOne({leadId:id,proId,status:{$in:['applied','denied']}});
+    if(existing)return json({ok:true,decision:existing.decision,status:existing.status,refundCredits:existing.refundCredits,reason:existing.reason,alreadyProcessed:true});
+    let basis;try{basis=await refundBasis(D,id,proId);}catch{return json({error:'Purchase accounting requires review'},409);}
     const decision = evaluateRefund(
-      { proId, leadId: id, revealedAt: reveal.revealedAt??reveal.createdAt, creditCost: Math.abs(reveal.amount) },
+      { proId, leadId: id, revealedAt: reveal.revealedAt??reveal.createdAt, creditCost: basis.cost },
       events, lead, flag
     );
 
-    // Idempotency: check if decision already recorded
-    const existing = await D.collection('refund_decisions').findOne({ leadId: id, proId, status: { $in: ['applied', 'denied'] } });
-    if (existing) return json({ ok: true, decision: existing.decision, status: existing.status, refundCredits: existing.refundCredits, reason: existing.reason, alreadyProcessed: true });
 
     return json({ ok: true, dryRun: true, ...decision, eligibleAt: decision.eligibleAt.toISOString(), leadType: score.leadType });
   } catch (err) { return json({ error: 'Refund evaluation unavailable' }, 503); }

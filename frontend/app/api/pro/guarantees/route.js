@@ -3,6 +3,7 @@
  */
 import { db, json } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
+import {refundBasis} from '@/lib/refund-ledger.mjs';
 import { evaluateRefund } from '@/lib/guarantee';
 import {ownedProfile} from '@/lib/core-integrity.mjs';
 
@@ -33,8 +34,9 @@ export async function GET(req) {
       const existing = await D.collection('refund_decisions').findOne({ leadId: txn.leadId, proId });
 
       const isGuaranteed = score?.leadType === 'guaranteed';
-      const decision = isGuaranteed&&(!txn.purchaseAttempt||txn.revealedAt)
-        ? evaluateRefund({ proId, leadId: txn.leadId, revealedAt: txn.revealedAt??txn.createdAt, creditCost: Math.abs(txn.amount) }, events, lead, flag)
+      let basis=null;try{basis=await refundBasis(D,txn.leadId,proId);}catch{/* historical or inconsistent evidence is review-only */}
+      const decision = isGuaranteed&&basis&&(!txn.purchaseAttempt||txn.revealedAt)
+        ? evaluateRefund({ proId, leadId: txn.leadId, revealedAt: txn.revealedAt??txn.createdAt, creditCost: basis?.cost??Math.abs(txn.amount) }, events, lead, flag)
         : null;
 
       return {
@@ -43,7 +45,8 @@ export async function GET(req) {
         zip: lead.zip,
         budget: lead.budget,
         revealedAt: txn.revealedAt??txn.createdAt,
-        creditCost: Math.abs(txn.amount),
+        creditCost: basis?.cost??Math.abs(txn.amount),
+        grossCreditCost:Math.abs(txn.amount),automaticBonus:basis?.bonus??null,refundReviewRequired:!basis,
         leadType: score?.leadType ?? 'standard',
         intentScore: score?.intentScore ?? null,
         hps: score?.hps ?? null,

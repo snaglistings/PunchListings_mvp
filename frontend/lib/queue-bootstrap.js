@@ -1,4 +1,4 @@
-import {claimRefund,refundKey} from '@/lib/refund-ledger.mjs';
+import {claimRefund,refundKey,refundBasis} from '@/lib/refund-ledger.mjs';
 import { isBuildPhase } from './build-safety.mjs';
 /**
  * lib/queue-bootstrap.js
@@ -112,7 +112,8 @@ export async function evaluateGuaranteePurchase(D,{leadId,proId}){
 
     const events = await D.collection('lead_engagement_logs').find({ leadId, proId }).sort({ timestamp: 1 }).toArray();
     const flag   = await D.collection('guarantee_flags').findOne({ targetId: proId, targetType: 'pro' });
-    const dec    = evaluateRefund({ proId, leadId, revealedAt: reveal.revealedAt??reveal.createdAt, creditCost: Math.abs(reveal.amount) }, events, lead, flag);
+    let basis;try{basis=await refundBasis(D,leadId,proId);}catch{return {deferred:true,reason:'purchase accounting requires review'};}
+    const dec    = evaluateRefund({ proId, leadId, revealedAt: reveal.revealedAt??reveal.createdAt, creditCost: basis.cost }, events, lead, flag);
 
     if (!dec.readyToProcess) return { deferred: true, eligibleAt: dec.eligibleAt };
 

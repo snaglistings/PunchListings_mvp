@@ -1,4 +1,4 @@
-import {claimRefund} from '@/lib/refund-ledger.mjs';
+import {claimRefund,refundBasis,refundAmount} from '@/lib/refund-ledger.mjs';
 /**
  * GET /api/admin/guarantees — Admin panel: pending refund decisions + fraud flags
  * ?status=pending_review|applied|denied|all  (default: pending_review)
@@ -58,10 +58,8 @@ export async function PATCH(req) {
     if (!doc) return json({ error: 'not found' }, 404);
     if (doc.status !== 'pending_review') return json({ error: 'not pending review' }, 409);
     if(!['admin_full','admin_partial','admin_none'].includes(decision))return json({error:'invalid decision'},400);
-    const reveal=await D.collection('credits_transactions').findOne({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}});
-    const cost=Math.abs(reveal?.amount);
-    if(!Number.isSafeInteger(cost))return json({error:'missing verified reveal'},409);
-    const credits=decision==='admin_full'?cost:decision==='admin_partial'?Math.ceil(cost/2):0;
+    let basis;try{basis=await refundBasis(D,doc.leadId,doc.proId);}catch{return json({error:'Purchase accounting requires review'},409);}
+    const credits=refundAmount(decision,basis.cost);
     await claimRefund(D,doc,{decision,amount:credits,reason:String(reason||'Admin override').slice(0,1000),adminId:actor.id});
 
     return json({ ok: true, decision, refundCredits: credits });

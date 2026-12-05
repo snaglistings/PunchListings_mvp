@@ -2,7 +2,7 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {evaluateRefund} from '@/lib/guarantee';
-import {claimRefund,refundKey} from '@/lib/refund-ledger.mjs';
+import {claimRefund,refundKey,refundBasis} from '@/lib/refund-ledger.mjs';
 export async function POST(req,{params}){
  try{
   const {id}=await params,D=await db(),actor=await getUserFromRequest(req,D);
@@ -30,7 +30,8 @@ export async function POST(req,{params}){
   const reveal=reveals[0],events=await D.collection('lead_engagement_logs').find({leadId:id,proId}).sort({timestamp:1}).toArray();
   if(reveal.purchaseAttempt&&!reveal.revealedAt)return json({error:'Purchase completion pending reconciliation'},409);
   const flag=await D.collection('guarantee_flags').findOne({targetId:proId,targetType:'pro'});
-  const dec=evaluateRefund({proId,leadId:id,revealedAt:reveal.revealedAt??reveal.createdAt,creditCost:-reveal.amount},events,lead,flag);
+  let basis;try{basis=await refundBasis(D,id,proId);}catch{return json({error:'Purchase accounting requires review'},409);}
+  const dec=evaluateRefund({proId,leadId:id,revealedAt:reveal.revealedAt??reveal.createdAt,creditCost:basis.cost},events,lead,flag);
   if(!dec.readyToProcess)return json({ok:false,readyAt:dec.eligibleAt.toISOString(),message:'Evaluation window not yet passed'});
   const key='refund:'+refundKey(id,proId);
   try{await decisions.updateOne({_id:key},{$setOnInsert:{id:key,leadId:id,proId,decision:dec.decision,refundCredits:dec.refundCredits,reason:dec.reason,factors:dec.factors,status:dec.decision==='manual_review'?'pending_review':'fulfillment_pending',createdAt:new Date()}},{upsert:true});}catch(e){if(e.code!==11000)throw e;}

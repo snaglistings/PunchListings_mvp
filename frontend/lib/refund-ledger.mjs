@@ -1,7 +1,42 @@
 import {createHash} from 'node:crypto';
 export const refundKey=(leadId,proId)=>createHash('sha256').update(JSON.stringify([leadId,proId])).digest('hex');
+// Verify the original net debit from persisted purchase evidence, never today's price
+// or a bonus recomputed from current preferences. Legacy automatic purchases
+// without immutable evidence require read-only historical review.
+export async function refundBasis(D,leadId,proId){
+ const q={leadId,proId},tx=D.collection('credits_transactions');
+ const reveals=await tx.find({...q,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
+ const r=reveals[0],gross=-r?.amount;
+ if(reveals.length!==1||!Number.isSafeInteger(gross)||gross<=0)throw Error('Ambiguous reveal evidence');
+ const bonuses=await tx.find({...q,type:'auto_match_bonus'}).limit(2).toArray();
+ if(!r.purchaseAttempt){
+  if(r.type!=='reveal'||bonuses.length)throw Error('Historical automatic purchase requires read-only review');
+  return {cost:gross,gross,bonus:0,purchaseAttempt:null,reveal:r};
+ }
+ const key=refundKey(leadId,proId),claim=await D.collection('lead_purchase_claims').findOne({_id:key});
+ if(!claim||claim.version!==1||claim.state!=='completed'||claim.leadId!==leadId||claim.proId!==proId||claim.attempt!==r.purchaseAttempt||claim.cost!==gross||!r.revealedAt||r._id!=='lead-purchase:'+key||!['manual','auto'].includes(claim.mode)||r.type!==(claim.mode==='auto'?'auto_reveal':'reveal')||!Number.isSafeInteger(claim.bonus)||claim.bonus<0||claim.bonus>=gross||(claim.mode==='manual'&&claim.bonus!==0))throw Error('Incomplete or conflicting purchase evidence');
+ const bonus=claim.bonus;
+ if(bonuses.length!==(bonus?1:0)||(bonus&&(bonuses[0]._id!=='lead-purchase:'+key+':bonus'||bonuses[0].purchaseAttempt!==claim.attempt||bonuses[0].amount!==bonus)))throw Error('Conflicting promotional evidence');
+ const profile=await D.collection('pro_profiles').findOne({_id:claim.profileRecordId,id:proId,userId:claim.userId});
+ const mark=profile?.leadPurchaseGrants?.[claim.attempt];
+ const lead=await D.collection('leads').findOne({_id:claim.leadRecordId,id:leadId});
+ const slot=lead?.leadPurchaseSlots?.[key];
+ if(!mark||mark.state!=='accepted'||mark.claimId!==key||mark.cost!==gross||mark.bonus!==bonus||!Number.isSafeInteger(mark.before)||!Number.isSafeInteger(mark.after)||mark.before-mark.after!==gross-bonus||slot?.state!=='committed'||slot.attempt!==claim.attempt||!lead.revealedBy?.includes(proId))throw Error('Purchase accounting evidence requires review');
+ return {cost:gross-bonus,gross,bonus,purchaseAttempt:claim.attempt,reveal:r};
+}
+export function refundAmount(decision,cost){
+ if(!Number.isSafeInteger(cost)||cost<=0)throw Error('Invalid net credit cost');
+ if(['auto_full','admin_full'].includes(decision))return cost;
+ if(['auto_partial','admin_partial'].includes(decision))return Math.ceil(cost/2);
+ if(['auto_none','admin_none'].includes(decision))return 0;
+ throw Error('Unsupported refund decision');
+}
 export async function completeRefund(D,claim){
  if(claim.version!==1||claim._id!==refundKey(claim.leadId,claim.proId)||!Number.isSafeInteger(claim.amount)||claim.amount<0||claim.amount>claim.cost)throw Error('Invalid refund claim');
+ // Never change a completed historical refund. Pending claims with old gross
+ // accounting are blocked for review, not automatically rewritten or clawed back.
+ const basis=await refundBasis(D,claim.leadId,claim.proId);
+ if(claim.amount!==refundAmount(claim.decision,basis.cost)||claim.cost!==basis.cost)throw Error('Existing refund claim requires net-cost review');
  const original=await D.collection('refund_decisions').findOne({id:claim.decisionId,leadId:claim.leadId,proId:claim.proId});
  if(!original||!['pending_review','fulfillment_pending','applied'].includes(original.status)||(original.status==='applied'&&(original.decision!==claim.decision||original.refundCredits!==claim.amount)))throw Error('Refund decision conflict');
  const profiles=D.collection('pro_profiles'),q={id:claim.proId,userId:claim.userId},mark='refundGrants.'+claim._id;
@@ -24,11 +59,9 @@ export async function claimRefund(D,doc,{decision,amount,reason,adminId}){
  let claim=await claims.findOne({_id:key});
  if(!claim){
   if(!['pending_review','fulfillment_pending'].includes(doc.status))throw Error('Legacy refund requires review');
-  const reveals=await D.collection('credits_transactions').find({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
-  const cost=-reveals[0]?.amount;
-  if(reveals.length!==1||cost<=0)throw Error('Ambiguous reveal evidence');
+  const basis=await refundBasis(D,doc.leadId,doc.proId),cost=basis.cost;
   const pro=await D.collection('pro_profiles').findOne({id:doc.proId});
-  if(!pro?.userId||!Number.isSafeInteger(cost)||!Number.isSafeInteger(amount)||amount<0||amount>cost)throw Error('Invalid refund amount');
+  if(!pro?.userId||!Number.isSafeInteger(amount)||amount!==refundAmount(decision,cost))throw Error('Invalid refund amount');
   const prior=await D.collection('credits_transactions').findOne({leadId:doc.leadId,proId:doc.proId,type:'refund'});
   const priorDecision=await D.collection('refund_decisions').findOne({leadId:doc.leadId,proId:doc.proId,status:{$in:['applied','denied']}});
   if(prior||priorDecision){
@@ -37,7 +70,7 @@ export async function claimRefund(D,doc,{decision,amount,reason,adminId}){
    if(claim.decisionId!==doc.id||claim.decision!==decision||claim.amount!==amount)throw Error('Conflicting refund decision');
    return claim.state==='completed'?claim:completeRefund(D,claim);
   }
-  const proposed={_id:key,version:1,state:'pending',leadId:doc.leadId,proId:doc.proId,userId:pro.userId,decisionId:doc.id,decision,amount,cost,reason,adminId:adminId||null,createdAt:new Date()};
+  const proposed={_id:key,version:1,state:'pending',leadId:doc.leadId,proId:doc.proId,userId:pro.userId,decisionId:doc.id,decision,amount,cost,grossCost:basis.gross,automaticBonus:basis.bonus,refundPolicyVersion:2,purchaseAttempt:basis.purchaseAttempt,reason,adminId:adminId||null,createdAt:new Date()};
   try{await claims.insertOne(proposed);}catch(e){if(e.code!==11000)throw e;}
   claim=await claims.findOne({_id:key});
  }
@@ -53,10 +86,9 @@ export async function reconcileRefunds(D){
   try{
    if(doc._id!=='refund:'+refundKey(doc.leadId,doc.proId)||doc.id!==doc._id)throw Error('Legacy decision requires review');
    const existing=await claims.findOne({_id:refundKey(doc.leadId,doc.proId)});
-   if(existing)continue;
-   const reveals=await D.collection('credits_transactions').find({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
-   const cost=-reveals[0]?.amount;
-   if(reveals.length!==1||!Number.isSafeInteger(cost)||cost<=0||doc.refundCredits!==(doc.decision==='auto_full'?cost:doc.decision==='auto_partial'?Math.ceil(cost/2):0))throw Error('Invalid automatic refund evidence');
+   if(existing){await decisions.updateOne({_id:doc._id,status:'fulfillment_pending'},{$set:{recoveryNextAt:new Date(now.getTime()+300000)}});continue;}
+   const basis=await refundBasis(D,doc.leadId,doc.proId);
+   if(doc.refundCredits!==refundAmount(doc.decision,basis.cost))throw Error('Existing automatic refund requires net-cost review');
    await claimRefund(D,doc,{decision:doc.decision,amount:doc.refundCredits,reason:doc.reason});
   }catch{await decisions.updateOne({_id:doc._id,status:'fulfillment_pending'},{$set:{recoveryNextAt:new Date(now.getTime()+300000),recoveryError:'reconciliation_required'}});}
  }

@@ -28,9 +28,15 @@ try{
  const lostDebit={collection(name){const c=D.collection(name);return new Proxy(c,{get(t,k){const v=t[k];if(typeof v!=='function')return v;if(name==='pro_profiles'&&k==='updateOne')return async(...a)=>{await v.apply(t,a);throw Error('interrupted lead debit');};return v.bind(t);}});}};
  await assert.rejects(purchaseLead(lostDebit,purchaser,leadId));
  assert.deepEqual((await D.collection('leads').findOne({id:leadId})).revealedBy,[]);
+ const np={id:'net-runtime-'+randomUUID(),userId:'net-owner-'+randomUUID(),credits:30,lat:33.7,lng:-84.4,services:['plumbing'],autoMatch:{enabled:true,radiusMiles:20,maxCreditCost:20}},nl='net-lead-'+randomUUID();
+ await D.collection('pro_profiles').insertOne(np);
+ await D.collection('leads').insertOne({id:nl,status:'active',revealedBy:[],creditCost:15,serviceSlug:'plumbing',lat:33.7,lng:-84.4});
+ assert.equal((await purchaseLead(D,np,nl,'auto')).status,200);
+ const netDecision={_id:'refund:'+refundKey(nl,np.id),id:'refund:'+refundKey(nl,np.id),leadId:nl,proId:np.id,status:'fulfillment_pending',decision:'auto_partial',refundCredits:7,reason:'approved net-credit runtime fixture',createdAt:new Date()};
+ await D.collection('refund_decisions').insertOne(netDecision);
  const deadline=Date.now()+150000;let done=false;
  while(Date.now()<deadline){
-  if((await D.collection('refund_claims').findOne({decisionId:id}))?.state==='completed'&&(await D.collection('refund_claims').findOne({decisionId:auto.id}))?.state==='completed'&&!(await D.collection('pro_profiles').findOne({id:boost.id}))?.boostAccountingPending&&(await D.collection('lead_purchase_claims').findOne({leadId,proId:purchaser.id}))?.state==='completed'){done=true;break;}
+  if((await D.collection('refund_claims').findOne({decisionId:id}))?.state==='completed'&&(await D.collection('refund_claims').findOne({decisionId:auto.id}))?.state==='completed'&&!(await D.collection('pro_profiles').findOne({id:boost.id}))?.boostAccountingPending&&(await D.collection('lead_purchase_claims').findOne({leadId,proId:purchaser.id}))?.state==='completed'&&(await D.collection('refund_claims').findOne({decisionId:netDecision.id}))?.state==='completed'){done=true;break;}
   await new Promise(r=>setTimeout(r,1000));
  }
  assert.ok(done,'actual Next.js worker failed to recover refund');
@@ -50,6 +56,9 @@ try{
  assert.equal((await D.collection('pro_profiles').findOne({id:purchaser.id})).credits,15);
  assert.equal(await D.collection('credits_transactions').countDocuments({leadId,proId:purchaser.id,type:'reveal',amount:-5}),1);
  assert.equal(await D.collection('notifications').countDocuments({userId:purchaser.userId,type:'lead_revealed'}),1);
+ assert.equal((await D.collection('pro_profiles').findOne({id:np.id})).credits,24);
+ assert.equal(await D.collection('credits_transactions').countDocuments({leadId:nl,type:'refund',amount:7}),1);
+ console.log('PASS: actual Next.js runtime applied approved net-credit partial refund exactly once');
  console.log('PASS: actual Next.js runtime recovered interrupted lead debit and contact access without request replay');
  console.log('PASS: actual Next.js runtime recovered interrupted boost accounting without replay');
  console.log('PASS: actual Next.js runtime recovered interrupted refund claim and automatic decision before claim');
