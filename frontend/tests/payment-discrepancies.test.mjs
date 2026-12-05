@@ -120,3 +120,27 @@ test('financial index review distinguishes restricted and unrestricted uniquenes
  assert.equal(scope('pro_profiles','id'),'all_documents');
  assert.equal(scope('payment_reversal_events','liveMode,eventId'),'restricted');
 });
+
+test('duplicate group review reports truncation only when another group exists', async () => {
+ const empty = {toArray:async () => []};
+ for (const count of [0, 1, 2]) {
+  const database = {collection(name) {return {
+   listIndexes:() => empty,
+   find:() => ({sort:() => ({limit:() => empty})}),
+   aggregate(pipeline) {
+    const field = pipeline[1].$group._id;
+    if (name !== 'payment_reversal_events' && field !== '$sessionId') return empty;
+    const rows = Array.from({length:count}, (_, i) => ({
+     _id:name === 'payment_reversal_events' ? {liveMode:false,eventId:String(i)} : String(i), count:2
+    }));
+    return {toArray:async () => rows.slice(0,pipeline.at(-1).$limit)};
+   }
+  };}};
+  const {indexReview} = await financialDiscrepancies(database,1);
+  for (const field of ['sessionId','liveMode,eventId']) {
+   const review = indexReview.find(row => row.field === field);
+   assert.equal(review.duplicateGroups, Math.min(1,count));
+   assert.equal(review.truncated, count > 1);
+  }
+ }
+});
