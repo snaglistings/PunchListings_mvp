@@ -1,10 +1,7 @@
 import { db, json } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import { ownedProfile } from '@/lib/core-integrity.mjs';
-import { v4 as uuidv4 } from 'uuid';
-
-const BOOST_COST = 10;
-const BOOST_DAYS = 7;
+import {BOOST_COST,BOOST_DAYS,purchaseBoost} from '@/lib/boost-ledger.mjs';
 
 // GET /api/pro/boost?proId=xxx
 export async function GET(req) {
@@ -34,37 +31,8 @@ export async function POST(req) {
     const pro = await ownedProfile(D,await getUserFromRequest(req,D),proId);
     if (!pro) return json({ error: 'pro not found' }, 404);
 
-    // One active boost at a time
-    if (pro.boostOrder && new Date(pro.boostOrder.expiresAt) > new Date()) {
-      return json({ error: 'Already have an active boost', expiresAt: pro.boostOrder.expiresAt }, 409);
-    }
-    if ((pro.credits || 0) < BOOST_COST) {
-      return json({ error: 'Not enough credits', needed: BOOST_COST, balance: pro.credits || 0 }, 402);
-    }
-
-    const activatedAt = new Date();
-    const expiresAt = new Date(activatedAt.getTime() + BOOST_DAYS * 86400000);
-    const boostOrder = { id: uuidv4(), activatedAt, expiresAt, cost: BOOST_COST };
-
-    // Atomic: deduct credits + set boostOrder + set boostedUntil
-    const result=await D.collection('pro_profiles').updateOne(
-      { id: pro.id,userId:pro.userId,credits:{$gte:BOOST_COST,$type:'number'},$or:[{boostOrder:null},{'boostOrder.expiresAt':{$lte:activatedAt}}] },
-      { $inc: { credits: -BOOST_COST }, $set: { boostOrder, boostedUntil: expiresAt } }
-    );
-    if(result.modifiedCount!==1)return json({error:'Boost unavailable; refresh your balance'},409);
-    await D.collection('credits_transactions').insertOne({
-      id: boostOrder.id, proId:pro.id, amount: -BOOST_COST, type: 'boost',
-      note: `Profile boost for ${BOOST_DAYS} days`, status: 'paid', createdAt: activatedAt,
-    });
-    await D.collection('notifications').insertOne({
-      id: uuidv4(), userId: pro.userId, type: 'boost',
-      title: 'Profile boosted!',
-      body: `Your profile appears first in search for ${BOOST_DAYS} days.`,
-      link: '/pro/dashboard', read: false, createdAt: activatedAt,
-    });
-
-    const updated = await D.collection('pro_profiles').findOne({ id:pro.id,userId:pro.userId });
-    return json({ ok: true, boost: boostOrder, balance: updated.credits });
+    const r=await purchaseBoost(D,pro);
+    return r.status===200?json({ok:true,boost:r.boost,balance:r.balance,replayed:!!r.replayed}):json({error:r.error},r.status);
   } catch (err) {
     return json({ error: 'Boost operation unavailable' }, 503);
   }

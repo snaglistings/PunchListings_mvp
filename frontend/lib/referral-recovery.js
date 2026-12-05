@@ -1,3 +1,4 @@
+import {reconcileBoosts} from './boost-ledger.mjs';
 import {reconcileAdjustments} from './admin-adjustment-ledger.mjs';
 import {reconcileRefunds} from './refund-ledger.mjs';
 import {getDb} from './mongodb.js';
@@ -13,6 +14,7 @@ export function bootReferralRecovery(){
   finally{
    try{await reconcileRefunds(await getDb());}catch{console.warn('[refund] reconciliation pass unavailable');}
    try{await reconcileAdjustments(await getDb());}catch{console.warn('[adjustments] reconciliation pass unavailable');}
+   try{await reconcileBoosts(await getDb());}catch{console.warn('[boost] reconciliation pass unavailable');}
    setTimeout(run,60000).unref();
   }
  };

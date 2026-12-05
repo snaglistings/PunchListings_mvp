@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {MongoClient} from 'mongodb';
 import {isolatedTarget} from './isolated-target.mjs';
 import vm from 'node:vm';
+import {purchaseBoost,reconcileBoosts} from '../lib/boost-ledger.mjs';
 import {financialDiscrepancies,historicalPage} from '../lib/financial-discrepancies.mjs';
 import {readFile} from 'node:fs/promises';
 import {claimRefund,reconcileRefunds,refundKey} from '../lib/refund-ledger.mjs';
@@ -72,6 +73,28 @@ try{
   const first=await historicalPage(I,'refund',{limit:1}),second=await historicalPage(I,'refund',{limit:1,after:first.next});
   assert.equal(first.rows[0]._id,'legacy-a');assert.equal(second.rows[0]._id,'legacy-b');assert.equal(second.hasMore,false);
  }finally{await I.dropDatabase();}
+ const B=client.db(dbName+'_boost_test');
+ try{
+  const fixture={id:'boost-pro',userId:'boost-owner',credits:20};
+  await B.collection('pro_profiles').insertOne(fixture);
+  const replies=await Promise.all(Array.from({length:12},()=>purchaseBoost(B,fixture)));
+  assert.ok(replies.some(r=>r.status===200));
+  assert.equal((await B.collection('pro_profiles').findOne({id:fixture.id})).credits,10);
+  assert.equal(await B.collection('credits_transactions').countDocuments({type:'boost'}),1);
+  assert.equal(await B.collection('notifications').countDocuments({type:'boost'}),1);
+  for(let stage=1;stage<=4;stage++){
+   const p={id:'boost-'+stage,userId:'owner-'+stage,credits:20};await B.collection('pro_profiles').insertOne(p);
+   let writes=0;
+   const W={collection(name){const c=B.collection(name);return new Proxy(c,{get(target,k){const v=target[k];if(typeof v!=='function')return v;if(k!=='updateOne')return v.bind(target);return async(...args)=>{const out=await v.apply(target,args);if(++writes===stage)throw Error('lost acknowledgement');return out;};}});}};
+   await assert.rejects(purchaseBoost(W,p));
+   await reconcileBoosts(B);await reconcileBoosts(B);
+   const after=await B.collection('pro_profiles').findOne({id:p.id});
+   assert.equal(after.credits,10);assert.equal(after.boostAccountingPending,undefined);
+   assert.equal(await B.collection('credits_transactions').countDocuments({proId:p.id,type:'boost'}),1);
+   assert.equal(await B.collection('notifications').countDocuments({userId:p.userId,type:'boost'}),1);
+  }
+  console.log('PASS: isolated boost concurrency and four interrupted accounting stages');
+ }finally{await B.dropDatabase();}
  await D.dropDatabase();
  console.log('PASS: real Mongo refund concurrency and six interrupted write stages');
 }finally{await client.close();}

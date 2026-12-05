@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import * as discrepancies from '../lib/financial-discrepancies.mjs';
+import * as boost from '../lib/boost-ledger.mjs';
 import * as refund from '../lib/refund-ledger.mjs';
 import * as referral from '../lib/referral-ledger.mjs';
 import * as core from '../lib/core-integrity.mjs';
@@ -24,6 +25,7 @@ async function route(path,actor,records={}){
  '@/lib/core-integrity.mjs':core,
  '@/lib/referral-ledger.mjs':referral,
  '@/lib/refund-ledger.mjs':refund,
+ '@/lib/boost-ledger.mjs':boost,
  '@/lib/financial-discrepancies.mjs':discrepancies,
  '@/lib/account-verification.mjs':verification,
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
