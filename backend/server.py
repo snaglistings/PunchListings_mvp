@@ -20,7 +20,8 @@ from apscheduler.triggers.cron import CronTrigger
 from classify import SYSTEM_PROMPT, parse_llm_response
 from policy_access import protected_native_route, policy_session
 from urllib.parse import urlsplit
-from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, PaymentConflict
+from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, PaymentConflict
+from reversal_ledger import record_reversal
 from coupon_ledger import snapshot_coupon, reserve_coupon, reservation_key
 
 ROOT_DIR = Path(__file__).parent
@@ -317,10 +318,11 @@ async def checkout_status(request: Request, session_id: str):
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         sc = StripeCheckout(api_key=stripe_key, webhook_url="")
         status = await sc.get_checkout_status(session_id)
+        validate_session_binding(txn,status)
 
         D = get_mongo()
         txn = await D["payment_transactions"].find_one({"sessionId": session_id})
-        if not txn:
+        if not txn or txn.get("userId")!=actor["sub"] or not await D["pro_profiles"].find_one({"id":txn["proId"],"userId":actor["sub"]}):
             return Response(content=_json.dumps({"error": "transaction not found"}), status_code=404, media_type="application/json")
 
         if status.payment_status == "paid":
@@ -341,33 +343,18 @@ async def checkout_status(request: Request, session_id: str):
             media_type="application/json",
         )
     except Exception as e:
-        logger.error(f"checkout status error: {e}")
-        return Response(content=_json.dumps({"error": str(e)}), status_code=500, media_type="application/json")
+        logger.warning("checkout status unavailable: %s",type(e).__name__)
+        return Response(content='{"error":"Payment status unavailable"}',status_code=503,media_type="application/json")
 
 
 # ── Stripe: webhook ───────────────────────────────────────────────────────────
 @app.post("/api/webhook/stripe")
 async def stripe_webhook(request: Request):
-    """
-    Stripe webhook handler with HMAC signature verification.
-
-    Idempotency strategy (defence-in-depth):
-      1. payment_transactions.update_one with {"paymentStatus": {"$ne": "paid"}}
-         is atomic — only one caller (this webhook OR the status poll) wins.
-      2. credits_transactions has a unique partial index on stripeSessionId
-         (created at startup) so duplicate inserts raise DuplicateKeyError
-         instead of silently double-crediting.
-
-    Signature verification:
-      - When STRIPE_WEBHOOK_SECRET is set, emergentintegrations.handle_webhook
-        calls stripe.Webhook.construct_event(payload, signature, secret) which
-        verifies the HMAC and raises on mismatch — we return 400 in that case.
-      - Missing verification configuration fails closed.
-    """
+    """Authenticate provider events and route to durable payment/reversal accounting."""
     try:
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "") or None
-        if not webhook_secret or not stripe_key:
+        if not webhook_secret or not stripe_key.startswith(("sk_test_","sk_live_")):
             return Response(content='{"error":"Webhook verification unavailable"}', status_code=503, media_type="application/json")
 
         sc = StripeCheckout(api_key=stripe_key, webhook_secret=webhook_secret, webhook_url="")
@@ -380,11 +367,15 @@ async def stripe_webhook(request: Request):
             event = await sc.handle_webhook(body, sig)
         except Exception as ve:
             # Includes stripe.error.SignatureVerificationError from construct_event
-            logger.error(f"webhook signature/parse error: {ve}")
+            logger.warning("webhook signature/parse error: %s",type(ve).__name__)
             return Response(content='{"error":"signature verification failed"}',
                             status_code=400, media_type="application/json")
 
-        if event and event.payment_status == "paid":
+        if event and event.livemode != stripe_key.startswith("sk_live_"):
+            return Response(content='{"error":"Provider mode mismatch"}',status_code=400,media_type="application/json")
+        if event and event.object_id:
+            await record_reversal(get_mongo(),event,await sc.get_reversal_evidence(event))
+        elif event and event.payment_status == "paid":
             D = get_mongo()
             txn = await D["payment_transactions"].find_one({"sessionId":event.session_id})
             if not txn:

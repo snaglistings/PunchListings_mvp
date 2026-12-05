@@ -49,6 +49,10 @@ class WebhookEvent:
     session_id: str
     payment_status: str
     metadata: dict
+    event_type: str = ''
+    event_id: str = ''
+    livemode: bool = False
+    object_id: str = ''
 
 
 class StripeCheckout:
@@ -84,6 +88,7 @@ class StripeCheckout:
             "success_url": req.success_url,
             "cancel_url": req.cancel_url,
             "metadata": req.metadata,
+            "payment_intent_data": {"metadata": req.metadata},
         }
 
         methods = [m for m in req.payment_methods if m in ("card", "cashapp", "link")]
@@ -122,5 +127,38 @@ class StripeCheckout:
                 session_id=obj.get("id", ""),
                 payment_status=obj.get("payment_status", ""),
                 metadata=obj.get("metadata", {}),
+                event_type=event_type,event_id=event.get("id",""),livemode=event.get("livemode",False),
             )
+        if event_type in ("charge.refunded","refund.created","refund.updated","charge.dispute.created","charge.dispute.updated","charge.dispute.closed"):
+            obj=event["data"]["object"]
+            return WebhookEvent(session_id="",payment_status="",metadata={},event_type=event_type,
+                event_id=event.get("id",""),livemode=event.get("livemode",False),object_id=obj.get("id",""))
         return None
+
+    async def get_reversal_evidence(self,event):
+        """Retrieve current provider object and its originating charge, never trust event amounts."""
+        s=self._client()
+        if event.event_type.startswith("charge.dispute."):
+            obj=s.Dispute.retrieve(event.object_id)
+            charge=s.Charge.retrieve(obj.charge)
+            kind="dispute"
+        elif event.event_type.startswith("refund."):
+            obj=s.Refund.retrieve(event.object_id)
+            charge=s.Charge.retrieve(obj.charge)
+            kind="refund"
+        else:
+            charge=s.Charge.retrieve(event.object_id)
+            obj=charge
+            kind="charge"
+        intent=s.PaymentIntent.retrieve(charge.payment_intent)
+        sessions=s.checkout.Session.list(payment_intent=intent.id,limit=2)
+        if len(sessions.data)!=1:
+            raise ValueError("Reversal checkout ambiguous")
+        session=sessions.data[0]
+        if obj.id!=event.object_id or session.payment_intent!=intent.id or charge.payment_intent!=intent.id:
+            raise ValueError("Reversal binding mismatch")
+        return {"kind":kind,"objectId":obj.id,"chargeId":charge.id,"intentId":intent.id,
+            "sessionId":session.id,"liveMode":charge.livemode,"currency":charge.currency,
+            "originalAmount":charge.amount,"amount":charge.amount_refunded if kind=="charge" else obj.amount,
+            "status":("refunded" if charge.refunded else "partial") if kind=="charge" else obj.status,
+            "metadata":dict(session.metadata or {})}

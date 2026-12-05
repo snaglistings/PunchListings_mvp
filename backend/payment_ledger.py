@@ -85,7 +85,13 @@ async def fulfill_payment(D, txn, evidence=None):
         raise PaymentConflict("Ledger conflict")
     bonus=await fulfill_coupon(D,txn,key)
     notice="stripe:"+key+":notice"
-    await D["notifications"].update_one({"_id":notice},{"$setOnInsert":{"id":notice,"userId":txn["userId"],"type":"credit","title":"Payment credits added","body":f"{txn['credits']} credits added.","link":"/pro/wallet","read":False,"createdAt":txn["verifiedAt"]}},upsert=True)
+    try:
+        await D["notifications"].update_one({"_id":notice},{"$setOnInsert":{"id":notice,"userId":txn["userId"],"type":"credit","title":"Payment credits added","body":f"{txn['credits']} credits added.","link":"/pro/wallet","read":False,"createdAt":txn["verifiedAt"]}},upsert=True)
+    except DuplicateKeyError:
+        pass
+    notification=await D["notifications"].find_one({"_id":notice})
+    if not notification or notification.get("userId")!=txn["userId"]:
+        raise PaymentConflict("Notification conflict")
     await payments.update_one({"_id":txn["_id"],"fulfillmentState":"pending"},{"$set":{"fulfillmentState":"completed","status":"complete","couponApplied":bool(bonus),"couponBonus":bonus,"updatedAt":datetime.now(UTC)},"$unset":{"lastError":1,"nextAttemptAt":1}})
     return await payments.find_one({"_id":txn["_id"]})
 
