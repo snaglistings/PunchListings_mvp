@@ -130,6 +130,13 @@ export async function historicalEvidence(D,kind,rows){
    issues.push('external_provider_evidence_required');
   }else if(kind==='refund'){
    if(!Number.isSafeInteger(row.amount)||row.amount<=0)issues.push('invalid_refund_amount');
+   if(typeof row.refundDecisionId === 'string' && row.refundDecisionId.trim()){
+    const otherRefund = await D.collection('credits_transactions').findOne(
+     {type:'refund', refundDecisionId:row.refundDecisionId, _id:{$ne:row._id}},
+     {projection:{_id:1}}
+    );
+    if(otherRefund)issues.push('shared_refund_decision');
+   }
    if(typeof row.leadId!=='string'||!row.leadId||!validPro)issues.push('missing_purchase_link');
    else{
     const q={leadId:row.leadId,proId:row.proId};

@@ -77,3 +77,27 @@ test('historical review identifies repeated awards for either referral role', as
   assert.deepEqual(await issues(), ['historical_award_policy_requires_review']);
  }
 });
+
+test('historical refund review flags one decision referenced by multiple refund records', async () => {
+ const row = {_id:'refund-a', proId:'pro', leadId:'lead', amount:4, refundDecisionId:'decision'};
+ let shared = true;
+ const database = {collection(name) {
+  return {
+   find(query) {
+    let matches = [{_id:'profile'}];
+    if (name === 'refund_decisions') matches = [{id:'decision', refundCredits:4}];
+    if (name === 'credits_transactions') matches = query.type === 'refund' ? [row] : [{amount:-8}];
+    return {limit:() => ({toArray:async () => matches})};
+   },
+   async findOne(query) {
+    assert.equal(name,'credits_transactions');
+    assert.deepEqual(query,{type:'refund',refundDecisionId:'decision',_id:{$ne:'refund-a'}});
+    return shared ? {_id:'refund-b'} : null;
+   }
+  };
+ }};
+ const issues = async () => (await historicalEvidence(database,'refund',[row]))[0].reviewIssues;
+ assert.deepEqual(await issues(), ['shared_refund_decision']);
+ shared = false;
+ assert.deepEqual(await issues(), []);
+});
