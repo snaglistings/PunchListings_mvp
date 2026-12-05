@@ -86,3 +86,14 @@ test('public project omits financial and address details',async()=>{
  const result=await api.GET(req({}),params('p'));
  assert.equal(result.status,200);assert.equal(result.body.project.budget,undefined);assert.equal(result.body.project.address.street,undefined);assert.equal(result.body.project.images[0].privateNote,undefined);
 });
+
+
+test('Google review import and removal deny guest and cross-account mutations',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const actor of [null,{id:'other',role:'pro'},{id:'owner',role:'client'}]){
+  const {api,writes}=await route('pros/[id]/google-reviews-import',actor,records);
+  assert.equal((await api.POST(req({placeId:'fixture'}),params('p'))).status,404);
+  assert.equal((await api.DELETE(req({}),params('p'))).status,404);
+  assert.equal(writes.length,0);
+ }
+});
