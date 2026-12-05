@@ -107,9 +107,11 @@ class TestInvoiceSend:
         assert (data.get('result') or {}).get('mock') is True
 
         rg = session.get(f'{BASE_URL}/api/invoices/{inv_id}')
-        sent = [h for h in (rg.json().get('history') or []) if h.get('type') == 'sent' and h.get('channel') == 'sms']
+        sent = [h for h in (rg.json().get('history') or []) if h.get('type') == 'sms_simulated' and h.get('channel') == 'sms']
         assert len(sent) >= 1
         assert sent[-1].get('provider') == 'mock'
+        assert rg.json().get('lastSentChannel') != 'sms'
+        assert not any(h.get('type') == 'sent' and h.get('channel') == 'sms' for h in rg.json().get('history', []))
 
     def test_send_link(self, session, seed_invoice):
         inv_id = seed_invoice['id']
@@ -173,6 +175,11 @@ class TestQuoteSend:
         )
         assert r.status_code == 200
         assert (r.json().get('result') or {}).get('mock') is True
+        assert r.json().get('simulated') is True
+        rg = session.get(f'{BASE_URL}/api/quotes/{qid}')
+        assert rg.status_code == 200
+        assert rg.json().get('lastSentChannel') != 'sms'
+        assert any(h.get('type') == 'sms_simulated' for h in rg.json().get('history', []))
 
     def test_send_link(self, session, seed_quote):
         qid = seed_quote['id']

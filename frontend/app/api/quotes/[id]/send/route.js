@@ -1,7 +1,7 @@
 /**
  * POST /api/quotes/[id]/send  — see /api/invoices/[id]/send for full doc.
  */
-import { passwordResetOrigin } from '@/lib/password-reset-origin.mjs';
+import { documentLinkOrigin } from '@/lib/password-reset-origin.mjs';
 import { getUserFromRequest } from '@/lib/jwt';
 import { ownsPro } from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
@@ -11,7 +11,7 @@ import { buildDocPdf } from '@/lib/pdf';
 import { v4 as uuidv4 } from 'uuid';
 
 function shareUrlFor(kind, id) {
-  const origin = passwordResetOrigin(process.env.APP_ORIGIN, process.env.NODE_ENV);
+  const origin = documentLinkOrigin(process.env.APP_ORIGIN, process.env.NODE_ENV);
   return origin ? origin + '/share/' + kind + '/' + encodeURIComponent(id) : null;
 }
 
