@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import * as discrepancies from '../lib/financial-discrepancies.mjs';
 import * as refund from '../lib/refund-ledger.mjs';
 import * as referral from '../lib/referral-ledger.mjs';
 import * as core from '../lib/core-integrity.mjs';
@@ -23,7 +24,7 @@ async function route(path,actor,records={}){
  '@/lib/core-integrity.mjs':core,
  '@/lib/referral-ledger.mjs':referral,
  '@/lib/refund-ledger.mjs':refund,
- '@/lib/financial-discrepancies.mjs':{financialDiscrepancies:async()=>({})},
+ '@/lib/financial-discrepancies.mjs':discrepancies,
  '@/lib/account-verification.mjs':verification,
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
@@ -163,3 +164,5 @@ test('legacy refund processing rejects cross-account, guest, client, injected id
 test('boost balance and purchase deny guest and foreign accounts before writes',async()=>{for(const actor of [null,{id:'foreign',role:'pro'},{id:'owner',role:'client'}]){const {api,writes}=await route('pro/boost',actor,{pro_profiles:[{id:'p',userId:'owner',credits:20}]});assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);assert.equal((await api.POST(req({proId:'p'}))).status,404);assert.equal(writes.length,0);}});
 
 test('financial review snapshot rejects non-admins before writes',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){const {api,writes}=await route('admin/referral-reconciliation',actor);assert.equal((await api.POST(req({action:'snapshot'}))).status,403);assert.equal(writes.length,0);}});
+
+test('historical review cursor preserves literal values and rejects unsupported categories',async()=>{let query;const D={collection:()=>({find:q=>{query=q;return {sort(){return this},limit(){return this},async toArray(){return [{_id:'a'},{_id:'b'}]}}}})};const result=await discrepancies.historicalPage(D,'refund',{after:'$literal-id',limit:1});assert.deepEqual(query.$and[1],{$expr:{$gt:['$_id',{$literal:'$literal-id'}]}});assert.equal(result.next,'a');assert.equal(result.hasMore,true);await assert.rejects(discrepancies.historicalPage(D,'__proto__'));});

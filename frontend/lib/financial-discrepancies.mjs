@@ -49,7 +49,8 @@ export async function historicalPage(D,kind,{after=null,limit=100}={}){
  const filters={payment:['payment_transactions',{fulfillmentVersion:{$ne:1},paymentStatus:'paid'}],referral:['credits_transactions',{type:'referral_bonus',_id:{$not:/^referral:/}}],refund:['credits_transactions',{type:'refund',_id:{$not:/^refund:/}}]};
  if(!Object.hasOwn(filters,kind)||!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('Invalid historical review request');
  const [collection,filter]=filters[kind];
- const q=after===null?filter:{$and:[filter,{$expr:{$gt:['$_id',{$literal:after}]}}}]};
+ const cursorFilter={$expr:{$gt:['$_id',{$literal:after}]}};
+ const q=after===null?filter:{$and:[filter,cursorFilter]};
  const rows=await D.collection(collection).find(q,{projection:{id:1,proId:1,amount:1,credits:1,sessionId:1,leadId:1,refundDecisionId:1,'meta.referredProId':1,'meta.referrerProId':1,createdAt:1}}).sort({_id:1}).limit(limit+1).toArray();
  return {rows:rows.slice(0,limit),hasMore:rows.length>limit,next:rows.length>limit?rows[limit-1]._id:null};
 }
