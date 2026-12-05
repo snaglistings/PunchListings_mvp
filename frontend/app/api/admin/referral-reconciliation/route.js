@@ -29,6 +29,13 @@ export async function GET(req){
    payments.countDocuments(reservationFilter),
    payments.find(reservationFilter,{projection:{_id:0,id:1,proId:1,status:1,paymentStatus:1,couponCode:1,reservationError:1,reservationNextCheckAt:1,createdAt:1,'couponSnapshot.bonus':1}}).sort({createdAt:1}).limit(limit).toArray()
   ]);
-  return reply({reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
+  const adjustments=D.collection('admin_credit_adjustments'),reversals=D.collection('payment_reversal_events');
+  const [adjustmentPending,adjustmentRows,reversalPending,reversalRows]=await Promise.all([
+   adjustments.countDocuments({state:'pending'}),
+   adjustments.find({state:'pending'},{projection:{_id:0,operationId:1,proId:1,amount:1,type:1,state:1,createdAt:1,lastError:1}}).sort({createdAt:1}).limit(limit).toArray(),
+   reversals.countDocuments({state:'review_required'}),
+   reversals.find({state:'review_required'},{projection:{_id:0,eventId:1,objectId:1,sessionId:1,proId:1,amountCents:1,currency:1,kind:1,providerStatus:1,createdAt:1}}).sort({createdAt:-1}).limit(limit).toArray()
+  ]);
+  return reply({adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
  }catch{return reply({error:'Referral reporting unavailable'},503);}
 }

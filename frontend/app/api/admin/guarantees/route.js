@@ -41,7 +41,7 @@ export async function GET(req) {
     };
 
     return json({ decisions: enriched.map(({ _id, ...d }) => d), flags: flags.map(({ _id, ...f }) => f), stats });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({ error: 'Guarantee operation unavailable' }, 503); }
 }
 
 // Admin can override a pending review
@@ -52,11 +52,11 @@ export async function PATCH(req) {
     if (!actor) return json({ error: 'forbidden' }, 403);
     const body = await req.json();
     const { decisionId, decision, reason } = body;
-    if (!decisionId) return json({ error: 'decisionId required' }, 400);
+    if (typeof decisionId!=='string'||!decisionId||decisionId.length>128|| (reason!==undefined&&typeof reason!=='string')) return json({ error: 'Invalid decision request' }, 400);
 
     const doc = await D.collection('refund_decisions').findOne({ id: decisionId });
     if (!doc) return json({ error: 'not found' }, 404);
-    if (doc.status !== 'pending_review' && doc.status !== 'fulfillment_pending') return json({ error: 'not pending review' }, 409);
+    if (doc.status !== 'pending_review') return json({ error: 'not pending review' }, 409);
     if(!['admin_full','admin_partial','admin_none'].includes(decision))return json({error:'invalid decision'},400);
     const reveal=await D.collection('credits_transactions').findOne({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}});
     const cost=Math.abs(reveal?.amount);
@@ -65,5 +65,5 @@ export async function PATCH(req) {
     await claimRefund(D,doc,{decision,amount:credits,reason:String(reason||'Admin override').slice(0,1000),adminId:actor.id});
 
     return json({ ok: true, decision, refundCredits: credits });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({ error: 'Guarantee operation unavailable' }, 503); }
 }

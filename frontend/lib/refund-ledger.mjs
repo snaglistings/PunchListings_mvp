@@ -2,6 +2,8 @@ import {createHash} from 'node:crypto';
 export const refundKey=(leadId,proId)=>createHash('sha256').update(JSON.stringify([leadId,proId])).digest('hex');
 export async function completeRefund(D,claim){
  if(claim.version!==1||claim._id!==refundKey(claim.leadId,claim.proId)||!Number.isSafeInteger(claim.amount)||claim.amount<0||claim.amount>claim.cost)throw Error('Invalid refund claim');
+ const original=await D.collection('refund_decisions').findOne({id:claim.decisionId,leadId:claim.leadId,proId:claim.proId});
+ if(!original||!['pending_review','fulfillment_pending','applied'].includes(original.status)||(original.status==='applied'&&(original.decision!==claim.decision||original.refundCredits!==claim.amount)))throw Error('Refund decision conflict');
  const profiles=D.collection('pro_profiles'),q={id:claim.proId,userId:claim.userId},mark='refundGrants.'+claim._id;
  if(claim.amount){
   await profiles.updateOne({...q,[mark]:{$exists:false}},{$inc:{credits:claim.amount},$set:{[mark]:claim.amount}});
@@ -37,6 +39,20 @@ export async function claimRefund(D,doc,{decision,amount,reason,adminId}){
 }
 export async function reconcileRefunds(D){
  const now=new Date(),claims=D.collection('refund_claims');
+ // Recover only deterministic automatic decisions, never arbitrary legacy/admin records.
+ const decisions=D.collection('refund_decisions');
+ const pending=await decisions.find({status:'fulfillment_pending',decision:{$in:['auto_full','auto_partial','auto_none']},$or:[{recoveryNextAt:{$exists:false}},{recoveryNextAt:{$lte:now}}]}).sort({createdAt:1}).limit(25).toArray();
+ for(const doc of pending){
+  try{
+   if(doc._id!=='refund:'+refundKey(doc.leadId,doc.proId)||doc.id!==doc._id)throw Error('Legacy decision requires review');
+   const existing=await claims.findOne({_id:refundKey(doc.leadId,doc.proId)});
+   if(existing)continue;
+   const reveals=await D.collection('credits_transactions').find({leadId:doc.leadId,proId:doc.proId,type:{$in:['reveal','auto_reveal']}}).limit(2).toArray();
+   const cost=-reveals[0]?.amount;
+   if(reveals.length!==1||!Number.isSafeInteger(cost)||cost<=0||doc.refundCredits!==(doc.decision==='auto_full'?cost:doc.decision==='auto_partial'?Math.ceil(cost/2):0))throw Error('Invalid automatic refund evidence');
+   await claimRefund(D,doc,{decision:doc.decision,amount:doc.refundCredits,reason:doc.reason});
+  }catch{await decisions.updateOne({_id:doc._id,status:'fulfillment_pending'},{$set:{recoveryNextAt:new Date(now.getTime()+300000),recoveryError:'reconciliation_required'}});}
+ }
  const rows=await claims.find({state:'pending',$or:[{nextAttemptAt:{$exists:false}},{nextAttemptAt:{$lte:now}}]}).sort({createdAt:1}).limit(25).toArray();
  for(const claim of rows){
   try{await completeRefund(D,claim);}catch{await claims.updateOne({_id:claim._id,state:'pending'},{$set:{nextAttemptAt:new Date(now.getTime()+300000)},$inc:{attempts:1}});}
