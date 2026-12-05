@@ -1,0 +1,14 @@
+- [Punchlistings architecture](punchlistings-arch.md) — Next.js on port 5000 (Turbopack dev) + FastAPI on port 8001 + local MongoDB; rewrites in next.config.js proxy FastAPI routes
+- [Classification provider constraints](classify-job-llm-provider.md) — preserve Groq unless deliberately changing providers; confirm live model availability rather than trusting old names.
+- [Lead detail modal](lead-detail-modal.md) — lock/edit/cancel rules for client service request modal; IDOR fix pattern; atomic edit lock via MongoDB filter
+- [emergentintegrations shim](emergentintegrations-shim.md) — proprietary package replaced with openai+stripe shim in backend/emergentintegrations/
+- [MongoDB sparse-bitfield](mongo-deps.md) — mongodb 6.x requires sparse-bitfield as transitive dep; must install explicitly after npm install
+- [Tailwind config required](tailwind-config.md) — missing tailwind.config.js + postcss.config.js caused all Tailwind JIT utilities (especially arbitrary values) to not compile
+- [CSP inline style policy](csp-inline-styles.md) — style-src-attr must use 'unsafe-inline' ALONE; mixing hashes causes unsafe-inline to be silently ignored by browsers
+- [Turbopack compatibility](turbopack-compat.md) — Turbopack (Lightning CSS) enforces strict CSS spec; @import must precede @tailwind; style-src-elem must use 'unsafe-inline' not nonce
+- [Taxonomy denormalization](taxonomy-denormalization.md) — Industry→Service→Skill refs are denormalized by id AND slug across collections; slug renames must cascade, hard-deletes must scrub id arrays, slug-keyed $setOnInsert must destructure id before spreading
+- [Frontend deps install location](frontend-deps-install.md) — npm deps for the app must be in frontend/package.json; root-level installs break fresh deploys
+- [Migrations run in-process](migrations-in-process.md) — cold-start migrate-bootstrap calls runMigrations(D) directly; never self-POST to admin-only /api/migrate (403 + wrong port = never ran)
+- [App Storage default discovery](app-storage-defaults.md) — a newly configured bucket may need explicit SDK bucket selection even when the project default exists.
+- [Workflow ownership](workflow-ownership.md) — a healthy detached app is not a healthy managed workflow; never fix duplicate starts with an early successful exit.
+- [Legal consent rules](legal-consent-rules.md) — all roles must accept three current policies individually; publication requires renewed acceptance without blocking legal or recovery pages.

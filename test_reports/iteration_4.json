@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 4 testing — Referral bonuses driven by settings + Public project shareable URL + Pro project Preview/Share buttons + Admin Branding fields. Backend pytest 8/8 PASS (settings PUT, GET referral, redeem flow with fresh pro, self-referral 400, double-redeem 409, invalid code 404, public route masks street, 404). Frontend UI all PASS (Admin Branding referrer/referee bonus inputs persist via /api/settings, Pro ReferralCard redeem flow swaps referral-redeem-box → referral-redeem-done after POST, /pro/projects renders proj-preview-<id> + proj-share-<id>-trigger with full ShareButtons popover (Facebook/Twitter/Pinterest/SMS/Copy), /project/<id> public page renders with title/pro-card/share-trigger and privacy footer).",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4_referral_share.py",
+    "/app/test_reports/pytest/iteration4_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "ReferralCard.js refresh() (line 27) and useEffect initial fetch (lines 35-47) duplicate the same `fetch /api/credits/referral` logic — extract into a single helper to satisfy DRY.",
+    "ReferralCard.js redeem() updates localStorage `pl_profile` with `p.referredBy = json.referrer?.id || true`. The `|| true` fallback produces a boolean instead of an id when referrer id is missing — works for UI gating but is type-inconsistent with the server schema. Suggest using just `json.referrer?.id || referrer.id` or omit if missing.",
+    "ShareButtons.js: SMS link uses `sms:?&body=...` with a leading `?&` (extra `&` immediately after `?`). iOS and most parsers tolerate this, but the canonical form is `sms:?body=...`. Cosmetic but worth fixing.",
+    "project/[id]/page.js: useEffect dependency array uses [projectId] but the fetch path templated `/api/pro/projects/${projectId}/public` — fine. However the `Header` import inside a public route may leak admin-only UI fragments depending on auth state; verify Header gracefully degrades for anonymous users.",
+    "admin/dashboard/page.js loadAll() (lines 60-72) is now 700+ lines total in this file. Consider splitting Branding form into its own component (BrandingTab.js) — file currently 409 lines and growing.",
+    "/api/pro/projects/[id]/public/route.js: returns `project.address` as a NEW object with only city/state/zip — good. But it mutates the in-memory document before returning; harmless since `findOne` returns a fresh object, but explicit destructuring would be safer.",
+    "/api/credits/referral GET creates a fresh referralCode on the fly via ensureCode() — note this writes to mongo on every GET if missing. Not an issue but is a side-effect inside a GET; acceptable for an idempotent lazy-init pattern.",
+    "Number(s?.referrerBonus) check `>= 0` would treat `0` as valid (correct — admin can disable bonuses). Confirmed in test_put_settings_updates_bonuses."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration4_referral_share.py",
+    "/app/test_reports/iteration_4.json"
+  ],
+  "success_rate": { "backend": "100% (8/8)", "frontend": "100% (4/4 flows: admin bonus persist, pro redeem flow, pro projects preview+share, public project page)" },
+  "test_credentials": "pro1@example.com / pro123 (login at /pro/login, NOT /login). admin@punchlistings.com / admin123 at /admin/login.",
+  "seed_data_creation": "Backend test created one fresh pro account `TEST_refnew_<ts>@example.com` (pro id 8b017673-d486-47e9-b78e-ce269b4dacac, code PRO-2D4PQ) for the redeem flow. UI test consumed PRO-X2GB2 (Bright Spark Electric) to redeem on pro1. Final cleanup: pro1 referredBy unset + referral_bonus credits_transactions removed so next testing iteration starts clean. Settings restored to defaults referrerBonus=10/refereeBonus=20.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Pro login lives at /pro/login (the /login route is the client login form, even though its header text reads 'Pro sign in' due to a shared layout — this caused initial test 401s). Pro dashboard profile tab path: /pro/dashboard?tab=profile. After running redeem flow, ALWAYS reset pro1 in mongo before re-running: db.pro_profiles.updateOne({id:'ef6695d2-40be-4c48-87e6-f8b2d8ac3815'},{$unset:{referredBy:'',referredAt:''}}); db.credits_transactions.deleteMany({proId:'ef6695d2-...', type:'referral_bonus'}). To verify redeem you need ANOTHER pro's referral code — fetch with GET /api/credits/referral?proId=bc12386a-6ec2-4613-b898-8a22d67bc6f8 (Bright Spark Electric). Settings PUT requires sending the full settings object back (loadAll merges); sending only {referrerBonus,refereeBonus} may wipe other fields — tests use spread {...cur, referrerBonus:X, refereeBonus:Y}.",
+  "mocked_apis": "Twilio SMS remains mocked (TWILIO_FROM_NUMBER empty). SMS share buttons produce sms:?&body=... hrefs handled by OS — no integration call.",
+  "rca of the issue": "N/A — all features verified working."
+}

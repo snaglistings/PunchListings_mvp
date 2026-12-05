@@ -1,0 +1,67 @@
+Next.js 15.5.20 (outdated)
+Turbopack
+Recoverable Error
+
+Hydration failed because the server rendered HTML didn't match the client. As a result this tree will be regenerated on the client. This can happen if a SSR-ed Client Component used:
+
+- A server/client branch `if (typeof window !== 'undefined')`.
+- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.
+- Date formatting in a user's locale which doesn't match the server.
+- External changing data without sending a snapshot of it along with the HTML.
+- Invalid HTML tag nesting.
+
+It can also happen if the client has a browser extension installed which messes with the HTML before React loaded.
+
+See more info here: https://nextjs.org/docs/messages/react-hydration-error
+
+
+  ...
+    <HotReload assetPrefix="" globalError={[...]}>
+      <AppDevOverlayErrorBoundary globalError={[...]}>
+        <ReplaySsrOnlyErrors>
+        <DevRootHTTPAccessFallbackBoundary>
+          <HTTPAccessFallbackBoundary notFound={<NotAllowedRootHTTPFallbackError>}>
+            <HTTPAccessFallbackErrorBoundary pathname="/" notFound={<NotAllowedRootHTTPFallbackError>} ...>
+              <RedirectBoundary>
+                <RedirectErrorBoundary router={{...}}>
+                  <Head>
+                  <__next_root_layout_boundary__>
+                    <SegmentViewNode type="layout" pagePath="/frontend/...">
+                      <SegmentTrieNode>
+                      <link>
+                      <script>
+                      <script>
+                      <script>
+                      <RootLayout>
+                        <html lang="en" suppressHydrationWarning={true}>
+                          <head>
+                            <meta>
+                            <script>
+                            <link>
+                            <link>
++                           <link
++                             href={"https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;900&fam..."}
++                             rel="stylesheet"
++                           >
+-                           {"\n"}
+                            ...
+                          ...
+                  ...
+app/layout.js (69:9) @ RootLayout
+
+
+  67 |         <link rel="preconnect" href="https://fonts.googleapis.com" />
+  68 |         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+> 69 |         <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;900&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+     |         ^
+  70 |         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  71 |         <meta name="apple-mobile-web-app-capable" content="yes" />
+  72 |         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+Call Stack
+12
+
+Show 10 ignore-listed frame(s)
+link
+<anonymous>
+RootLayout
+app/layout.js (69:9)

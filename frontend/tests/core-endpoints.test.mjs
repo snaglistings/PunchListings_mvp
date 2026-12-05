@@ -1,0 +1,195 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import * as leadPurchases from '../lib/lead-purchase-ledger.mjs';
+import * as discrepancies from '../lib/financial-discrepancies.mjs';
+import * as boost from '../lib/boost-ledger.mjs';
+import * as refund from '../lib/refund-ledger.mjs';
+import * as referral from '../lib/referral-ledger.mjs';
+import * as core from '../lib/core-integrity.mjs';
+import * as verification from '../lib/account-verification.mjs';
+
+async function route(path,actor,records={}){
+ const writes=[];
+ const D={collection:name=>({
+  findOne:async q=> (records[name]||[]).find(row=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>Object.entries(x).every(([a,b])=>row[a]===b)):row[k]===v))||null,
+  updateOne:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
+  updateMany:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
+  insertOne:async (...args)=>{writes.push([name,...args])},
+  deleteOne:async (...args)=>{writes.push([name,...args])},
+ })};
+ const ctx=vm.createContext({URL,Date,console,Response,Request});
+ const source=await readFile(new URL('../app/api/'+path+'/route.js',import.meta.url),'utf8');
+ const m=new vm.SourceTextModule(source,{context:ctx});
+ const deps={
+ '@/lib/core-integrity.mjs':core,
+ '@/lib/lead-purchase-ledger.mjs':leadPurchases,
+ '@/lib/referral-ledger.mjs':referral,
+ '@/lib/refund-ledger.mjs':refund,
+ '@/lib/boost-ledger.mjs':boost,
+ '@/lib/financial-discrepancies.mjs':discrepancies,
+ '@/lib/account-verification.mjs':verification,
+ '@/lib/jwt':{getUserFromRequest:async()=>actor},
+ '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
+ '@/lib/mongodb':{getDb:async()=>D},
+ '@/lib/rbac':{requireAdmin:async()=>actor?.role==='admin'?actor:null},
+ '@/lib/email':{sendEmail:async()=>{}},
+ '@/lib/realtime':{publishLeadEvent:()=>{}},
+ '@/lib/sms':{sendLeadNotificationSms:async()=>{}},
+ '@/lib/queue':{getQueue:()=>({add:async()=>{}})},
+ '@/lib/queue-bootstrap':{bootQueueWorkers:()=>{}},
+ '@/lib/guarantee':{SLA:{},evaluateRefund:()=>{throw Error('Unauthorized request reached refund evaluator');}},
+ 'uuid':{v4:()=> 'fixture'},
+ 'node:crypto':{randomUUID:()=> 'fixture'},
+ };
+ await m.link(async spec=>{
+  const values=deps[spec];if(!values)throw Error('Unexpected dependency '+spec);
+  return new vm.SyntheticModule(Object.keys(values),function(){for(const [k,v] of Object.entries(values))this.setExport(k,v)}, {context:ctx});
+ });
+ await m.evaluate();return {api:m.namespace,writes};
+}
+const req=body=>new Request('https://example.test/api',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+const params=id=>({params:Promise.resolve({id})});
+test('settings denies non-admin before writes',async()=>{
+ const {api,writes}=await route('settings',{id:'c',role:'client'});
+ assert.equal((await api.PUT(req({siteName:'X'}))).status,403);assert.equal(writes.length,0);
+});
+test('settings accepts admin branding labels and rejects injected keys',async()=>{
+ const {api,writes}=await route('settings',{id:'a',role:'admin'},{settings:[{id:'global',headerLabels:{findPros:'Find'}}]});
+ assert.equal((await api.PUT(req({headerLabels:{findPros:'Search'}}))).status,200);
+ assert.equal(writes[0][2].$set.headerLabels.findPros,'Search');
+ assert.equal((await api.PUT(req({'headerLabels.secret':'x'}))).status,400);assert.equal(writes.length,1);
+});
+test('profile update denies another professional and strips protected fields',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'u'}]};
+ const denied=await route('pros/[id]',{id:'other',role:'pro'},records);
+ assert.equal((await denied.api.PUT(req({credits:999}),params('p'))).status,403);assert.equal(denied.writes.length,0);
+ const owner=await route('pros/[id]',{id:'u',role:'pro'},records);
+ assert.equal((await owner.api.PUT(req({credits:999,hourlyRate:80,avatarUrl:'https://example.test/a'}),params('u'))).status,200);
+ assert.equal(owner.writes[0][1].id,'p');assert.equal(owner.writes[0][2].$set.hourlyRate,80);assert.equal(owner.writes[0][2].$set.credits,undefined);
+});
+test('job detail hides private fields from guests and returns them to owner',async()=>{
+ const records={jobs:[{id:'j',clientId:'c',status:'open',address:'private'}]};
+ const guest=await route('jobs/[id]',null,records);
+ assert.equal((await guest.api.GET(req({}),params('j'))).body.address,undefined);
+ const owner=await route('jobs/[id]',{id:'c',role:'client'},records);
+ assert.equal((await owner.api.GET(req({}),params('j'))).body.address,'private');
+ assert.equal((await guest.api.PATCH(req({status:'completed'}),params('j'))).status,403);assert.equal(guest.writes.length,0);
+});
+test('notification read constrains mutation to actor',async()=>{
+ const guest=await route('notifications/[id]/read',null);
+ assert.equal((await guest.api.PATCH(req({}),params('n'))).status,401);assert.equal(guest.writes.length,0);
+ const owner=await route('notifications/[id]/read',{id:'u',role:'client'});
+ assert.equal((await owner.api.PATCH(req({}),params('n'))).status,200);
+ assert.equal(owner.writes[0][1].userId,'u');
+});
+
+test('lead reveal denies impersonation before any accounting write',async()=>{
+ const {api,writes}=await route('leads/[id]/reveal',{id:'other',role:'pro'},{pro_profiles:[{id:'p',userId:'u'}]});
+ assert.equal((await api.POST(req({proId:'p'}),params('l'))).status,403);assert.equal(writes.length,0);
+});
+test('private note deletion denies cross-account access',async()=>{
+ const {api,writes}=await route('pro/notes/[id]',{id:'other',role:'pro'},{pro_notes:[{id:'n',proId:'p'}],pro_profiles:[{id:'p',userId:'u'}]});
+ assert.equal((await api.DELETE(req({}),params('n'))).status,404);assert.equal(writes.length,0);
+});
+test('public project omits financial and address details',async()=>{
+ const {api}=await route('pro/projects/[id]/public',null,{pro_projects:[{id:'p',budget:100,actualPrice:200,address:{street:'private',city:'Atlanta'},images:[{url:'https://example.test/image',privateNote:'secret'}]}]});
+ const result=await api.GET(req({}),params('p'));
+ assert.equal(result.status,200);assert.equal(result.body.project.budget,undefined);assert.equal(result.body.project.address.street,undefined);assert.equal(result.body.project.images[0].privateNote,undefined);
+});
+
+
+test('Google review import and removal deny guest and cross-account mutations',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const actor of [null,{id:'other',role:'pro'},{id:'owner',role:'client'}]){
+  const {api,writes}=await route('pros/[id]/google-reviews-import',actor,records);
+  assert.equal((await api.POST(req({placeId:'fixture'}),params('p'))).status,404);
+  assert.equal((await api.DELETE(req({}),params('p'))).status,404);
+  assert.equal(writes.length,0);
+ }
+});
+
+
+test('dispute detail rejects outsiders and administrative mutation rejects participants',async()=>{
+ const records={disputes:[{id:'d',clientId:'c',proId:'p'}],pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const actor of [null,{id:'other',role:'client'},{id:'other',role:'pro'}]){
+  const {api,writes}=await route('disputes/[id]',actor,records);
+  assert.equal((await api.GET(req({}),params('d'))).status,actor?404:401);
+  assert.equal((await api.PATCH(req({status:'closed'}),params('d'))).status,403);
+  assert.equal(writes.length,0);
+ }
+ const {api,writes}=await route('disputes/[id]',{id:'c',role:'client'},records);
+ assert.equal((await api.GET(req({}),params('d'))).status,200);
+ assert.equal((await api.PATCH(req({status:'closed'}),params('d'))).status,403);
+ assert.equal(writes.length,0);
+});
+test('dispute creation denies forged participant linkage',async()=>{
+ const records={leads:[{id:'l',clientId:'c',revealedBy:['p']}],pro_profiles:[{id:'p',userId:'owner'}]};
+ const {api,writes}=await route('disputes',{id:'other',role:'client'},records);
+ assert.equal((await api.POST(req({leadId:'l',clientId:'c',proId:'p',subject:'s',description:'d'}))).status,404);
+ assert.equal(writes.length,0);
+});
+test('referral history is private and unsafe redemption fails closed',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ const {api,writes}=await route('credits/referral',{id:'other',role:'pro'},records);
+ assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);
+ assert.equal((await api.POST(req({code:'x',newProId:'p'}))).status,404);
+ assert.equal(writes.length,0);
+});
+
+ test('credit history, recharge and legacy purchase deny foreign professionals',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const path of ['credits/history','credits/auto-recharge','credits/purchase','credits/coupon-apply']){
+  const {api,writes}=await route(path,{id:'other',role:'pro'},records);
+  if(api.GET)assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);
+  if(api.POST)assert.equal((await api.POST(req({proId:'p',enabled:true,credits:100}))).status,404);
+  assert.equal(writes.length,0);
+ }
+});
+
+test('referral reconciliation reporting denies non-admins',async()=>{
+ for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){
+  const {api,writes}=await route('admin/referral-reconciliation',actor);
+  assert.equal((await api.GET(new Request('https://example.test/api'))).status,403);
+  assert.equal(writes.length,0);
+ }
+});
+
+test('legacy refund processing rejects cross-account, guest, client, injected identifier and inline overrides before writes',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const [actor,body,status] of [[null,{proId:'p'},401],[{id:'other',role:'pro'},{proId:'p'},403],[{id:'owner',role:'client'},{proId:'p'},403],[{id:'owner',role:'pro'},{proId:{$ne:null}},400],[{id:'owner',role:'pro'},{proId:'p',adminOverride:{refundCredits:1000}},403],[{id:'a',role:'admin'},{proId:'p',adminOverride:{refundCredits:1000}},403]]){
+  const {api,writes}=await route('leads/[id]/refund/process',actor,records);
+  assert.equal((await api.POST(req(body),params('l'))).status,status);
+  assert.equal(writes.length,0);
+ }
+});
+
+test('boost balance and purchase deny guest and foreign accounts before writes',async()=>{for(const actor of [null,{id:'foreign',role:'pro'},{id:'owner',role:'client'}]){const {api,writes}=await route('pro/boost',actor,{pro_profiles:[{id:'p',userId:'owner',credits:20}]});assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);assert.equal((await api.POST(req({proId:'p'}))).status,404);assert.equal(writes.length,0);}});
+
+test('financial review snapshot rejects non-admins before writes',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){const {api,writes}=await route('admin/referral-reconciliation',actor);assert.equal((await api.POST(req({action:'snapshot'}))).status,403);assert.equal(writes.length,0);}});
+
+test('historical review cursor preserves literal values and rejects unsupported categories',async()=>{let query;const D={collection:()=>({find:q=>{query=q;return {sort(){return this},limit(){return this},async toArray(){return [{_id:'a'},{_id:'b'}]}}}})};const result=await discrepancies.historicalPage(D,'refund',{after:'$literal-id',limit:1});assert.deepEqual(query.$and[1],{$expr:{$gt:['$_id',{$literal:'$literal-id'}]}});assert.equal(result.next,'a');assert.equal(result.hasMore,true);await assert.rejects(discrepancies.historicalPage(D,'__proto__'));});
+
+test('historical export rejects unauthorized and invalid requests',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'s',role:'subAdmin'}]){const {api,writes}=await route('admin/referral-reconciliation',actor);assert.equal((await api.GET(new Request('https://example.test/api?historical=payment'))).status,403);assert.equal(writes.length,0);}const {api,writes}=await route('admin/referral-reconciliation',{id:'a',role:'admin'});assert.equal((await api.GET(new Request('https://example.test/api?historical=invalid'))).status,400);assert.equal((await api.GET(new Request('https://example.test/api?historical=refund&after=invalid'))).status,400);assert.equal(writes.length,0);});
+
+test('professional activity and guarantee history enforce account ownership before financial reads',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner'}]};
+ for(const path of ['pro/activity','pro/guarantees']){
+  for(const [actor,status] of [[null,401],[{id:'foreign',role:'pro'},404],[{id:'owner',role:'client'},404]]){
+   const {api,writes}=await route(path,actor,records);
+   assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,status);
+   assert.equal(writes.length,0);
+  }
+ }
+});
+test('review snapshot requires an explicit valid operation identifier',async()=>{
+ const {api,writes}=await route('admin/referral-reconciliation',{id:'a',role:'admin'});
+ assert.equal((await api.POST(req({action:'snapshot'}))).status,400);
+ assert.equal((await api.POST(req({action:'snapshot',operationId:{$ne:null}}))).status,400);
+ assert.equal(writes.length,0);
+});
+
+test('lead capacity is capped at five and preserves lower configured limits',()=>{assert.equal(leadPurchases.leadCap({maxBuyers:99}),5);assert.equal(leadPurchases.leadCap({maxBuyers:3}),3);assert.equal(leadPurchases.leadCap({maxBuyers:-1}),5);assert.deepEqual(leadPurchases.safeLead({id:'l',leadPurchaseSlots:{x:1},leadPurchaseHeldCount:1}),{id:'l'});});
+
+test('lead expiration is restricted to administrators before bulk mutation',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'c',role:'client'},{id:'m',role:'moderator'}]){const {api,writes}=await route('leads/expire',actor);assert.equal((await api.POST(req({}))).status,403);assert.equal((await api.GET(new Request('https://example.test/api'))).status,403);assert.equal(writes.length,0);}for(const role of ['admin','subAdmin']){const {api,writes}=await route('leads/expire',{id:'a',role});assert.equal((await api.POST(req({}))).status,200);assert.equal(writes.length,1);assert.deepEqual(JSON.parse(JSON.stringify(writes[0][1].leadPurchaseHeldCount)),{$in:[null,0]});}});
