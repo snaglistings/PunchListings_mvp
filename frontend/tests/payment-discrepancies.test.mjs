@@ -101,3 +101,22 @@ test('historical refund review flags one decision referenced by multiple refund 
  shared = false;
  assert.deepEqual(await issues(), []);
 });
+
+test('financial index review distinguishes restricted and unrestricted uniqueness', async () => {
+ const empty = {toArray:async () => []};
+ const indexes = {
+  payment_transactions:[{unique:true,key:{sessionId:-1},partialFilterExpression:{status:'paid'}}],
+  pro_profiles:[{unique:true,key:{id:1},sparse:true},{unique:true,key:{id:-1}}],
+  payment_reversal_events:[{unique:true,key:{eventId:-1,liveMode:1},sparse:true}]
+ };
+ const database = {collection(name) { return {
+  aggregate:() => empty, listIndexes:() => ({toArray:async () => indexes[name] || []}),
+  find:() => ({sort:() => ({limit:() => empty})})
+ }; }};
+ const {indexReview} = await financialDiscrepancies(database);
+ const scope = (collection,field) => indexReview.find(row => row.collection === collection && row.field === field).uniqueIndexScope;
+ assert.equal(scope('payment_transactions','sessionId'),'restricted');
+ assert.equal(scope('payment_transactions','id'),'none');
+ assert.equal(scope('pro_profiles','id'),'all_documents');
+ assert.equal(scope('payment_reversal_events','liveMode,eventId'),'restricted');
+});

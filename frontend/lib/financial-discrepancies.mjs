@@ -1,4 +1,14 @@
 /** Read-only bounded accounting review. No historical mutations. */
+function uniqueIndexEvidence(indexes, fields) {
+ const matches = indexes.filter(index => index.unique && Object.keys(index.key).length === fields.length &&
+  fields.every(field => [1, -1].includes(index.key[field])));
+ const unrestricted = matches.some(index => !index.sparse && !index.partialFilterExpression);
+ return {
+  unique: matches.length > 0,
+  uniqueIndexScope: unrestricted ? 'all_documents' : matches.length ? 'restricted' : 'none'
+ };
+}
+
 export async function financialDiscrepancies(D,limit=50){
  const findings=[];
  const bounded=Math.max(1,Math.min(100,limit));
@@ -12,13 +22,13 @@ export async function financialDiscrepancies(D,limit=50){
   const c=D.collection(collection);
   const duplicates=await c.aggregate([{$match:{[field]:{$type:'string',$ne:''}}},{$group:{_id:'$'+field,count:{$sum:1}}},{$match:{count:{$gt:1}}},{$sort:{count:-1,_id:1}},{$limit:bounded}],{maxTimeMS:5000}).toArray();
   const indexes=await c.listIndexes().toArray().catch(e=>{if(e.code===26)return [];throw e;});
-  indexReview.push({collection,field,unique:indexes.some(i=>i.unique&&Object.keys(i.key).length===1&&i.key[field]===1),duplicateGroups:duplicates.length,truncated:duplicates.length===bounded});
+  indexReview.push({collection,field,...uniqueIndexEvidence(indexes,[field]),duplicateGroups:duplicates.length,truncated:duplicates.length===bounded});
   for(const r of duplicates)findings.push({kind:'duplicate_identity',collection,field,record:r._id,count:r.count});
  }
  const reversalCollection=D.collection('payment_reversal_events');
  const modeDuplicates=await reversalCollection.aggregate([{$match:{eventId:{$type:'string',$ne:''},liveMode:{$type:'bool'}}},{$group:{_id:{liveMode:'$liveMode',eventId:'$eventId'},count:{$sum:1}}},{$match:{count:{$gt:1}}},{$sort:{count:-1,'_id.liveMode':1,'_id.eventId':1}},{$limit:bounded}],{maxTimeMS:5000}).toArray();
  const reversalIndexes=await reversalCollection.listIndexes().toArray().catch(e=>{if(e.code===26)return [];throw e;});
- indexReview.push({collection:'payment_reversal_events',field:'liveMode,eventId',unique:reversalIndexes.some(i=>i.unique&&Object.keys(i.key).length===2&&i.key.liveMode===1&&i.key.eventId===1),duplicateGroups:modeDuplicates.length,truncated:modeDuplicates.length===bounded});
+ indexReview.push({collection:'payment_reversal_events',field:'liveMode,eventId',...uniqueIndexEvidence(reversalIndexes,['liveMode','eventId']),duplicateGroups:modeDuplicates.length,truncated:modeDuplicates.length===bounded});
  for(const r of modeDuplicates)findings.push({kind:'duplicate_identity',collection:'payment_reversal_events',field:'liveMode,eventId',record:(r._id.liveMode?'live:':'test:')+r._id.eventId,count:r.count});
  const checks=[
  ['payment_transactions',{fulfillmentVersion:1,fulfillmentState:'completed'},'payment'],
