@@ -7,7 +7,7 @@ import {validId} from '../lib/schedule-security.mjs';
 async function fixture(actor,options={}){
  const rows=[],writes=[],reads=[];
  const D={collection:name=>({
- findOne:async q=>{reads.push({name,q});return name==='pro_profiles'?(q.id==='p1'?{id:'p1',userId:'pro-user'}:null):rows.find(x=>x.proId===q.proId&&x.authorId===q.authorId)||null;},
+ findOne:async q=>{reads.push({name,q});return name==='jobs'?(options.ineligible?null:{id:'completed-job'}):name==='pro_profiles'?(q.id==='p1'?{id:'p1',userId:'pro-user'}:null):rows.find(x=>x.proId===q.proId&&x.authorId===q.authorId)||null;},
  insertOne:async d=>{if(name==='reviews'){if(rows.some(x=>x._id===d._id))throw Object.assign(Error('duplicate'),{code:11000});rows.push(d);}if(name==='notifications'&&options.fail)throw Error('private');writes.push({name,d});},
  aggregate:()=>({toArray:async()=>[{avg:5,count:rows.length}]}),
  updateOne:async()=>{if(options.fail)throw Error('private');},
@@ -37,4 +37,10 @@ test('public reviews redact author identifiers and private fields; author filter
 });
 test('secondary update failures do not invalidate an already committed review',async()=>{
  const f=await fixture(client,{fail:true});const res=await f.post(body);assert.equal(res.status,200);const b=await res.json();assert.equal(b.summaryPending,true);assert.equal(b.notificationPending,true);assert.equal(f.rows.length,1);
+});
+
+test('review eligibility requires a completed job belonging to the authenticated client and professional',async()=>{
+ const f=await fixture(client,{ineligible:true});assert.equal((await f.post({...body,jobId:'forged'})).status,403);assert.equal(f.rows.length,0);
+ const g=await fixture(client);assert.equal((await g.post({...body,jobId:'forged'})).status,200);assert.equal(g.rows[0].jobId,'completed-job');
+ const q=g.reads.find(x=>x.name==='jobs').q;assert.equal(q.clientId,'c1');assert.equal(q.assignedProId,'p1');assert.equal(q.status,'completed');
 });

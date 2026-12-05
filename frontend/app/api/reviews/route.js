@@ -31,11 +31,13 @@ export async function POST(req){
   if(body.authorId!==undefined&&body.authorId!==actor.id)return json({error:'forbidden'},403);
   const pro=await D.collection('pro_profiles').findOne({id:proId});
   if(!pro)return json({error:'Professional not found'},404);
+  const completed=await D.collection('jobs').findOne({clientId:actor.id,assignedProId:proId,status:'completed'},{projection:{id:1}});
+  if(!completed)return json({error:'A completed job with this professional is required'},403);
   const reviews=D.collection('reviews');
   if(await reviews.findOne({proId,authorId:actor.id}))return json({error:'Already reviewed this pro'},409);
   // Stable unique Mongo _id prevents simultaneous requests from creating duplicates.
   const id=createHash('sha256').update(JSON.stringify([proId,actor.id])).digest('hex');
-  const review={_id:'client-review:'+id,id,proId,authorId:actor.id,author:typeof actor.name==='string'?actor.name.slice(0,120):'Client',rating,comment:comment.trim(),createdAt:new Date(),summaryPending:true,notificationPending:true};
+  const review={_id:'client-review:'+id,id,proId,jobId:completed.id,authorId:actor.id,author:typeof actor.name==='string'?actor.name.slice(0,120):'Client',rating,comment:comment.trim(),createdAt:new Date(),summaryPending:true,notificationPending:true};
   try{await reviews.insertOne(review);}catch(e){if(e?.code===11000)return json({error:'Already reviewed this pro'},409);throw e;}
   const {summaryPending,notificationPending}=await recoverReview(D,review,pro).catch(()=>({summaryPending:true,notificationPending:true}));
   return json({ok:true,review:publicReview(review),summaryPending,notificationPending});
