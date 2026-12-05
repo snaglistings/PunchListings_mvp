@@ -29,7 +29,7 @@ JWT_SECRET=$(python3 -c 'import secrets;print(secrets.token_hex(48))')
 safe=(env -i "PATH=$PATH" "HOME=$RUN" "TMPDIR=$RUN" "LANG=C.UTF-8"
  "DB_NAME=$DB_NAME" "MONGO_URL=mongodb://127.0.0.1:42491/$DB_NAME"
  "JWT_SECRET=$JWT_SECRET" "APP_ORIGIN=http://127.0.0.1:5000" "BACKEND_URL=http://127.0.0.1:8001"
- "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
+ "CONFIRM_ISOLATED_STAGING=true" "REACT_APP_BACKEND_URL=http://127.0.0.1:5000" "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
  "STRIPE_WEBHOOK_SECRET=" "GROQ_API_KEY=" "OPENAI_API_KEY=" "GOOGLE_AI_API_KEY=")
 PIDS=()
 cleanup(){
@@ -56,4 +56,22 @@ PIDS+=("$!")
 PIDS+=("$!")
 echo "Isolated staging starting: $DB_NAME; logs at $RUN; use preinstalled dependencies and a production build."
 # Stop all isolated services on any child failure; never restart a production service.
-wait -n "${PIDS[@]}"
+if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
+  for i in $(seq 1 90); do
+    for pid in "${PIDS[@]}"; do kill -0 "$pid" 2>/dev/null || { echo 'Staging service exited'; exit 1; }; done
+    if curl -fsS --max-time 5 http://127.0.0.1:5000/api/ready >/dev/null && curl -fsS --max-time 5 http://127.0.0.1:8001/openapi.json >/dev/null; then break; fi
+    if [[ "$i" == 90 ]]; then echo 'Staging readiness timed out'; exit 1; fi
+    sleep 2
+  done
+  (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node --experimental-default-type=module scripts/staging-fixture.mjs)
+  set +e
+  (cd "$ROOT"; "${safe[@]}" python3 -m pytest backend/tests -q)
+  backend_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
+  browser_status=$?
+  set -e
+  echo "Full backend exit=$backend_status; policy browser exit=$browser_status"
+  [[ "$backend_status" == 0 && "$browser_status" == 0 ]]
+else
+  wait -n "${PIDS[@]}"
+fi
