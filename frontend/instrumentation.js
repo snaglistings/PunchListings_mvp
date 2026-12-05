@@ -8,5 +8,7 @@ export async function register() {
     const { bootMigrations } = await import('./lib/migrate-bootstrap');
     bootQueueWorkers();
     bootMigrations();
+    const {bootReferralRecovery}=await import('./lib/referral-recovery.js');
+    bootReferralRecovery();
   }
 }

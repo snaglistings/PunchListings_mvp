@@ -159,9 +159,10 @@ test('Node runtime instrumentation invokes worker and migration startup', async 
   const { api } = await load('instrumentation.js', runtime, {
     './lib/queue-bootstrap': { bootQueueWorkers: () => calls.push('workers') },
     './lib/migrate-bootstrap': { bootMigrations: () => calls.push('migrations') },
+    './lib/referral-recovery.js': {bootReferralRecovery:()=>calls.push('referrals')},
   });
   await api.register();
-  assert.deepEqual(calls, ['workers', 'migrations']);
+  assert.deepEqual(calls, ['workers', 'migrations','referrals']);
 });
 
 test('runtime queue registration still drains pending jobs', async () => {

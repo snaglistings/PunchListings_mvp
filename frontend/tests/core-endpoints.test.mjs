@@ -130,7 +130,7 @@ test('referral history is private and unsafe redemption fails closed',async()=>{
 
  test('credit history, recharge and legacy purchase deny foreign professionals',async()=>{
  const records={pro_profiles:[{id:'p',userId:'owner'}]};
- for(const path of ['credits/history','credits/auto-recharge','credits/purchase']){
+ for(const path of ['credits/history','credits/auto-recharge','credits/purchase','credits/coupon-apply']){
   const {api,writes}=await route(path,{id:'other',role:'pro'},records);
   if(api.GET)assert.equal((await api.GET(new Request('https://example.test/api?proId=p'))).status,404);
   if(api.POST)assert.equal((await api.POST(req({proId:'p',enabled:true,credits:100}))).status,404);

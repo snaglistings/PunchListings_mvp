@@ -1,0 +1,14 @@
+import {getDb} from './mongodb.js';
+import {shouldInitializeRuntime} from './build-safety.mjs';
+import {reconcilePendingReferrals} from './referral-ledger.mjs';
+let started=false;
+export function bootReferralRecovery(){
+ if(started||!shouldInitializeRuntime())return;
+ started=true;
+ const run=async()=>{
+  try{await reconcilePendingReferrals(await getDb());}
+  catch{console.warn('[referral] reconciliation pass unavailable');}
+  finally{setTimeout(run,60000).unref();}
+ };
+ setTimeout(run,60000).unref();
+}

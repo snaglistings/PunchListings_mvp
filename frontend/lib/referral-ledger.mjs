@@ -26,6 +26,14 @@ export async function redeemReferral(D,actor,profileId,rawCode){
  }
  if(!claim||claim.code!==code||claim.userId!==actor.id)throw new ReferralError('referral already claimed',409);
  if(claim.state==='completed')return {ok:true,referrerBonus:claim.referrerBonus,refereeBonus:claim.refereeBonus,replayed:true};
+ return completeReferral(D,claim);
+}
+
+// Internal recovery only: claims originate from authenticated redemption.
+async function completeReferral(D,claim){
+ const { _id:id,profileId,userId }=claim;
+ const profiles=D.collection('pro_profiles'),claims=D.collection('referral_redemptions');
+ if(id!==key(profileId)||claim.referrerId===profileId||claim.referrerUserId===userId)throw new ReferralError('invalid durable claim',409);
  const marker='referralGrants.'+id;
  // Reserve the recipient identity before issuing either grant; conditional updates
  // make retries safe after an acknowledged or ambiguous write.
@@ -35,12 +43,29 @@ export async function redeemReferral(D,actor,profileId,rawCode){
   const row=await profiles.findOne({id:profile,userId:user});
   if(row?.referralGrants?.[id]!==amount)throw new ReferralError('referral pending reconciliation',503);
  };
- await grant(profileId,actor.id,claim.refereeBonus,{referredBy:claim.referrerId,referredAt:claim.createdAt},{$or:[{referredBy:{$exists:false}},{referredBy:null}]});
+ await grant(profileId,userId,claim.refereeBonus,{referredBy:claim.referrerId,referredAt:claim.createdAt},{$or:[{referredBy:{$exists:false}},{referredBy:null}]});
  await grant(claim.referrerId,claim.referrerUserId,claim.referrerBonus);
  for(const [suffix,proId,amount,meta] of [['referrer',claim.referrerId,claim.referrerBonus,{referredProId:profileId}],['referee',profileId,claim.refereeBonus,{referrerProId:claim.referrerId}]]){
   const txId='referral:'+id+':'+suffix;
   await D.collection('credits_transactions').updateOne({_id:txId},{$setOnInsert:{id:txId,proId,amount,type:'referral_bonus',cost:0,status:'paid',meta,createdAt:claim.createdAt}},{upsert:true});
  }
- await claims.updateOne({_id:id},{$set:{state:'completed',completedAt:new Date()}});
+ const notice='referral:'+id+':notice';
+ await D.collection('notifications').updateOne({_id:notice},{$setOnInsert:{id:notice,userId:claim.referrerUserId,type:'referral',title:'Referral credits earned',body:'Your referral credit grant is recorded.',link:'/pro/dashboard?tab=profile',read:false,createdAt:claim.createdAt}},{upsert:true});
+ await claims.updateOne({_id:id,state:'pending'},{$set:{state:'completed',completedAt:new Date()},$unset:{lastError:1,nextAttemptAt:1}});
  return {ok:true,referrerBonus:claim.referrerBonus,refereeBonus:claim.refereeBonus};
+}
+
+// Bounded batches, durable retry backoff; concurrent workers share idempotent markers.
+export async function reconcilePendingReferrals(D,{limit=25,now=new Date()}={}){
+ const claims=D.collection('referral_redemptions');
+ const rows=await claims.find({state:'pending',$or:[{nextAttemptAt:{$exists:false}},{nextAttemptAt:{$lte:now}}]}).sort({createdAt:1,_id:1}).limit(Math.max(1,Math.min(100,limit))).toArray();
+ let completed=0,pending=0;
+ for(const claim of rows){
+  try{await completeReferral(D,claim);completed++;}
+  catch{
+   pending++;
+   await claims.updateOne({_id:claim._id,state:'pending'},{$inc:{attempts:1},$set:{lastError:'reconciliation_required',nextAttemptAt:new Date(now.getTime()+300000)}});
+  }
+ }
+ return {scanned:rows.length,completed,pending};
 }
