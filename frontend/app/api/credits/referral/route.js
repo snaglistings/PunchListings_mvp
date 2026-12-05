@@ -55,8 +55,15 @@ async function generateUniqueCode(D) {
 async function ensureCode(D, pro) {
   if (pro.referralCode) return pro.referralCode;
   const code = await generateUniqueCode(D);
-  await D.collection('pro_profiles').updateOne({ id: pro.id }, { $set: { referralCode: code } });
-  return code;
+  const identity = { _id: pro._id, id: pro.id, userId: pro.userId };
+  const profiles = D.collection('pro_profiles');
+  const result = await profiles.updateOne(
+    { ...identity, referralCode: { $in: [null, ''] } },
+    { $set: { referralCode: code } }
+  );
+  if (result.matchedCount) return code;
+  const current = await profiles.findOne(identity, { projection: { referralCode: 1 } });
+  return current?.referralCode || null;
 }
 
 export async function GET(req) {
@@ -69,7 +76,12 @@ export async function GET(req) {
     const pro = await D.collection('pro_profiles').findOne({ id: proId });
     if (!ownsPro(await getUserFromRequest(req,D),pro)) return json({ error: 'not found' }, 404);
 
+    const duplicate = await D.collection('pro_profiles').findOne(
+      { id: pro.id, _id: { $ne: pro._id } }, { projection: { _id: 1 } }
+    );
+    if (duplicate) return json({ error: 'not found' }, 404);
     const code = await ensureCode(D, pro);
+    if (!code) return json({ error: 'Referral code unavailable' }, 409);
     const { referrerBonus, refereeBonus } = await getBonuses(D);
 
     // Aggregate referral history (everyone who signed up with this pro's code)
