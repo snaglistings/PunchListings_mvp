@@ -45,12 +45,19 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
         async def balance(): return (await D["pro_profiles"].find_one({"id":t["proId"]}))["credits"]
         try:
             await D["payment_transactions"].insert_one(t)
+            legacy_profile = await D["pro_profiles"].insert_one(
+                {"id": t["proId"], "userId": "legacy-other-owner", "credits": 87}
+            )
             await D["pro_profiles"].insert_one({"id":t["proId"],"userId":t["userId"],"credits":20})
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url="http://test") as h:
                 poll="/api/credits/checkout/status/"+t["sessionId"]
                 webhook="/api/webhook/stripe"
                 assert (await h.get(poll,headers=auth("other"))).status_code==404
                 assert not calls
+                owner_status = await h.get(poll, headers=auth(t["userId"]))
+                assert owner_status.status_code == 200
+                assert owner_status.json()["balance"] == 20
+                await D["pro_profiles"].delete_one({"_id": legacy_profile.inserted_id})
                 assert (await h.post(webhook,content=b"{}")).status_code==400
                 assert (await h.post(webhook,content=b"{}",headers={"Stripe-Signature":"t=1,v1=bad"})).status_code==400
                 assert (await h.post(webhook,**signed("checkout.session.completed","unpaid",live=True))).status_code==400
