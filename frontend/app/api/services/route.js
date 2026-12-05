@@ -18,6 +18,7 @@ export async function GET(req) {
     });
     return json(rows);
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[services catalog]',err?.name,err?.code,err?.message);
+    return json({ error: 'Service catalog unavailable' }, ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError'].includes(err?.name)?503:500);
   }
 }

@@ -1,3 +1,4 @@
+import {currentPolicies,hasCurrentAcceptance} from './legal-policies.mjs';
 import jwt from 'jsonwebtoken';
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -17,6 +18,12 @@ export function signAccessToken(user) {
     JWT_SECRET,
     { algorithm: JWT_ALGORITHM, expiresIn: ACCESS_TOKEN_EXPIRES }
   );
+}
+
+// Preview tokens are intentionally rejected by all access and refresh guards.
+export function signPreviewToken(user,actor) {
+  return jwt.sign({sub:user.id,role:user.role,type:'preview',actorId:actor.id,tv:user.tokenVersion||0},
+    JWT_SECRET,{algorithm:JWT_ALGORITHM,expiresIn:'5m'});
 }
 
 export function signRefreshToken(user) {
@@ -46,16 +53,23 @@ export function extractToken(req) {
   return null;
 }
 
-export async function getUserFromRequest(req, db) {
+export async function getSessionUser(req, db) {
   const token = extractToken(req);
   if (!token) return null;
   const payload = verifyToken(token);
   if (!payload || payload.type !== 'access') return null;
   const user = await db.collection('users').findOne({ id: payload.sub }, { projection: { _id: 0, password: 0 } });
-  if (!user) return null;
+  if (!user || (user.status != null && user.status !== 'active')) return null;
   // Invalidate sessions when tokenVersion bumps (e.g., after password reset)
   if ((user.tokenVersion || 0) !== (payload.tv || 0)) return null;
   return user;
+}
+
+// Only the consent endpoint may use the restricted pre-acceptance session.
+export async function getUserFromRequest(req, db) {
+  const user=await getSessionUser(req,db);
+  if(!user)return null;
+  return hasCurrentAcceptance(user,await currentPolicies(db))?user:null;
 }
 
 export function buildAuthCookies(accessToken, refreshToken) {

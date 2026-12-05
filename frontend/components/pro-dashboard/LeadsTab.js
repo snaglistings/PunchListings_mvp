@@ -76,7 +76,7 @@ export default function LeadsTab({ leads, profile, onReveal, onMakeEstimate }) {
         method: 'POST',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      toast.success(r.ok ? 'Photo request sent to client' : 'Failed to send');
+      if(r.ok)toast.success('Photo request sent to client');else toast.error('Purchase the lead before requesting photos');
     } catch { toast.error('Failed to send'); }
   };
 
@@ -129,7 +129,7 @@ export default function LeadsTab({ leads, profile, onReveal, onMakeEstimate }) {
               {l.intentScore >= 80 && <Badge variant="outline" className="text-[10px] text-blue-700 border-blue-300">High intent</Badge>}
             </div>
 
-            <p className="text-sm mt-2 line-clamp-2 text-muted-foreground">{l.details}</p>
+            <p className="text-sm mt-2 line-clamp-2 text-muted-foreground">{l.details || 'Purchase this lead to view request details.'}</p>
 
             <PhotoStrip photos={l.photos} revealed={revealed} />
 

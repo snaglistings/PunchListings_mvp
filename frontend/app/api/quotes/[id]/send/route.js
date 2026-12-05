@@ -1,16 +1,18 @@
 /**
  * POST /api/quotes/[id]/send  — see /api/invoices/[id]/send for full doc.
  */
+import { documentLinkOrigin } from '@/lib/password-reset-origin.mjs';
+import { getUserFromRequest } from '@/lib/jwt';
+import { ownsPro } from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { sendEmail } from '@/lib/email';
 import { sendSms } from '@/lib/sms';
 import { buildDocPdf } from '@/lib/pdf';
 import { v4 as uuidv4 } from 'uuid';
 
-function shareUrlFor(kind, id, req) {
-  const proto = req.headers.get('x-forwarded-proto') || 'https';
-  const host  = req.headers.get('x-forwarded-host')  || req.headers.get('host');
-  return `${proto}://${host}/share/${kind}/${id}`;
+function shareUrlFor(kind, id) {
+  const origin = documentLinkOrigin(process.env.APP_ORIGIN, process.env.NODE_ENV);
+  return origin ? origin + '/share/' + kind + '/' + encodeURIComponent(id) : null;
 }
 
 function escapeHtml(s) {
@@ -29,8 +31,11 @@ export async function POST(req, { params }) {
     if (!q) return json({ error: 'not found' }, 404);
 
     const pro = await D.collection('pro_profiles').findOne({ id: q.proId });
+    const actor = await getUserFromRequest(req,D);
+    if (!ownsPro(actor,pro)) return json({error:'Only the document owner can send it'},403);
     const idShort = String(q.id).slice(0, 8).toUpperCase();
     const shareUrl = shareUrlFor('estimate', q.id, req);
+    if (!shareUrl) return json({error:'Document link origin is not configured'},503);
     const bizName = pro?.businessName || 'Punchlistings';
     const total = `$${Number(q.total || 0).toFixed(2)}`;
 
@@ -57,12 +62,16 @@ export async function POST(req, { params }) {
       } catch (e) {
         console.error('[quote send] PDF attachment failed, sending without it:', e?.message || e);
       }
-      result = await sendEmail({ to, subject, html, body: `${subject}\n\n${shareUrl}`, attachments });
+      try { result = await sendEmail({ to, subject, html: attachments?.length ? html : html.replace(/<p[^>]*>The (invoice|estimate) PDF is attached to this email\.<\/p>/,''), body: `${subject}\n\n${shareUrl}`, attachments }); }
+      catch { return json({error:'Email delivery failed. Check provider configuration and try again.'},502); }
+      if (result?.mock) return json({error:'Email provider is not configured. Ask an administrator to configure Resend.'},503);
+      if (result?.status !== 'sent' || !result.msgId) return json({error:'Email provider did not accept the message. Check recipient and provider logs before retrying.'},502);
     } else if (channel === 'sms') {
       if (!to) return json({ error: 'recipient phone required' }, 400);
       const text = body.message
         || `${bizName}: Estimate #${idShort} for ${total} is ready. View & accept here: ${shareUrl}`;
       result = await sendSms({ to, body: text });
+      if (['error','failed','undelivered'].includes(result?.status)) return json({error:'SMS provider rejected the message. Check the phone number and provider logs.'},502);
     } else if (channel === 'link') {
       result = { shareUrl, mock: false };
     } else {
@@ -71,21 +80,21 @@ export async function POST(req, { params }) {
 
     const historyEntry = {
       id: uuidv4(),
-      type: 'sent',
+      type: result?.mock ? 'sms_simulated' : 'sent',
       at: new Date(),
       channel,
       to: to || null,
-      actorRole: body.actorRole || 'pro',
-      actorId: body.actorId || null,
+      actorRole: actor.role,
+      actorId: actor.id,
       provider: result?.mock ? 'mock' : (channel === 'sms' ? 'twilio' : channel === 'email' ? 'resend' : 'link'),
       messageId: result?.msgId || result?.sid || null,
     };
     await D.collection('quotes').updateOne(
       { id },
-      { $set: { lastSentAt: new Date(), lastSentChannel: channel }, $push: { history: historyEntry } }
+      { ...(result?.mock ? {} : { $set: { lastSentAt: new Date(), lastSentChannel: channel } }), $push: { history: historyEntry } }
     );
 
-    return json({ ok: true, channel, shareUrl, result });
+    return json({ ok: true, simulated: !!result?.mock, channel, shareUrl, result });
   } catch (err) {
     return json({ error: err.message }, 500);
   }

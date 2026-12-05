@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 /**
  * POST /api/leads/[id]/contact  — Pro logs a contact attempt
  * Body: { proId, messageLength?, channel?: 'sms'|'email'|'platform' }
@@ -21,7 +23,7 @@ export async function POST(req, { params }) {
       const p = await D.collection('pro_profiles').findOne({ userId: user.id });
       proId = p?.id;
     }
-    if (!proId) return json({ error: 'proId required' }, 400);
+    if (!proId||!await ownedProfile(D,user,proId)) return json({ error: 'forbidden' }, 403);
 
     const lead = await D.collection('leads').findOne({ id });
     if (!lead) return json({ error: 'lead not found' }, 404);

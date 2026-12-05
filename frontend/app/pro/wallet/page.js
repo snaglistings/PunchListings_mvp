@@ -120,10 +120,10 @@ export default function WalletPage() {
           const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
           if (u) await loadData(u);
           router.replace('/pro/wallet');
-        } else if (data.status === 'expired') {
+        } else if (data.status === 'payment_failed' || data.status === 'expired') {
           clearTimeout(pollRef.current);
           setPolling(false);
-          toast.error('Payment session expired.');
+          toast.error(data.status === 'payment_failed' ? 'Payment failed. No credits were added.' : 'Payment session expired.');
           router.replace('/pro/wallet');
         } else if (attempts < MAX) {
           attempts++;

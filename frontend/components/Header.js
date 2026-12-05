@@ -18,32 +18,60 @@ export default function Header({ variant = 'client' }) {
   const [unread, setUnread] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const stopPolling=useRef(()=>{});
   useEffect(() => {
-    try {
-      const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
-      setUser(u);
-    } catch { setUser(null); }
+    const controller = new AbortController();
+    let active = true;
+    let timer;
+    let failureDelay=30000;
+    setUnread(0);
+    setUser(null);
+    const stop = () => {
+      clearTimeout(timer);
+      if (active) { setUnread(0); setUser(null); }
+    };
+    const poll = async (id) => {
+      try {
+        const r = await fetch('/api/notifications', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        if (!active) return;
+        if (r.status === 401 || r.status === 403) { stop(); return; }
+        if (r.ok) {
+          failureDelay=30000;
+          const notifs = await r.json();
+          if (!active) return;
+          if (Array.isArray(notifs)) {
+            setUnread(notifs.filter(n => !n.read).length);
+            firePushForNewNotifications(notifs);
+          }
+        } else failureDelay=Math.min(300000,failureDelay*2);
+      } catch (err) {
+        failureDelay=Math.min(300000,failureDelay*2);
+        if (active && err.name !== 'AbortError') console.warn('Failed to fetch notifications:', err.message);
+      }
+      if (active) timer = setTimeout(() => poll(id), failureDelay);
+    };
+    const initialize = async () => {
+      try {
+        const r = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        if (!active) return;
+        if(r.status===401||r.status===403)return;
+        if(!r.ok){timer=setTimeout(initialize,60000);return;}
+        const data = await r.json();
+        if (!active || !data.user?.id) return;
+        setUser(data.user);
+        await poll(data.user.id);
+      } catch (err) {
+        if (active && err.name !== 'AbortError'){console.warn('Session check failed:', err.message);timer=setTimeout(initialize,60000);}
+      }
+    };
+    const cancel=()=>{active=false;controller.abort();clearTimeout(timer);};
+    stopPolling.current=cancel;
+    initialize();
+    return cancel;
   }, [pathname]);
 
-  useEffect(() => {
-    if (!user) return;
-    const fetchUnread = async () => {
-      try {
-        const r = await fetch('/api/notifications?userId=' + user.id);
-        if (r.ok) {
-          const notifs = await r.json();
-          setUnread(notifs.filter(n => !n.read).length);
-          // Fire OS-level browser notification for any new ones (opt-in)
-          firePushForNewNotifications(notifs);
-        }
-      } catch (err) { console.warn('Failed to fetch notifications:', err?.message); }
-    };
-    fetchUnread();
-    const interval = setInterval(fetchUnread, 30000);
-    return () => clearInterval(interval);
-  }, [user]);
-
   const logout = async () => {
+    stopPolling.current();setUnread(0);setUser(null);
     try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch (err) { console.warn('Logout request failed:', err?.message); }
     localStorage.removeItem('pl_user');
     localStorage.removeItem('pl_profile');
@@ -60,6 +88,7 @@ export default function Header({ variant = 'client' }) {
   const clientLinks = [
     { href: '/', label: labels.findPros || 'Find Pros', icon: Home },
     { href: '/client/dashboard', label: 'My Dashboard', icon: Users },
+    { href: '/client/profile', label: 'My Profile', icon: User },
     { href: '/chat', label: 'Messages', icon: MessageSquare },
     { href: '/forum', label: 'Forum', icon: BookOpen }
   ];
@@ -180,7 +209,7 @@ export default function Header({ variant = 'client' }) {
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel className="text-xs text-muted-foreground">{user.email}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {user.role === 'client' && <DropdownMenuItem onClick={() => router.push('/client/dashboard')}>My Dashboard</DropdownMenuItem>}
+                {user.role === 'client' && <><DropdownMenuItem onClick={() => router.push('/client/dashboard')}>My Dashboard</DropdownMenuItem><DropdownMenuItem onClick={() => router.push('/client/profile')} data-testid="menu-client-profile"><User className="h-4 w-4 mr-2"/>My Profile</DropdownMenuItem></>}
                 {user.role === 'pro' && (
                   <>
                     <DropdownMenuItem onClick={() => router.push('/pro/dashboard')}>Pro Dashboard</DropdownMenuItem>

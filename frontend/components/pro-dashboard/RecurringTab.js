@@ -5,10 +5,10 @@ import { Repeat, Plus, Send, Pause, Play, Edit2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function RecurringTab({ recurring, onAdd, onEdit, onRefresh }) {
-  const generateNow = async (id) => {
-    const res = await fetch('/api/recurring-invoices/' + id + '/generate', { method: 'POST' });
+  const generateNow = async (s) => {
+    const res = await fetch('/api/recurring-invoices/' + s.id + '/generate', { method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nextDueDate:s.nextDueDate}) });
     if (res.ok) { toast.success('Invoice generated'); onRefresh(); }
-    else toast.error('Generate failed');
+    else { toast.error('Generation not confirmed; schedule refreshed'); onRefresh(); }
   };
 
   const togglePause = async (s) => {
@@ -22,9 +22,9 @@ export default function RecurringTab({ recurring, onAdd, onEdit, onRefresh }) {
 
   const remove = async (id) => {
     if (!confirm('Delete this recurring schedule?')) return;
-    await fetch('/api/recurring-invoices/' + id, { method: 'DELETE' });
+    const res=await fetch('/api/recurring-invoices/' + id, { method: 'DELETE' });
     onRefresh();
-    toast('Schedule deleted');
+    if(res.ok)toast('Schedule deleted');else toast.error('Schedule could not be deleted');
   };
 
   return (
@@ -60,7 +60,7 @@ export default function RecurringTab({ recurring, onAdd, onEdit, onRefresh }) {
               <div className="text-xs text-muted-foreground">{(s.lineItems || []).length} line items · {s.notes ? s.notes.slice(0, 60) : 'No notes'}</div>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="sm" variant="outline" onClick={() => generateNow(s.id)} data-testid={`recurring-generate-${s.id}`}>
+              <Button size="sm" variant="outline" disabled={!s.active} onClick={() => generateNow(s)} data-testid={`recurring-generate-${s.id}`}>
                 <Send className="h-4 w-4 mr-1" />Generate now
               </Button>
               <Button size="sm" variant="outline" onClick={() => togglePause(s)}>

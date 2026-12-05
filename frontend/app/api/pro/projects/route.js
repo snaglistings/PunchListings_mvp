@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -7,6 +9,7 @@ export async function GET(req) {
     const proId = searchParams.get('proId');
     if (!proId) return json([]);
     const D = await db();
+    if(!await ownedProfile(D,await actorFrom(req,D),proId))return json({error:'forbidden'},403);
     await D.collection('pro_projects').createIndex({ proId: 1, createdAt: -1 }).catch(() => {});
     const projects = await D.collection('pro_projects').find({ proId }).sort({ createdAt: -1 }).toArray();
     return json(projects.map(stripPwd));
@@ -45,6 +48,7 @@ export async function POST(req) {
       createdAt: now, updatedAt: now,
     };
     const D = await db();
+    if(!await ownedProfile(D,await actorFrom(req,D),proId))return json({error:'forbidden'},403);
     await D.collection('pro_projects').insertOne(project);
     return json({ ok: true, project: stripPwd(project) });
   } catch (err) {

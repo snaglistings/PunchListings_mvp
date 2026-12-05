@@ -1,15 +1,7 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {ownsPro} from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
-
-// MOCK Google reviews used when GOOGLE_PLACES_API_KEY env var is not set.
-// In production, set GOOGLE_PLACES_API_KEY and the route will fetch real reviews.
-const MOCK_GOOGLE_REVIEWS = [
-  { author_name: 'Sarah K.', rating: 5, text: 'Showed up on time, fixed the issue in under an hour, and cleaned up after. Honestly the smoothest service call I\'ve ever had.', profile_photo_url: 'https://i.pravatar.cc/120?img=11', time_relative: '2 weeks ago' },
-  { author_name: 'Marcus T.', rating: 5, text: 'Pricing was fair, communication was great. They walked me through what they were doing and gave me tips for next time.', profile_photo_url: 'https://i.pravatar.cc/120?img=12', time_relative: '1 month ago' },
-  { author_name: 'Priya R.', rating: 4, text: 'Solid work overall. Took a bit longer than estimated but the result is excellent and they came back to address a minor follow-up at no charge.', profile_photo_url: 'https://i.pravatar.cc/120?img=13', time_relative: '2 months ago' },
-  { author_name: 'James W.', rating: 5, text: 'Have used them three times now. Always professional, always thorough. Highly recommend.', profile_photo_url: 'https://i.pravatar.cc/120?img=14', time_relative: '3 months ago' },
-  { author_name: 'Lin H.', rating: 5, text: 'Saved me from a small disaster. Responsive over text, gave me a clear quote up front, and stuck to it.', profile_photo_url: 'https://i.pravatar.cc/120?img=15', time_relative: '4 months ago' }
-];
 
 async function fetchGoogleReviews(placeId, apiKey) {
   const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${encodeURIComponent(placeId)}&fields=reviews,rating,user_ratings_total&key=${encodeURIComponent(apiKey)}`;
@@ -34,7 +26,7 @@ export async function POST(req, { params }) {
 
     const D = await db();
     const pro = await D.collection('pro_profiles').findOne({ id });
-    if (!pro) return json({ error: 'pro not found' }, 404);
+    if (!ownsPro(await getUserFromRequest(req,D),pro)) return json({ error: 'not found' }, 404);
 
     const apiKey = process.env.GOOGLE_PLACES_API_KEY || '';
     let mocked = false;
@@ -47,9 +39,7 @@ export async function POST(req, { params }) {
         return json({ error: 'Google API error: ' + err.message }, 502);
       }
     } else {
-      // Demo / no API key configured — use clearly-labelled MOCKED data
-      mocked = true;
-      reviews = MOCK_GOOGLE_REVIEWS;
+      return json({ error: 'Google review import is not configured or place ID is missing' }, 503);
     }
 
     if (!reviews.length) return json({ ok: true, imported: 0, mocked, message: 'No reviews returned for that place' });
@@ -95,6 +85,8 @@ export async function DELETE(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
+    const pro = await D.collection('pro_profiles').findOne({ id });
+    if (!ownsPro(await getUserFromRequest(req,D),pro)) return json({ error: 'not found' }, 404);
     const result = await D.collection('reviews').deleteMany({ proId: id, source: 'google' });
     const all = await D.collection('reviews').find({ proId: id }).toArray();
     const avg = all.length ? all.reduce((s, r) => s + (r.rating || 0), 0) / all.length : 0;

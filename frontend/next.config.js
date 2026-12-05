@@ -77,4 +77,10 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+// Guard direct `next build` invocations as well as the package build script.
+module.exports = (phase) => {
+  if (phase === 'phase-production-build') {
+    process.env.PUNCHLISTINGS_BUILD = '1';
+  }
+  return nextConfig;
+};

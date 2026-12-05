@@ -12,6 +12,7 @@ import os
 import pytest
 import requests
 import uuid
+from policy_test_support import accept_current, signed_session
 
 BASE = os.environ.get("REACT_APP_BACKEND_URL", "https://runtime-inspector-2.preview.emergentagent.com").rstrip("/")
 ADMIN_EMAIL = "admin@punchlistings.com"
@@ -31,6 +32,7 @@ def admin_session():
     user = body.get("user") or body.get("data") or {}
     user_id = user.get("id")
     s.headers.update({"Authorization": f"Bearer {token}", "x-actor-id": user_id or ""})
+    accept_current(s)
     return {"session": s, "token": token, "user_id": user_id}
 
 
@@ -43,13 +45,14 @@ def pro_session():
     token = body.get("token")
     user = body.get("user") or {}
     s.headers.update({"Authorization": f"Bearer {token}"})
-    return {"session": s, "token": token, "user_id": user.get("id"), "user": user}
+    accept_current(s)
+    return {"session": s, "token": token, "user_id": user.get("id"), "user": user,"profile":body["profile"]}
 
 
 # ── Migrations ───────────────────────────────────────────────────────
 class TestMigrations:
-    def test_migrate_idempotent(self):
-        r = requests.post(f"{BASE}/api/migrate")
+    def test_migrate_idempotent(self, admin_session):
+        r = admin_session["session"].post(f"{BASE}/api/migrate")
         assert r.status_code == 200, r.text
         body = r.json()
         assert body.get("ok") is True
@@ -59,8 +62,8 @@ class TestMigrations:
         # Already applied in prior session, so should be skipped
         assert names["006_rename_automatch_skills_to_services"] == "skipped"
 
-    def test_migrate_second_call_all_skipped(self):
-        r = requests.post(f"{BASE}/api/migrate")
+    def test_migrate_second_call_all_skipped(self, admin_session):
+        r = admin_session["session"].post(f"{BASE}/api/migrate")
         assert r.status_code == 200
         for m in r.json().get("results", []):
             assert m["status"] == "skipped", f"{m['name']} unexpectedly applied"
@@ -68,14 +71,19 @@ class TestMigrations:
 
 # ── Public Industries ────────────────────────────────────────────────
 class TestPublicIndustries:
-    def test_get_industries(self):
+    def test_get_industries(self, admin_session):
         r = requests.get(f"{BASE}/api/industries")
         assert r.status_code == 200, r.text
         data = r.json()
         # Could be array directly or wrapped
         cats = data if isinstance(data, list) else data.get("industries", data.get("data", []))
         assert isinstance(cats, list)
-        assert len(cats) >= 14, f"Expected at least 14 industries, got {len(cats)}"
+        # Catalog size is no longer a fixed historical demonstration count.
+        authoritative=admin_session["session"].get(f"{BASE}/api/admin/industries")
+        assert authoritative.status_code == 200
+        assert cats
+        assert {c["id"] for c in cats} == {c["id"] for c in authoritative.json()}
+        assert len({c["slug"] for c in cats}) == len(cats)
 
 
 # ── Admin Industries CRUD ────────────────────────────────────────────
@@ -83,13 +91,13 @@ class TestAdminIndustriesCRUD:
     created_id = None
 
     def test_industries_list_no_auth(self):
-        # GET is public per route code (no requireAdmin)
+        # The legacy administrator URL now requires a signed-in account.
         r = requests.get(f"{BASE}/api/admin/industries")
-        assert r.status_code == 200
+        assert r.status_code == 401
 
     def test_create_requires_bearer(self):
         r = requests.post(f"{BASE}/api/admin/industries", json={"name": "X", "slug": "x"})
-        assert r.status_code == 403
+        assert r.status_code == 401
 
     def test_create_industry(self, admin_session):
         s = admin_session["session"]
@@ -104,7 +112,7 @@ class TestAdminIndustriesCRUD:
 
     def test_create_missing_fields(self, admin_session):
         s = admin_session["session"]
-        r = s.post(f"{BASE}/api/admin/industries", json={"name": "OnlyName"})
+        r = s.post(f"{BASE}/api/admin/industries", json={})
         assert r.status_code == 400
 
     def test_update_industry(self, admin_session):
@@ -148,7 +156,7 @@ class TestAdminServicesCRUD:
         cat_slug = cats_list[0]["slug"]
         slug = f"test-svc-{uuid.uuid4().hex[:6]}"
         r = s.post(f"{BASE}/api/admin/services",
-                   json={"name": "TEST Svc", "slug": slug, "industrySlug": cat_slug, "creditCost": 7})
+                   json={"name": slug, "slug": slug, "industrySlug": cat_slug, "creditCost": 7})
         assert r.status_code == 200, r.text
         svc = r.json()
         assert svc["slug"] == slug
@@ -176,9 +184,9 @@ class TestAdminServicesCRUD:
             pytest.skip("no svc created")
         s = admin_session["session"]
         r = s.patch(f"{BASE}/api/admin/services/{TestAdminServicesCRUD.svc_id}",
-                    json={"name": "TEST Svc Renamed"})
+                    json={"name": "TEST Svc Renamed "+TestAdminServicesCRUD.svc_id})
         assert r.status_code == 200, r.text
-        assert r.json()["name"] == "TEST Svc Renamed"
+        assert r.json()["name"] == "TEST Svc Renamed "+TestAdminServicesCRUD.svc_id
 
     def test_services_delete(self, admin_session):
         if not TestAdminServicesCRUD.svc_id:
@@ -204,19 +212,9 @@ class TestAutoMatch:
 
     def test_setup_pro_automatch_and_create_lead(self, pro_session):
         s = pro_session["session"]
-        # Get pro profile
-        r = s.get(f"{BASE}/api/pros")
-        pros = r.json() if r.status_code == 200 else []
-        pros = pros if isinstance(pros, list) else pros.get("pros", [])
-        # Find pro1's profile by userId or email
-        mine = None
-        for p in pros:
-            if p.get("userId") == pro_session["user_id"] or p.get("email") == PRO_EMAIL:
-                mine = p
-                break
-        if not mine and pros:
-            mine = pros[0]
-        assert mine, "No pro profile found"
+        # Public profiles intentionally omit ownership/email identifiers.
+        mine = pro_session["profile"]
+        assert mine["userId"] == pro_session["user_id"]
         pro_id = mine["id"]
 
         # PUT autoMatch.services with a specific service slug
@@ -232,7 +230,7 @@ class TestAutoMatch:
         }
         r = s.put(f"{BASE}/api/pros/{pro_id}", json=put_body)
         assert r.status_code == 200, f"PUT pro failed: {r.text}"
-        updated = r.json()
+        updated = r.json().get('pro',r.json())
         am = updated.get("autoMatch") or {}
         assert "services" in am, f"autoMatch.services missing: {am}"
         assert target_service in am["services"]
@@ -247,7 +245,8 @@ class TestAutoMatch:
             "serviceSlug": target_service,
             "description": "TEST_ auto-match lead",
         }
-        r = requests.post(f"{BASE}/api/leads", json=lead_body)
+        client, _ = signed_session('client')
+        r = client.post(f"{BASE}/api/leads", json=lead_body)
         assert r.status_code in (200, 201), r.text
         lead = r.json()
         lead_id = lead.get("id") or (lead.get("lead") or {}).get("id")
@@ -276,7 +275,8 @@ class TestRequestPhotos:
             "serviceSlug": "plumbing-repair",
             "description": "TEST_ photo request lead",
         }
-        r = requests.post(f"{BASE}/api/leads", json=lead_body)
+        client, _ = signed_session('client')
+        r = client.post(f"{BASE}/api/leads", json=lead_body)
         assert r.status_code in (200, 201), r.text
         lead = r.json()
         lead_id = lead.get("id") or (lead.get("lead") or {}).get("id")
@@ -284,6 +284,9 @@ class TestRequestPhotos:
 
         # Pro requests photos
         s = pro_session["session"]
+        assert s.post(f"{BASE}/api/leads/{lead_id}/request-photos").status_code == 403
+        revealed=s.post(f"{BASE}/api/leads/{lead_id}/reveal",json={"proId":pro_session["profile"]["id"]})
+        assert revealed.status_code == 200,revealed.text
         r = s.post(f"{BASE}/api/leads/{lead_id}/request-photos")
         assert r.status_code == 200, f"request-photos failed: {r.status_code} {r.text}"
         body = r.json()

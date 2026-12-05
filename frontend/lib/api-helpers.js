@@ -1,3 +1,5 @@
+import {professionalVerification} from './account-verification.mjs';
+import { assertRuntime } from './build-safety.mjs';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { seedDatabase } from '@/lib/seed';
@@ -8,6 +10,7 @@ import { seedDatabase } from '@/lib/seed';
 let seedPromise = null;
 
 export async function db() {
+  assertRuntime('Database initialization');
   const d = await getDb();
   const count = await d.collection('settings').countDocuments();
   if (count === 0) {
@@ -23,7 +26,7 @@ export function json(data, status = 200) {
 
 export function stripPwd(u) {
   if (!u) return u;
-  const { password, _id, ...rest } = u;
+  const { password, _id, leadPurchaseGrants, leadPurchaseSlots, leadPurchaseVersion, leadPurchaseHeldCount, paymentGrants, couponGrants, refundGrants, referralGrants, adminAdjustmentGrants, reversalSettlements, boostAccountingPending, ...rest } = u;
   return rest;
 }
 
@@ -52,6 +55,7 @@ export function milesBetween(a, b) {
 }
 
 export function homeProScore(pro) {
+  pro=professionalVerification(pro);
   const ratingScore = ((pro.rating || 0) / 5) * 40;
   const verificationScore = (pro.verifiedPhone ? 15 : 0) + (pro.verifiedEmail ? 5 : 0);
   const completenessScore = ((pro.completeness || 0) / 100) * 20;
