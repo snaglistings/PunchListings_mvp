@@ -69,9 +69,19 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
   backend_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
   browser_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_RECOVERY_FIXTURE=$RUN/calendar-recovery.json" node tests/calendar-staging.mjs)
+  calendar_status=$?
+  # Offline recovery must run only after both app writers have stopped, with Mongo still running.
+  for pid in "${PIDS[@]:1}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+  for pid in "${PIDS[@]:1}"; do wait "$pid" 2>/dev/null || true; done
+  recovery_status=1
+  if [[ "$calendar_status" == 0 ]]; then
+    (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_RECOVERY_FIXTURE=$RUN/calendar-recovery.json" node tests/calendar-recovery-staging.mjs)
+    recovery_status=$?
+  fi
   set -e
-  echo "Full backend exit=$backend_status; policy browser exit=$browser_status"
-  [[ "$backend_status" == 0 && "$browser_status" == 0 ]]
+  echo "Full backend exit=$backend_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status"
+  [[ "$backend_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 ]]
 else
   wait -n "${PIDS[@]}"
 fi
