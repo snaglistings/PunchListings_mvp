@@ -48,21 +48,25 @@ function parseJSON(content) {
   try {
     const arr = JSON.parse(content);
     if (!Array.isArray(arr)) return { rows: [], error: 'JSON must be an array of user objects' };
+    if(arr.some(r=>!r||typeof r!=='object'||Array.isArray(r)))return {rows:[],error:'JSON rows must be user objects'};
     return { rows: arr.map((r, i) => ({ ...r, _lineNum: i + 1 })) };
   } catch (e) {
-    return { rows: [], error: 'Invalid JSON: ' + e.message };
+    return { rows: [], error: 'Invalid JSON' };
   }
 }
 
 function validateRow(row) {
   const errors = [];
+  for(const field of ['name','email','role','password','phone','businessName'])if(row[field]!=null&&typeof row[field]!=='string')errors.push(field+' must be text');
+  if(errors.length)return errors;
+  if((row.name||'').length>120||(row.email||'').length>254||(row.phone||'').length>40||(row.businessName||'').length>200)errors.push('Field exceeds maximum length');
   if (!row.name?.trim()) errors.push('name is required');
   if (!row.email?.trim()) errors.push('email is required');
   else if (!EMAIL_RE.test(row.email.trim())) errors.push('email format invalid');
   if (!row.role?.trim()) errors.push('role is required');
   else if (!VALID_ROLES.has(row.role.trim().toLowerCase())) errors.push(`role must be 'client' or 'pro'`);
   if (!row.password?.trim()) errors.push('password is required');
-  else if (row.password.trim().length < 6) errors.push('password must be at least 6 chars');
+  else if (row.password.trim().length < 8 || Buffer.byteLength(row.password.trim(),'utf8')>72) errors.push('password must be at least 8 characters and at most 72 UTF-8 bytes');
   return errors;
 }
 
@@ -73,7 +77,9 @@ export async function POST(req) {
     if (!admin) return json({ error: 'admin only' }, 403);
 
     const body = await req.json();
+    if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.content!=='string'||body.content.length>1000000|| (body.format!==undefined&&typeof body.format!=='string')||(body.dryRun!==undefined&&typeof body.dryRun!=='boolean'))return json({error:'Invalid import request'},400);
     const format = (body.format || 'json').toLowerCase();
+    if(!['csv','json'].includes(format))return json({error:'Invalid import format'},400);
     const dryRun = !!body.dryRun;
     const content = body.content || '';
 
@@ -87,14 +93,17 @@ export async function POST(req) {
     // Validate all rows first
     const results = [];
     const validRows = [];
+    const seenEmails=new Set();
 
     for (const row of rows) {
       const errors = validateRow(row);
       if (errors.length > 0) {
-        results.push({ line: row._lineNum, email: row.email || '?', status: 'error', errors });
+        results.push({ line: row._lineNum, email: typeof row.email==='string'?row.email.slice(0,254):'?', status: 'error', errors });
         continue;
       }
       const email = row.email.trim().toLowerCase();
+      if(seenEmails.has(email)){results.push({line:row._lineNum,email,status:'skipped',reason:'Duplicate email in import'});continue;}
+      seenEmails.add(email);
       const existing = await D.collection('users').findOne({ email });
       if (existing) {
         results.push({ line: row._lineNum, email, status: 'skipped', reason: 'email already exists' });
@@ -156,6 +165,6 @@ export async function POST(req) {
 
     return json({ ok: true, imported: actualImported, skipped, errors: errored, results });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Import failed; review existing accounts before retrying' }, 500);
   }
 }
