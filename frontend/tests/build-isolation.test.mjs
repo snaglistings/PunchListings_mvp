@@ -124,7 +124,7 @@ test('worker bootstrap registers nothing during build; runtime registers all six
     '@/lib/queue': { registerWorker: (name, fn) => { registered.push(name); assert.equal(typeof fn, 'function'); } },
     '@/lib/push-server': { deliver: fail },
     '@/lib/guarantee': { evaluateRefund: fail, computeProAbuseScore: fail, computeClientAbuseScore: fail },
-    '@/lib/refund-ledger.mjs': {claimRefund:fail,refundKey:fail},
+    '@/lib/refund-ledger.mjs': {claimRefund:fail,refundKey:fail,refundBasis:fail},
     '@/lib/mongodb': { getDb: fail },
     uuid: { v4: fail },
   };
