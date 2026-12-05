@@ -36,6 +36,11 @@ export async function GET(req){
    reversals.countDocuments({state:'review_required'}),
    reversals.find({state:'review_required'},{projection:{_id:0,eventId:1,objectId:1,sessionId:1,proId:1,amountCents:1,currency:1,kind:1,providerStatus:1,createdAt:1}}).sort({createdAt:-1}).limit(limit).toArray()
   ]);
-  return reply({adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
+  const settlementRows=await D.collection('pro_profiles').aggregate([
+   {$match:{reversalSettlements:{$type:'object'}}},{$project:{_id:0,proId:'$id',settlements:{$objectToArray:'$reversalSettlements'}}},{$unwind:'$settlements'},
+   {$match:{$or:[{'settlements.v.liability':{$gt:0}},{'settlements.v.overlapReview':true}]}},
+   {$limit:limit},{$project:{proId:1,settlementKey:'$settlements.k',target:'$settlements.v.target',deducted:'$settlements.v.deducted',liability:'$settlements.v.liability',overlapReview:'$settlements.v.overlapReview'}}
+  ]).toArray();
+  return reply({settlementExceptions: settlementRows,adjustments:{pending:adjustmentPending,rows:adjustmentRows},reversals:{pending:reversalPending,rows:reversalRows},reservations:{pending:reservationPending,rows:reservationRows},payments:{pending:paymentPending,completed:paymentCompleted,rows:paymentRows,legacy:legacyPayments},refunds:{pending:refundPending,completed:refundCompleted,rows:refundRows,legacy:legacyRefunds},pending,completed,rows,legacyReviewCandidates:legacy,legacyNotice:'Candidates only; historical balances require independent evidence. No credits changed.',limit});
  }catch{return reply({error:'Referral reporting unavailable'},503);}
 }

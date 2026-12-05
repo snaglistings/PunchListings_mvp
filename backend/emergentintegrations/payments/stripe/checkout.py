@@ -123,7 +123,7 @@ class StripeCheckout:
             raise ValueError("Invalid event envelope")
         event_type=event.get("type")
         checkout_types=("checkout.session.completed","checkout.session.async_payment_succeeded")
-        reversal_types=("charge.refunded","refund.created","refund.updated","charge.dispute.created","charge.dispute.updated","charge.dispute.closed")
+        reversal_types=("charge.refunded","refund.created","refund.updated","refund.failed","charge.dispute.created","charge.dispute.updated","charge.dispute.closed","charge.dispute.funds_reinstated","charge.dispute.funds_withdrawn")
         if event_type not in checkout_types+reversal_types:
             return None
         obj=event["data"]["object"]
@@ -155,7 +155,7 @@ class StripeCheckout:
         if len(sessions.data)!=1:
             raise ValueError("Reversal checkout ambiguous")
         session=sessions.data[0]
-        if obj.id!=event.object_id or session.payment_intent!=intent.id or charge.payment_intent!=intent.id:
+        if obj.id!=event.object_id or session.payment_intent!=intent.id or charge.payment_intent!=intent.id or session.amount_total!=charge.amount or session.currency!=charge.currency or session.livemode!=charge.livemode or (kind!="charge" and obj.currency!=charge.currency):
             raise ValueError("Reversal binding mismatch")
         return {"kind":kind,"objectId":obj.id,"chargeId":charge.id,"intentId":intent.id,
             "sessionId":session.id,"liveMode":charge.livemode,"currency":charge.currency,

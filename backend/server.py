@@ -21,7 +21,7 @@ from classify import SYSTEM_PROMPT, parse_llm_response
 from policy_access import protected_native_route, policy_session
 from urllib.parse import urlsplit
 from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, PaymentConflict
-from reversal_ledger import record_reversal
+from reversal_ledger import record_reversal, reconcile_reversals
 from coupon_ledger import snapshot_coupon, reserve_coupon, reservation_key
 
 ROOT_DIR = Path(__file__).parent
@@ -259,7 +259,7 @@ async def create_checkout(request: Request):
             "status":"preparing","paymentStatus":"unpaid","couponCode":coupon_code or None,
             "couponSnapshot":coupon_snapshot,"userId":actor["sub"],
             "amountCents":round(pkg["amount"]*100),"liveMode":stripe_key.startswith("sk_live_"),
-            "fulfillmentVersion":1,"fulfillmentState":"unverified","couponApplied":False,
+            "fulfillmentVersion":1,"reversalPolicyVersion":1,"fulfillmentState":"unverified","couponApplied":False,
             "createdAt":datetime.now(UTC),"updatedAt":datetime.now(UTC),
         }
         await D["payment_transactions"].insert_one(intent)
@@ -434,6 +434,7 @@ async def _startup_indexes_and_cron():
         )
         async def recover_payment_grants():
             await reconcile_payments(get_mongo())
+            await reconcile_reversals(get_mongo())
             key=os.environ.get("STRIPE_API_KEY","")
             if key.startswith(("sk_test_","sk_live_")) and os.environ.get("STRIPE_WEBHOOK_SECRET"):
                 provider=StripeCheckout(api_key=key)

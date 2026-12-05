@@ -25,7 +25,7 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
         async def policy(headers): return None
         monkeypatch.setattr(server,"policy_session",policy)
         i=uuid4().hex
-        t={"_id":i,"id":i,"sessionId":"cs_test_"+i,"proId":"p"+i,"userId":"u"+i,"packageId":"starter","credits":10,"amount":12,"amountCents":1200,"currency":"usd","liveMode":False,"fulfillmentVersion":1,"paymentStatus":"unpaid","fulfillmentState":"unverified"}
+        t={"_id":i,"id":i,"sessionId":"cs_test_"+i,"proId":"p"+i,"userId":"u"+i,"packageId":"starter","credits":10,"amount":12,"amountCents":1200,"currency":"usd","liveMode":False,"fulfillmentVersion":1,"reversalPolicyVersion":1,"paymentStatus":"unpaid","fulfillmentState":"unverified"}
         md={"internalId":i,"userId":t["userId"],"proId":t["proId"],"packageId":"starter","credits":"10"}
         e=SimpleNamespace(session_id=t["sessionId"],status="complete",payment_status="unpaid",amount_total=1200,currency="usd",livemode=False,mode="payment",metadata=md)
         calls=[]
@@ -76,7 +76,8 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                 rs=await asyncio.gather(*[h.post(webhook,**args) for _ in range(8)])
                 assert all(r.status_code==200 for r in rs)
                 assert await D["payment_reversal_events"].count_documents({})==1
-                assert await balance()==30
+                assert await balance()==25
+                assert await D["credits_transactions"].count_documents({"type":"stripe_reversal"})==1
         finally:
             await client.drop_database(D.name)
             client.close()
