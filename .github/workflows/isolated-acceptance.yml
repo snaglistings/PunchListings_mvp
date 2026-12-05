@@ -29,6 +29,7 @@ jobs:
           JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(48))')" BACKEND_URL=http://127.0.0.1:8001 npm --prefix frontend run build
           npm install --ignore-scripts --no-audit --no-fund
           PLAYWRIGHT_BROWSERS_PATH="$PWD/.staging-browsers" npx playwright install --with-deps chromium
+          command -v ffmpeg || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
           docker pull mongo:7.0
       - name: Start dedicated Mongo launcher
         run: |

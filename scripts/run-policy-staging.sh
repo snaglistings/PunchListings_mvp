@@ -29,7 +29,7 @@ JWT_SECRET=$(python3 -c 'import secrets;print(secrets.token_hex(48))')
 safe=(env -i "PATH=$PATH" "HOME=$RUN" "TMPDIR=$RUN" "LANG=C.UTF-8"
  "DB_NAME=$DB_NAME" "MONGO_URL=mongodb://127.0.0.1:42491/$DB_NAME"
  "JWT_SECRET=$JWT_SECRET" "APP_ORIGIN=http://127.0.0.1:5000" "BACKEND_URL=http://127.0.0.1:8001"
- "CONFIRM_ISOLATED_STAGING=true" "REACT_APP_BACKEND_URL=http://127.0.0.1:5000" "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
+ "CONFIRM_ISOLATED_STAGING=true" "REACT_APP_BACKEND_URL=http://127.0.0.1:5000" "LANDING_MEDIA_STORAGE_MODE=isolated-local" "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
  "STRIPE_WEBHOOK_SECRET=" "GROQ_API_KEY=" "OPENAI_API_KEY=" "GOOGLE_AI_API_KEY=")
 PIDS=()
 cleanup(){
@@ -71,6 +71,8 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
   browser_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_RECOVERY_FIXTURE=$RUN/calendar-recovery.json" node tests/calendar-staging.mjs)
   calendar_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" node tests/landing-media.browser.mjs)
+  media_status=$?
   # Offline recovery must run only after both app writers have stopped, with Mongo still running.
   for pid in "${PIDS[@]:1}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
   for pid in "${PIDS[@]:1}"; do wait "$pid" 2>/dev/null || true; done
@@ -80,8 +82,8 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
     recovery_status=$?
   fi
   set -e
-  echo "Full backend exit=$backend_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status"
-  [[ "$backend_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 ]]
+  echo "Full backend exit=$backend_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status; media browser exit=$media_status"
+  [[ "$backend_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 && "$media_status" == 0 ]]
 else
   wait -n "${PIDS[@]}"
 fi

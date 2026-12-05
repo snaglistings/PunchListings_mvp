@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { MongoClient } from 'mongodb';
 import bcrypt from 'bcryptjs';
+import {currentPolicies,POLICY_FIELDS} from '../lib/legal-policies.mjs';
 
 const {base,uri,dbName}=isolatedTarget();
 const artifacts = fileURLToPath(new URL('../../generated-artifacts/media-browser/', import.meta.url));
@@ -26,7 +27,9 @@ try {
   await database.connect();
   D = database.db(dbName);
   originalSettings = await D.collection('landing_page_media_settings').findOne({ id: 'global' });
+  const policies=await currentPolicies(D);
   await D.collection('users').insertOne({
+    ...Object.fromEntries(policies.map(p=>[POLICY_FIELDS[p.slug],{version:p.version,at:new Date()}])),
     id, email, password: await bcrypt.hash(password, 10),
     name: 'Temporary browser test', role: 'admin', tokenVersion: 0, createdAt: new Date(),
   });
@@ -48,8 +51,8 @@ try {
   const admin = await adminContext.newPage();
   admin.on('pageerror', error => errors.push(error.message));
   await admin.goto(`${base}/admin/login`);
-  await admin.getByTestId('auth-email-input').fill(email);
-  await admin.getByTestId('auth-password-input').fill(password);
+  await admin.locator('#auth-email').fill(email);
+  await admin.locator('#auth-password').fill(password);
   await admin.getByTestId('auth-submit-btn').click();
   await admin.waitForURL('**/admin/dashboard', { timeout: 30000 });
   await admin.getByTestId('admin-tab-landing-media').click();
@@ -113,10 +116,10 @@ try {
   const classified = aiPage.waitForResponse(response => response.url().endsWith('/api/classify-job'), { timeout: 60000 });
   await aiPage.getByTestId('ai-classify-btn').click();
   const classification = await classified;
-  assert.equal(classification.status(), 200);
+  assert.equal(classification.status(), 503);
   const classificationBody = await classification.json();
-  assert.ok(classificationBody.industry);
-  console.log(`PASS: AI classification responded with service ${classificationBody.industry}.`);
+  assert.match(classificationBody.error,/not configured/i);
+  console.log('PASS: isolated AI provider unavailable without fabricated classification.');
   await aiPage.close();
 
   // Check real autoplay/background timing without altering public business data.
