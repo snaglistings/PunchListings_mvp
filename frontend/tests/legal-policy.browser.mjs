@@ -94,6 +94,11 @@ try{
   await page.getByTestId('cms-save-btn').click();
   await acceptInBrowser();
   checks.push('administrator can publish a revision and must reaccept afterward');
+  await page.getByRole('tab',{name:'Referral Reconciliation',exact:true}).click();
+  await page.getByRole('heading',{name:'Historical review candidates'}).waitFor({timeout:30000});
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.getByRole('heading',{name:'Historical review candidates'}).waitFor({timeout:30000});
+  checks.push('administrator referral reconciliation report loads and refreshes');
   await page.getByRole('tab',{name:'Users',exact:true}).click();
   const userRow=page.getByTestId(`user-row-${fixture.accounts.admin.id}`);
   await userRow.locator('[role="button"]').first().click();
