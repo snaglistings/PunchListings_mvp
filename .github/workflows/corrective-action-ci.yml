@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash -n start.sh stop.sh scripts/local-mongo.sh scripts/mongo-watchdog.sh
+      - run: for script in start.sh stop.sh scripts/local-mongo.sh scripts/mongo-watchdog.sh scripts/run-policy-staging.sh; do bash -n "$script" || exit 1; done
       - run: python3 -m unittest discover -s scripts/tests -v
   backend-policy-unit:
     runs-on: ubuntu-latest
