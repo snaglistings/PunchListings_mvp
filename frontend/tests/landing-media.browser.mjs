@@ -1,3 +1,4 @@
+import {isolatedTarget} from './isolated-target.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -8,9 +9,9 @@ import { chromium } from 'playwright';
 import { MongoClient } from 'mongodb';
 import bcrypt from 'bcryptjs';
 
-const base = `https://${process.env.REPLIT_DEV_DOMAIN}`;
+const {base,uri,dbName}=isolatedTarget();
 const artifacts = fileURLToPath(new URL('../../generated-artifacts/media-browser/', import.meta.url));
-const database = new MongoClient(process.env.MONGO_URL || 'mongodb://127.0.0.1:27017');
+const database = new MongoClient(uri);
 const id = randomUUID();
 const email = `media-browser-${id}@example.invalid`;
 const password = randomBytes(24).toString('hex');
@@ -23,7 +24,7 @@ const errors = [];
 
 try {
   await database.connect();
-  D = database.db(process.env.DB_NAME || 'punchlistings');
+  D = database.db(dbName);
   originalSettings = await D.collection('landing_page_media_settings').findOne({ id: 'global' });
   await D.collection('users').insertOne({
     id, email, password: await bcrypt.hash(password, 10),

@@ -1,14 +1,16 @@
+import {isolatedTarget} from './isolated-target.mjs';
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {chromium} from 'playwright';
 import {MongoClient} from 'mongodb';
 
-const fixture=JSON.parse(await readFile('../generated-artifacts/policy-browser-fixtures.json','utf8'));
+const fixture=JSON.parse(await readFile(process.env.STAGING_BROWSER_FIXTURE,'utf8'));
 assert.match(fixture.dbName,/^policy_staging_/);
-const base=process.env.REPLIT_DEV_DOMAIN?`https://${process.env.REPLIT_DEV_DOMAIN}`:'http://127.0.0.1:5000';
-const executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||execFileSync('which',['chromium'],{encoding:'utf8'}).trim();
-const mongo=new MongoClient('mongodb://127.0.0.1:27017');
+const {base,uri,dbName}=isolatedTarget();
+assert.equal(fixture.dbName,dbName);
+const executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||chromium.executablePath();
+const mongo=new MongoClient(uri);
 const browser=await chromium.launch({executablePath,args:['--no-sandbox']});
 const checks=[],errors=[];
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
@@ -40,7 +42,7 @@ async function login(account,path='/login'){
 }
 try{
   await mongo.connect();
-  const D=mongo.db(fixture.dbName);
+  const D=mongo.db(dbName);
   await D.collection('users').updateOne({id:fixture.accounts.client.id},{$unset:{acceptedTos:'',acceptedPrivacy:'',acceptedGuidelines:''}});
   await login(fixture.accounts.client);
   await acceptInBrowser();
