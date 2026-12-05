@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional, List
 import logging
+import json
 
 logger = logging.getLogger(__name__)
 
@@ -114,26 +115,25 @@ class StripeCheckout:
         s = self._client()
         if not self._webhook_secret or not sig:
             raise ValueError("Webhook signature verification required")
-        event = s.Webhook.construct_event(body, sig, self._webhook_secret)
-
-        event_type = event.get("type") if isinstance(event, dict) else event["type"]
-        if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-            obj = (
-                event.get("data", {}).get("object", {})
-                if isinstance(event, dict)
-                else event["data"]["object"]
-            )
-            return WebhookEvent(
-                session_id=obj.get("id", ""),
-                payment_status=obj.get("payment_status", ""),
-                metadata=obj.get("metadata", {}),
-                event_type=event_type,event_id=event.get("id",""),livemode=event.get("livemode",False),
-            )
-        if event_type in ("charge.refunded","refund.created","refund.updated","charge.dispute.created","charge.dispute.updated","charge.dispute.closed"):
-            obj=event["data"]["object"]
-            return WebhookEvent(session_id="",payment_status="",metadata={},event_type=event_type,
-                event_id=event.get("id",""),livemode=event.get("livemode",False),object_id=obj.get("id",""))
-        return None
+        # Verify the original bytes before parsing. SDK versions differ in whether
+        # their Event and StripeObject support dict.get(); do not depend on that.
+        s.Webhook.construct_event(body, sig, self._webhook_secret)
+        event = json.loads(body)
+        if not isinstance(event,dict) or type(event.get("livemode")) is not bool:
+            raise ValueError("Invalid event envelope")
+        event_type=event.get("type")
+        checkout_types=("checkout.session.completed","checkout.session.async_payment_succeeded")
+        reversal_types=("charge.refunded","refund.created","refund.updated","charge.dispute.created","charge.dispute.updated","charge.dispute.closed")
+        if event_type not in checkout_types+reversal_types:
+            return None
+        obj=event["data"]["object"]
+        if not isinstance(obj,dict) or not isinstance(obj.get("id"),str) or not obj["id"] or not isinstance(event.get("id"),str) or not event["id"]:
+            raise ValueError("Invalid event identity")
+        if event_type in checkout_types:
+            return WebhookEvent(session_id=obj["id"],payment_status=obj.get("payment_status",""),
+                metadata=obj.get("metadata") or {},event_type=event_type,event_id=event["id"],livemode=event["livemode"])
+        return WebhookEvent(session_id="",payment_status="",metadata={},event_type=event_type,
+            event_id=event["id"],livemode=event["livemode"],object_id=obj["id"])
 
     async def get_reversal_evidence(self,event):
         """Retrieve current provider object and its originating charge, never trust event amounts."""

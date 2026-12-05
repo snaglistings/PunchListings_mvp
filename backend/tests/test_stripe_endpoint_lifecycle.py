@@ -37,8 +37,8 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
         monkeypatch.setattr(StripeCheckout,"get_checkout_status",retrieve)
         def auth(uid):
             return {"Authorization":"Bearer "+jwt.encode({"sub":uid,"role":"pro","type":"access"},os.environ["JWT_SECRET"],algorithm="HS256")}
-        def signed(kind,payment_status="paid",event_id="evt_"+i,object_id=None):
-            body=json.dumps({"id":event_id,"object":"event","type":kind,"livemode":False,"data":{"object":{"id":object_id or t["sessionId"],"object":"checkout.session","payment_status":payment_status,"metadata":md}}}).encode()
+        def signed(kind,payment_status="paid",event_id="evt_"+i,object_id=None,live=False):
+            body=json.dumps({"id":event_id,"object":"event","type":kind,"livemode":live,"data":{"object":{"id":object_id or t["sessionId"],"object":"checkout.session","payment_status":payment_status,"metadata":md}}}).encode()
             ts=str(int(time.time()))
             sig=hmac.new(secret.encode(),ts.encode()+b"."+body,hashlib.sha256).hexdigest()
             return {"content":body,"headers":{"Stripe-Signature":"t="+ts+",v1="+sig,"Content-Type":"application/json"}}
@@ -53,6 +53,7 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                 assert not calls
                 assert (await h.post(webhook,content=b"{}")).status_code==400
                 assert (await h.post(webhook,content=b"{}",headers={"Stripe-Signature":"t=1,v1=bad"})).status_code==400
+                assert (await h.post(webhook,**signed("checkout.session.completed","unpaid",live=True))).status_code==400
                 assert (await h.post(webhook,**signed("checkout.session.completed","unpaid"))).status_code==200
                 assert (await h.get(poll,headers=auth(t["userId"]))).json()["paymentStatus"]=="pending"
                 assert await balance()==20
