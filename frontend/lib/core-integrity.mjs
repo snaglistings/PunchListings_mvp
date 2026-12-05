@@ -27,6 +27,16 @@ export async function ownedProfile(D,u,id){
  return D.collection('pro_profiles').findOne({userId:u.id,$or:[{id},{userId:id}]});
 }
 
+// Financial history records use logical profile IDs without an owner field.
+export async function ownedHistoryProfile(D, actor, requestedId) {
+ const profile = await ownedProfile(D, actor, requestedId);
+ if (!profile || typeof profile.id !== 'string' || !profile.id.trim()) return null;
+ const other = await D.collection('pro_profiles').findOne(
+  { id: profile.id, _id: { $ne: profile._id } }, { projection: { _id: 1 } }
+ );
+ return other ? null : profile;
+}
+
 export function settingsPatch(body,current){
  if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('invalid settings');
  const result={};

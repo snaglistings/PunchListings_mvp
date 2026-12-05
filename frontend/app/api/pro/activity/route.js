@@ -1,6 +1,6 @@
 import { db, json } from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
-import {ownedProfile} from '@/lib/core-integrity.mjs';
+import {ownedHistoryProfile} from '@/lib/core-integrity.mjs';
 
 // GET /api/pro/activity?proId=xxx&limit=60
 // Derives activity stream from existing collections (no separate collection needed)
@@ -12,7 +12,7 @@ export async function GET(req) {
     if(!requested||requested.length>128||!Number.isSafeInteger(raw)||raw<1||raw>100)return json({error:'Invalid activity request'},400);
     const limit=raw,D=await db(),actor=await getUserFromRequest(req,D);
     if(!actor)return json({error:'unauthorized'},401);
-    const profile=await ownedProfile(D,actor,requested);
+    const profile=await ownedHistoryProfile(D,actor,requested);
     if(!profile)return json({error:'not found'},404);
     const proId=profile.id;
     const [txns, invoices, quotes] = await Promise.all([

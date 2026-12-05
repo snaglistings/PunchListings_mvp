@@ -5,7 +5,7 @@ import { db, json } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import {refundBasis} from '@/lib/refund-ledger.mjs';
 import { evaluateRefund } from '@/lib/guarantee';
-import {ownedProfile} from '@/lib/core-integrity.mjs';
+import {ownedHistoryProfile} from '@/lib/core-integrity.mjs';
 
 export async function GET(req) {
   try {
@@ -16,7 +16,7 @@ export async function GET(req) {
     const { searchParams } = new URL(req.url);
     const requested=searchParams.get('proId')||user.id;
     if(typeof requested!=='string'||!requested||requested.length>128)return json({error:'Invalid profile identifier'},400);
-    const profile=await ownedProfile(D,user,requested);
+    const profile=await ownedHistoryProfile(D,user,requested);
     if(!profile)return json({error:'not found'},404);
     const proId=profile.id;
 
