@@ -22,3 +22,6 @@ Source PR #7 catalog/migration helpers and their focused regression tests import
 
 ## Qualified payment/notification source increment
 Calendar schema correction 29eb94e passed 47718119052. Import PR #11 qualified source f504923 and evidence-only efd85cf; preserve cumulative schema/catalog files, merge NCR evidence append-only. Do not import newer unqualified bff5a5c. New dedicated cumulative acceptance/rollback/receipt CI workflows only for this candidate branch, existing workflows unchanged. Results remain pending and cannot qualify missing packages.
+
+## Provisioner integration
+Previous db06d3a cumulative four workflows passed. Integrated PR #9 provisioner/fixtures/guard modules against expanded schema with shared exact manifest digest, isolated tests and explicit managed provisioning block. Both running services still require reconciliation with the new guard; no actual Atlas or original database writes.

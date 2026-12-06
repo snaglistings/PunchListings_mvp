@@ -1,0 +1,35 @@
+name: Cumulative provisioner qualification
+on:
+  push:
+    branches: [release/coordinated-production-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-provision:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8.0
+        ports: ['42491:27017']
+    env:
+      APP_ENV: isolated
+      CONFIRM_ISOLATED_STAGING: 'true'
+      DB_NAME: policy_staging_mdb_ci
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_mdb_ci
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test frontend/tests/database-config.test.mjs frontend/tests/database-provision.test.mjs frontend/tests/cumulative-schema.test.mjs
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/mdb-driver" mongodb@6.8.0 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          mkdir -p frontend/node_modules
+          ln -s "$RUNNER_TEMP/mdb-driver/node_modules/mongodb" frontend/node_modules/mongodb
+      - run: node frontend/tests/database-provision.integration.mjs
