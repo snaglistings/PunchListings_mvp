@@ -16,7 +16,7 @@ async function load(path, deps, env = {}) {
  await module.evaluate(); return module.namespace;
 }
 async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https://example.test', options={}){
- const logs=[],writes=[],calls=[],ledger=new Map();let stale=!!options.stale;
+ const logs=[],writes=[],calls=[],smsCalls=[],ledger=new Map();let stale=!!options.stale;
  const configured=mode!=='missing';
  const email=await load('lib/email.js',{
   './mongodb':{getDb:async()=>({collection:()=>({insertOne:async log=>logs.push(log)})})},
@@ -49,12 +49,12 @@ async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https:
   '@/lib/document-delivery-ledger.mjs':delivery,
   '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status})},
   '@/lib/email':{sendEmail:mode==='utility-throws'?async()=>{throw Error('utility failure')}:email.sendEmail},
-  '@/lib/sms':{sendSms:async()=>({sid:'fixture-sms',status:'queued',mock:true})},
+  '@/lib/sms':{sendSms:async payload=>{smsCalls.push(payload);return {sid:'fixture-sms',status:'queued',mock:true};}},
   '@/lib/pdf':{buildDocPdf:async()=>({bytes:new Uint8Array([1]),filename:'fixture.pdf'})},
   uuid:{v4:()=> 'fixture-history'},
  },{APP_ORIGIN:origin,NODE_ENV:'production'});
- const send=(channel='email')=>api.POST(new Request('https://example.test/api',{method:'POST',headers:{host:'untrusted.test','x-forwarded-host':'untrusted.test','x-forwarded-proto':'http','content-type':'application/json'},body:JSON.stringify({channel,to:'recipient@example.test',actorId:'spoofed'})}),{params:Promise.resolve({id:'doc'})});
- return {send,writes,logs,calls,ledger,document,setStale:v=>{stale=v;}};
+ const send=(channel='email',overrides={})=>api.POST(new Request('https://example.test/api',{method:'POST',headers:{host:'untrusted.test','x-forwarded-host':'untrusted.test','x-forwarded-proto':'http','content-type':'application/json'},body:JSON.stringify({channel,to:'recipient@example.test',actorId:'spoofed',...overrides})}),{params:Promise.resolve({id:'doc'})});
+ return {send,writes,logs,calls,smsCalls,ledger,document,setStale:v=>{stale=v;}};
 }
 for(const kind of ['invoices','quotes']){
  for(const [mode,status] of [['returned',502],['thrown',502],['missing',503],['no-id',502],['utility-throws',502],['success',200]]){
@@ -112,4 +112,23 @@ for(const kind of ['invoices','quotes']){
   assert.equal((await f.send()).status,502);assert.equal((await f.send()).status,409);
   assert.equal(f.calls.length,1);assert.equal([...f.ledger.values()][0].state,'calling');
  });
+}
+
+// Preserve the established HTTP response contract before any durable claim or provider call.
+for(const kind of ['invoices','quotes']){
+ for(const [channel,error] of [['email','recipient email required'],['sms','recipient phone required']]){
+  test(kind+' '+channel+' missing recipient returns channel-specific error without side effects',async()=>{
+   const f=await fixture(kind,'success');
+   for(const to of [undefined,'','   ']){
+    const res=await f.send(channel,{to});
+    assert.equal(res.status,400);
+    assert.equal(res.body.error,error);
+   }
+   assert.equal(f.ledger.size,0);
+   assert.equal(f.calls.length,0);
+   assert.equal(f.smsCalls.length,0);
+   assert.equal(f.logs.length,0);
+   assert.equal(f.writes.length,0);
+  });
+ }
 }

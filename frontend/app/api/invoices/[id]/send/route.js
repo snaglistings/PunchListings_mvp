@@ -44,7 +44,8 @@ export async function POST(req, { params }) {
     const total = `$${Number(inv.total || 0).toFixed(2)}`;
 
     if(!['email','sms','link'].includes(channel))return json({error:'Unknown delivery channel'},400);
-    if(channel!=='link'&&!to)return json({error:'Recipient required'},400);
+    if(channel==='email'&&!to)return json({error:'recipient email required'},400);
+    if(channel==='sms'&&!to)return json({error:'recipient phone required'},400);
     if((body.subject!=null&&typeof body.subject!=='string')||(body.message!=null&&typeof body.message!=='string'))return json({error:'Invalid delivery text'},400);
     const claim=channel==='link'?null:await claimDocumentDelivery(D,'invoices',inv,actor,{channel,to,subject:body.subject,message:body.message});
     let record=claim?.record;
@@ -52,7 +53,6 @@ export async function POST(req, { params }) {
     let result;
     if(claim&&!claim.invoke)result=record.receipt;
     else if (channel === 'email') {
-      if (!to) return json({ error: 'recipient email required' }, 400);
       const subject = body.subject || `Invoice #${idShort} from ${bizName}`;
       const intro = body.message
         ? `<p style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body.message)}</p>`
@@ -78,7 +78,6 @@ export async function POST(req, { params }) {
       if (result?.mock) {await releaseUnsentDelivery(D,record);return json({error:'Email provider is not configured. Ask an administrator to configure Resend.'},503);}
       if (result?.status !== 'sent' || !result.msgId) return json({error:'Email provider did not accept the message. Check recipient and provider logs before retrying.'},502);
     } else if (channel === 'sms') {
-      if (!to) return json({ error: 'recipient phone required' }, 400);
       const text = body.message
         || `${bizName}: Invoice #${idShort} for ${total} is ready. View it here: ${shareUrl}`;
       result = await sendSms({ to, body: text });
