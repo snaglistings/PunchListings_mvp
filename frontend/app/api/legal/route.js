@@ -9,9 +9,10 @@ export async function GET(req){
   const D=await db(),policies=await currentPolicies(D);
   const user=await getSessionUser(req,D);
   const status=user?acceptanceStatus(user,policies):[];
-  return json({authenticated:!!user,required:!!user&&status.some(p=>!p.accepted),policies,status});
+  return json({authenticated:!!user,required:false,registrationOnly:true,policies,status});
  }catch{return json({error:'Policies temporarily unavailable. Please retry.'},503);}
 }
+// Compatibility endpoint for explicit, voluntary acceptance; never a login gate.
 export async function POST(req){
  try{
   const D=await db(),user=await getSessionUser(req,D);

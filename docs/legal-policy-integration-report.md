@@ -1,3 +1,13 @@
+# Current scope amendment — registration-only mandatory consent
+
+Owner-approved change: homeowners and professionals must accept all three current policy versions on self-registration. Existing accounts of all roles are not blocked at login, navigation, protected API access or subsequent publication. Public legal pages, admin publishing, historical user acceptance fields and archived policy versions remain intact. The historical implementation description below describes the earlier global-gate behavior and is retained as evidence, not current requirements.
+
+The former PolicyGate module now exports only the shared registration checkboxes. Root layout no longer mounts a gate or polls legal status. Login returns a compatibility flag of false; /api/auth/me and getUserFromRequest validate sessions independently of consent. Existing middleware/private route classification is retained and checks /api/auth/session, which performs only token and active-account/revocation validation. Native FastAPI uses the same authentication-only status endpoint; 401/503 behavior and endpoint-specific role/ownership checks remain. /api/legal and /api/tos retain explicit voluntary acceptance for compatibility, with required:false; there is no automatic consent write or prompt. Signup validation, historical evidence preservation and CMS versioning remain unchanged. Administrator labels are informational rather than access restrictions.
+
+New tests verify registration rejection, preserved historical evidence, continued login across roles and policy publication, native/private authentication, revoked and suspended sessions, cross-account rejection, signup UI and no global policy polling. The real integration test now runs in the guarded disposable staging acceptance launcher, alongside the existing browser and financial tests. All four exact candidate gates are required; no production data migration or deployment.
+
+---
+
 # Legal-policy recovery and repository synchronization
 
 Date: December 4, 2026

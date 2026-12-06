@@ -40,7 +40,7 @@ export default function CmsTab({ adminId }) {
 
   const save = async () => {
     if (!page.title?.trim() || !page.content?.trim()) { toast.error('Title and content required'); return; }
-    if(activePage!=='support'&&!confirm('Publish this policy? All users will need to review and accept the new version.'))return;
+    if(activePage!=='support'&&!confirm('Publish this policy? New registrations must accept the new version. Existing users will not be blocked.'))return;
     setSaving(true);
     try {
       const res = await fetch('/api/cms', {
@@ -51,7 +51,6 @@ export default function CmsTab({ adminId }) {
       const data = await res.json();
       if (!res.ok) { toast.error(data.error || 'Failed'); return; }
       toast.success('Page saved');
-      if(activePage!=='support'){window.location.reload();return;}
       await loadPage(activePage);
     } catch {toast.error('Publishing failed. Please retry.');} finally { setSaving(false); }
   };
@@ -75,7 +74,7 @@ export default function CmsTab({ adminId }) {
           </button>
         ))}
         <div className="pt-2 px-3">
-          <p className="text-xs text-muted-foreground">Content supports Markdown. Publishing a policy requires every account to accept the new version.</p>
+          <p className="text-xs text-muted-foreground">Content supports Markdown. Publishing a policy updates the version required for new registrations. Existing acceptance history is retained.</p>
         </div>
       </div>
 

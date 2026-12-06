@@ -1,4 +1,3 @@
-import {currentPolicies,hasCurrentAcceptance} from './legal-policies.mjs';
 import jwt from 'jsonwebtoken';
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -65,11 +64,10 @@ export async function getSessionUser(req, db) {
   return user;
 }
 
-// Only the consent endpoint may use the restricted pre-acceptance session.
+// Consent is mandatory at registration only. Session validity is independent
+// of later policy revisions; role and record ownership remain handler checks.
 export async function getUserFromRequest(req, db) {
-  const user=await getSessionUser(req,db);
-  if(!user)return null;
-  return hasCurrentAcceptance(user,await currentPolicies(db))?user:null;
+  return getSessionUser(req,db);
 }
 
 export function buildAuthCookies(accessToken, refreshToken) {

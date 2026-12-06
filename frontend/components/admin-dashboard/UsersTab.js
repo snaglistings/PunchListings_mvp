@@ -228,7 +228,7 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
                     <Shield className="h-2.5 w-2.5" />Mod
                   </Badge>
                 )}
-                <Badge variant={u.policyStatus?.length===3&&u.policyStatus.every(p=>p.accepted)?'outline':'destructive'}>{u.policyStatus?.length===3&&u.policyStatus.every(p=>p.accepted)?'Policies accepted':'Acceptance required'}</Badge>
+                <Badge variant={u.policyStatus?.length===3&&u.policyStatus.every(p=>p.accepted)?'outline':'secondary'}>{u.policyStatus?.length===3&&u.policyStatus.every(p=>p.accepted)?'Current policies accepted':'Historical or missing acceptance'}</Badge>
                 <Badge variant={ROLE_COLORS[u.role] || 'secondary'} className="capitalize text-xs">{u.role}</Badge>
                 <span className="text-xs text-muted-foreground hidden sm:block">{u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}</span>
                 <button onClick={e => { e.stopPropagation(); openEdit(u); }} className="p-1 rounded hover:bg-muted/60" data-testid={`edit-user-${u.id}`}><Pencil className="h-3 w-3 text-muted-foreground" /></button>

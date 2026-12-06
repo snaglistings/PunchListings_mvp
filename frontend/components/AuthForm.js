@@ -64,7 +64,6 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       const safeRedirect = redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//')
         ? redirectTarget
         : null;
-      if(data.policyAcceptanceRequired){window.location.assign(meta.dest);return;}
       router.push(safeRedirect || meta.dest);
     } catch (e) { toast.error(e.message); } finally { setLoading(false); }
   };

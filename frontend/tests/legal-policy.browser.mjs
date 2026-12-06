@@ -16,23 +16,16 @@ const checks=[],errors=[];
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 page.on('pageerror',e=>errors.push(e.message));
 const save=async name=>page.screenshot({path:`../generated-artifacts/${name}.jpg`,fullPage:true});
-async function acceptInBrowser(){
-  await page.locator('[data-testid="policy-gate"]').waitFor();
-  const boxes=page.locator('[data-testid="policy-gate"] input[type="checkbox"]');
-  await boxes.nth(2).waitFor({timeout:30000});
-  assert.equal(await boxes.count(),3);
-  for(let i=0;i<3;i++)assert.equal(await boxes.nth(i).isChecked(),false);
-  const button=page.getByRole('button',{name:'Accept and continue',exact:true});
-  assert.equal(await button.isDisabled(),true);
-  await boxes.nth(0).check();await boxes.nth(1).check();
-  assert.equal(await button.isDisabled(),true);
-  await boxes.nth(2).check();
-  assert.equal(await button.isEnabled(),true);
-  assert.equal(await page.getByRole('link',{name:'Read full policy'}).count(),3);
-  await save('policy-review-before-acceptance');
-  await button.click();
-  await page.locator('[data-testid="policy-gate"]').waitFor({state:'detached',timeout:30000});
-}
+const assertUngated=async()=>{
+  assert.equal(await page.getByTestId('policy-gate').count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Review and accept our policies',exact:true}).count(),0);
+  assert.equal(await page.evaluate(async()=> (await fetch('/api/auth/me',{cache:'no-store'})).status),200);
+};
+const acceptanceFields=['acceptedTos','acceptedPrivacy','acceptedGuidelines','policyAcceptanceHistory'];
+const readEvidence=async(D,id)=>{
+  const row=await D.collection('users').findOne({id});
+  return Object.fromEntries(acceptanceFields.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
+};
 async function login(account,path='/login'){
   await page.goto(base+path);
   await page.locator('#auth-email').fill(account.email);
@@ -43,15 +36,19 @@ async function login(account,path='/login'){
 try{
   await mongo.connect();
   const D=mongo.db(dbName);
+  // Only this disposable fixture is modified. Keep prior history to prove
+  // ordinary navigation never invents, deletes or replaces consent records.
   await D.collection('users').updateOne({id:fixture.accounts.client.id},{$unset:{acceptedTos:'',acceptedPrivacy:'',acceptedGuidelines:''}});
+  const clientEvidence=await readEvidence(D,fixture.accounts.client.id);
+  let statusPolls=0;
+  await page.route('**/api/legal?status=1',route=>{statusPolls++;return route.fulfill({status:503,contentType:'application/json',body:'{}'});});
   await login(fixture.accounts.client);
-  await acceptInBrowser();
-  checks.push('existing client requires three unchecked confirmations before proceeding');
-  await page.reload();
-  await page.getByTestId('policy-gate').waitFor({state:'detached',timeout:30000});
-  assert.equal(await page.getByTestId('policy-gate').count(),0);
-  checks.push('acceptance survives reload');
-  for(const path of ['/terms','/forgot-password']){
+  await assertUngated();
+  await page.reload();await assertUngated();
+  assert.equal(statusPolls,0);
+  assert.deepEqual(await readEvidence(D,fixture.accounts.client.id),clientEvidence);
+  checks.push('existing client without current consent signs in and reloads without a gate, policy poll or acceptance writes');
+  for(const path of ['/terms','/privacy','/guidelines','/forgot-password']){
     await page.goto(base+path);
     assert.equal(await page.getByTestId('policy-gate').count(),0);
   }
@@ -64,7 +61,10 @@ try{
     assert.equal(await boxes.count(),3);
     for(let i=0;i<3;i++)assert.equal(await boxes.nth(i).isChecked(),false);
     assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
-    await boxes.nth(0).check();await boxes.nth(1).check();await boxes.nth(2).check();
+    assert.equal(await page.getByRole('link',{name:'Read full policy'}).count(),3);
+    await boxes.nth(0).check();await boxes.nth(1).check();
+    assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+    await boxes.nth(2).check();
     assert.equal(await page.getByTestId('auth-submit-btn').isEnabled(),true);
   }
   await page.setViewportSize({width:390,height:844});
@@ -75,25 +75,24 @@ try{
   await page.setViewportSize({width:1440,height:1000});
   checks.push('both signup forms have three independent unchecked confirmations; mobile layout fits');
   await login(fixture.accounts.admin,'/admin/login');
-  await page.route('**/api/legal?status=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Isolated outage fixture'})}));
-  await page.reload();
-  await page.getByRole('alert').filter({hasText:'Could not verify policy status'}).waitFor();
+  const adminEvidence=await readEvidence(D,fixture.accounts.admin.id);
+  await assertUngated();
+  await page.reload();await assertUngated();
+  assert.equal(statusPolls,0);
   assert.ok((await page.context().cookies()).some(c=>c.name==='pl_access_token'));
-  await page.goto(base+'/forgot-password');
-  assert.equal(await page.getByTestId('policy-gate').count(),0);
-  await page.goto(base+'/admin/dashboard');
-  await page.getByRole('button',{name:'Retry',exact:true}).waitFor();
-  await page.unroute('**/api/legal?status=1');
-  await page.getByRole('button',{name:'Retry',exact:true}).click();
-  await page.getByTestId('policy-gate').waitFor({state:'detached'});
-  checks.push('temporary policy-service failures are retryable without destroying the session or blocking recovery');
+  checks.push('administrator can use dashboard without global policy status service');
   await page.getByTestId('admin-tab-cms').click();
   await page.getByTestId('cms-content-textarea').waitFor();
-  await page.getByTestId('cms-content-textarea').fill((await page.getByTestId('cms-content-textarea').inputValue())+'\n\nIsolated browser publication.');
+  await page.getByTestId('cms-content-textarea').fill((await page.getByTestId('cms-content-textarea').inputValue())+'\\n\\nIsolated browser publication.');
   page.once('dialog',dialog=>dialog.accept());
+  const published=page.waitForResponse(r=>r.url().endsWith('/api/cms')&&r.request().method()==='PUT');
   await page.getByTestId('cms-save-btn').click();
-  await acceptInBrowser();
-  checks.push('administrator can publish a revision and must reaccept afterward');
+  assert.equal((await published).status(),200);
+  await page.getByText('Page saved',{exact:true}).waitFor({timeout:30000});
+  await assertUngated();
+  assert.deepEqual(await readEvidence(D,fixture.accounts.admin.id),adminEvidence);
+  assert.equal(statusPolls,0);
+  checks.push('administrator publishes a revision without renewed consent or changes to historical acceptance');
   await D.collection('payment_transactions').insertOne({id:'browser-payment-review',proId:'browser-pro-review',paymentStatus:'paid',credits:9,createdAt:new Date()});
   await D.collection('credits_transactions').insertMany([{id:'browser-refund-review',proId:'browser-pro-review',type:'refund',amount:3,createdAt:new Date()},{id:'browser-referral-review',proId:'browser-pro-review',type:'referral_bonus',amount:4,createdAt:new Date()}]);
   await D.collection('payment_transactions').insertOne({id:'browser-missing-ledger',sessionId:'browser-missing-session',fulfillmentVersion:1,fulfillmentState:'completed',proId:'browser-pro-review',credits:8});
@@ -135,11 +134,13 @@ try{
   checks.push('administrator user listing displays individual acceptance status');
   await page.context().clearCookies();
   await login(fixture.accounts.client);
-  await page.locator('[data-testid="policy-gate"] input').nth(2).waitFor();
-  await page.getByRole('button',{name:'Decline / Sign out'}).click();
-  await page.waitForURL(base+'/');
+  await assertUngated();
+  assert.deepEqual(await readEvidence(D,fixture.accounts.client.id),clientEvidence);
+  assert.equal(statusPolls,0);
+  assert.equal(await page.evaluate(async()=> (await fetch('/api/auth/logout',{method:'POST'})).status),200);
+  assert.equal(await page.evaluate(async()=> (await fetch('/api/auth/me',{cache:'no-store'})).status),401);
   assert.equal((await page.context().cookies()).some(c=>c.name==='pl_access_token'&&c.value),false);
-  checks.push('declining current policies signs out without recording acceptance');
+  checks.push('existing client stays ungated after publication; normal sign-out revokes browser session without recording consent');
   assert.deepEqual(errors,[]);
   await writeFile('../generated-artifacts/policy-browser-results.json',JSON.stringify({checks,errors},null,2));
   console.log(JSON.stringify({checks,errors},null,2));

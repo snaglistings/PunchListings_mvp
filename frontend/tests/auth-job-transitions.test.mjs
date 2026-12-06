@@ -6,10 +6,12 @@ test('login and refresh deny inactive accounts without issuing credentials',asyn
  for(const status of ['suspended','banned','disabled','active',undefined]){
   const user={id:'u',role:'client',status,password:'hash',tokenVersion:0};let issued=0;
   const D={collection:n=>({findOne:async()=>n==='users'?user:null})};
-  const deps={'@/lib/api-helpers':{db:async()=>D,stripPwd:x=>x},'@/lib/legal-policies.mjs':{currentPolicies:async()=>[],hasCurrentAcceptance:()=>true},'@/lib/account-verification.mjs':{professionalVerification:x=>x},bcryptjs:{default:{compareSync:()=>true}},'@/lib/jwt':{verifyToken:()=>({type:'refresh',sub:'u',tv:0}),signAccessToken:()=>{issued++;return 'access';},signRefreshToken:()=> 'refresh',buildAuthCookies:()=>[]},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}},'@/lib/auth-security':{clientIp:()=>'',attemptIdentifier:()=>'',checkLockout:async()=>({locked:false}),recordFailedAttempt:async()=>({locked:false,failedCount:1}),clearFailedAttempts:async()=>{},ensureAuthIndexes:async()=>{},MAX_FAILED_ATTEMPTS:5},'@/lib/email':{sendEmail:async()=>{}}};
+  const deps={'@/lib/api-helpers':{db:async()=>D,stripPwd:x=>x},'@/lib/account-verification.mjs':{professionalVerification:x=>x},bcryptjs:{default:{compareSync:()=>true}},'@/lib/jwt':{verifyToken:()=>({type:'refresh',sub:'u',tv:0}),signAccessToken:()=>{issued++;return 'access';},signRefreshToken:()=> 'refresh',buildAuthCookies:()=>[]},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}},'@/lib/auth-security':{clientIp:()=>'',attemptIdentifier:()=>'',checkLockout:async()=>({locked:false}),recordFailedAttempt:async()=>({locked:false,failedCount:1}),clearFailedAttempts:async()=>{},ensureAuthIndexes:async()=>{},MAX_FAILED_ATTEMPTS:5},'@/lib/email':{sendEmail:async()=>{}}};
   const login=await load('app/api/auth/login/route.js',deps),refresh=await load('app/api/auth/refresh/route.js',deps);
   const allowed=status===undefined||status==='active';
-  assert.equal((await login.POST(req({email:'user@example.test',password:'fixture'}))).status,allowed?200:401);
+  const response=await login.POST(req({email:'user@example.test',password:'fixture'}));
+  assert.equal(response.status,allowed?200:401);
+  if(allowed)assert.equal((await response.json()).policyAcceptanceRequired,false);
   assert.equal((await refresh.POST(req({refreshToken:'fixture'}))).status,allowed?200:401);
   assert.equal(issued,allowed?2:0);
  }

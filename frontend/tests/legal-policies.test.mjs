@@ -17,7 +17,7 @@ test('legacy and seeded acceptance does not count as current evidence',()=>{
  assert.equal(acceptanceStatus(user,policies).every(p=>!p.accepted),true);
  }
 });
-test('policy publication changes version and invalidates old acceptance',()=>{
+test('policy publication changes version and makes old evidence non-current for reporting and signup',()=>{
  const previous=policies[0];
  const next=policyView(previous.slug,{title:previous.title,content:previous.content,revision:'new-publication',updatedAt:new Date()});
  assert.notEqual(previous.version,next.version);

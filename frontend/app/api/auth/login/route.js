@@ -1,4 +1,3 @@
-import {currentPolicies,hasCurrentAcceptance} from '@/lib/legal-policies.mjs';
 import {professionalVerification} from '@/lib/account-verification.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
@@ -80,8 +79,7 @@ export async function POST(req) {
     const cleanUser = stripPwd(user);
     const cleanProfile = stripPwd(profile);
 
-    const policyAcceptanceRequired=!hasCurrentAcceptance(user,await currentPolicies(D));
-    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken, policyAcceptanceRequired });
+    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken, policyAcceptanceRequired:false });
     const cookies = buildAuthCookies(accessToken, refreshToken);
     cookies.forEach((c) => res.headers.append('Set-Cookie', c));
     return res;

@@ -61,15 +61,15 @@ const isStaticAsset = (path) =>
   /\.(?:png|jpg|jpeg|svg|gif|webp|ico|css|js|map|woff2?|ttf)$/i.test(path);
 
 export async function middleware(request) {
-  // Apply the acceptance boundary even to legacy handlers that have not yet
+  // Apply the authentication boundary even to legacy handlers that have not yet
   // adopted the shared session helper. Their role/ownership checks still run.
   if (request.nextUrl.pathname.startsWith('/api')) {
     if (needsPolicySession(request.nextUrl.pathname, request.method)) {
       let decision;
       try {
         // A fixed loopback target avoids trusting forwarded Host headers.
-        // /api/legal is explicitly excluded above, so this cannot recurse.
-        const response = await fetch('http://127.0.0.1:5000/api/legal?status=1', {
+        // /api/auth/session is explicitly excluded, so this cannot recurse.
+        const response = await fetch('http://127.0.0.1:5000/api/auth/session', {
           headers: {
             cookie: request.headers.get('cookie') || '',
             authorization: request.headers.get('authorization') || '',
@@ -153,7 +153,7 @@ export async function middleware(request) {
 
 export const config = {
   // Include APIs regardless of prefetch headers: clients must not bypass the
-  // acceptance boundary by supplying navigation-prefetch request headers.
+  // authentication boundary by supplying navigation-prefetch request headers.
   // HTML prefetched RSC requests otherwise avoid consuming a fresh nonce.
   // and then re-render server-side with a different nonce → hydration mismatch).
   matcher: [

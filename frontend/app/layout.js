@@ -1,7 +1,6 @@
 import './globals.css';
 import { headers } from 'next/headers';
 import { Toaster } from '@/components/ui/sonner';
-import PolicyGate from '@/components/PolicyGate';
 import ThemeProvider from '@/components/ThemeProvider';
 import ServiceWorkerRegistrar from '@/components/ServiceWorkerRegistrar';
 export const metadata = {
@@ -77,7 +76,7 @@ export default async function RootLayout({ children }) {
         <script suppressHydrationWarning nonce={nonce} dangerouslySetInnerHTML={{ __html: `try{var V=['blue-collar','blue-lagoon','green-envy','orange-new-black'];var t=localStorage.getItem('pl_theme');t=V.indexOf(t)>=0?t:'blue-collar';var m=localStorage.getItem('pl_mode');m=m==='dark'?'dark':(!m&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');var h=document.documentElement;h.setAttribute('data-theme',t);if(m==='dark')h.classList.add('dark');}catch(e){}` }} />
 
         <ThemeProvider>
-          <PolicyGate>{children}</PolicyGate>
+          {children}
           <Toaster richColors position="top-right" />
         </ThemeProvider>
         <ServiceWorkerRegistrar />

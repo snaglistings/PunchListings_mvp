@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import {needsPolicySession, policySessionDecision} from '../lib/policy-boundary.mjs';
 import {profilePatch} from '../lib/core-integrity.mjs';
 
-test('legal, login and account recovery remain accessible before acceptance', () => {
-  for (const path of ['/api/legal','/api/tos','/api/auth/login','/api/auth/signup','/api/auth/logout','/api/auth/me','/api/auth/forgot-password','/api/auth/reset-password','/api/auth/refresh']) {
+test('legal, login, session status and account recovery remain independently accessible', () => {
+  for (const path of ['/api/legal','/api/tos','/api/auth/login','/api/auth/signup','/api/auth/logout','/api/auth/me','/api/auth/forgot-password','/api/auth/reset-password','/api/auth/refresh','/api/auth/session']) {
     assert.equal(needsPolicySession(path, 'POST'), false, path);
   }
 });
 
-test('legacy private API families and new endpoints fail closed without consent', () => {
+test('legacy private API families and new endpoints still require authentication', () => {
   for (const path of ['/api/chat/rooms','/api/favorites','/api/moodboard','/api/schedule/slots','/api/credits/history','/api/pro/boost','/api/admin/users','/api/new-private-route']) {
     for (const method of ['GET','POST','PATCH','DELETE']) assert.equal(needsPolicySession(path,method),true,`${method} ${path}`);
   }
@@ -29,14 +29,15 @@ test('public reads and independently authenticated webhook remain reachable', ()
   assert.equal(needsPolicySession('/api/pro/boost/','POST'),true);
 });
 
-test('policy decisions distinguish expired sessions, pending acceptance and outages', () => {
+test('authentication decisions ignore consent status but reject missing sessions and outages', () => {
   assert.equal(policySessionDecision({authenticated:false,required:false}).status,401);
-  assert.equal(policySessionDecision({authenticated:true,required:true}).status,428);
+  assert.equal(policySessionDecision({authenticated:true,required:true}),null);
+  assert.equal(policySessionDecision({authenticated:true}),null);
   assert.equal(policySessionDecision({authenticated:true,required:false}),null);
-  for (const status of [null,{}, {authenticated:true}, {authenticated:'true',required:false}]) {
+  for (const status of [null,{}, {authenticated:null}, {authenticated:'true',required:false}]) {
     assert.equal(policySessionDecision(status).status,503);
   }
-  assert.equal(policySessionDecision({authenticated:true,required:true,role:'admin'}).status,428);
+  assert.equal(policySessionDecision({authenticated:true,required:true,role:'admin'}),null);
 });
 
 test('owner auto-match edits survive the profile allowlist without privilege fields', () => {

@@ -51,7 +51,7 @@ NEXTJS_URL = "http://localhost:3000"
 
 
 @app.middleware("http")
-async def enforce_native_policy_acceptance(request: Request, call_next):
+async def enforce_native_authentication(request: Request, call_next):
     if protected_native_route(request.url.path, request.method):
         denied = await policy_session(request.headers)
         if denied:

@@ -1,8 +1,9 @@
 // Public routes are explicit so older or newly added private handlers cannot
-// silently bypass consent by forgetting to call the shared session guard.
+// silently bypass authentication by forgetting to call the shared session guard.
+// Consent is required by signup, never by this ordinary session boundary.
 const PUBLIC_AUTH = new Set([
   '/api/auth/login', '/api/auth/signup', '/api/auth/logout',
-  '/api/auth/me', '/api/auth/refresh',
+  '/api/auth/me', '/api/auth/refresh', '/api/auth/session',
   '/api/auth/forgot-password', '/api/auth/reset-password',
   '/api/legal', '/api/tos',
 ]);
@@ -28,14 +29,11 @@ export function needsPolicySession(path, method = 'GET') {
 }
 
 export function policySessionDecision(status) {
-  if (!status || typeof status.authenticated !== 'boolean' || typeof status.required !== 'boolean') {
-    return {status: 503, code: 'POLICY_STATUS_UNAVAILABLE', error: 'Policy status temporarily unavailable. Please retry.'};
+  if (!status || typeof status.authenticated !== 'boolean') {
+    return {status: 503, code: 'SESSION_STATUS_UNAVAILABLE', error: 'Session status temporarily unavailable. Please retry.'};
   }
   if (!status.authenticated) {
     return {status: 401, code: 'AUTHENTICATION_REQUIRED', error: 'Sign in to continue.'};
-  }
-  if (status.required) {
-    return {status: 428, code: 'POLICY_ACCEPTANCE_REQUIRED', error: 'Review and accept all three current policies.'};
   }
   return null;
 }

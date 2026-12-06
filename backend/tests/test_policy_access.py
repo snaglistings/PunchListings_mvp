@@ -10,7 +10,7 @@ spec.loader.exec_module(policy)
 
 
 @pytest.mark.parametrize("path", ["/api/classify-job", "/api/credits/checkout", "/api/credits/checkout/status/example"])
-def test_native_protected_routes_cannot_bypass_consent(path):
+def test_native_protected_routes_still_require_authentication(path):
     assert policy.protected_native_route(path, "POST")
     assert not policy.protected_native_route(path, "OPTIONS")
 
@@ -22,12 +22,13 @@ def test_public_routes_and_signed_webhook_remain_independent(path):
 
 @pytest.mark.parametrize("body,expected", [
     ({"authenticated": True, "required": False}, None),
-    ({"authenticated": True, "required": True}, 428),
+    ({"authenticated": True, "required": True}, None),
+    ({"authenticated": True}, None),
     ({"authenticated": False, "required": False}, 401),
     ({}, 503),
     ({"authenticated": "true", "required": False}, 503),
 ])
-def test_policy_response_decisions(body, expected):
+def test_authentication_response_decisions(body, expected):
     import asyncio
     seen = {}
     class Client:
@@ -39,7 +40,7 @@ def test_policy_response_decisions(body, expected):
             pass
         async def get(self, url, headers):
             seen.update(headers)
-            assert url == "http://127.0.0.1:5000/api/legal?status=1"
+            assert url == "http://127.0.0.1:5000/api/auth/session"
             return httpx.Response(200, json=body)
     result = asyncio.run(policy.policy_session({"authorization": "Bearer fixture", "host":"evil.example"}, Client))
     assert (result[0] if result else None) == expected
