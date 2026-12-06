@@ -2,6 +2,9 @@
 import os
 import re
 from urllib.parse import urlsplit, parse_qsl
+STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v2'
+STAGING_READINESS_VERSION = 2
+STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1'
 PROVIDERS = ('RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY')
 
 def database_config(env=None):
@@ -33,7 +36,11 @@ def database_config(env=None):
             fail()
         pairs = parse_qsl(url.query,keep_blank_values=True,strict_parsing=True)
         allowed = {'retryWrites': lambda v:v=='true','w':lambda v:v=='majority','appName':lambda v:re.fullmatch(r'[a-zA-Z0-9_-]{1,60}',v),'authSource':lambda v:v=='admin','tls':lambda v:v=='true'}
-        if len(set(k.lower() for k,v in pairs)) != len(pairs) or any(k not in allowed or not allowed[k](v) for k,v in pairs) or dict(pairs).get('retryWrites') != 'true' or dict(pairs).get('w') != 'majority':
+        if (len(set(k.lower() for k,v in pairs)) != len(pairs)
+                or any(k not in allowed or not allowed[k](v) for k,v in pairs)
+                or dict(pairs).get('retryWrites') != 'true'
+                or dict(pairs).get('w') != 'majority'
+                or (mode == 'staging' and dict(pairs).get('authSource') != 'admin')):
             fail()
     except (ValueError, TypeError):
         fail()
@@ -58,12 +65,20 @@ async def verify_readiness(db,c):
     await verify_identity(db,c)
     await db.command('ping')
     if c['mode'] == 'staging':
-        claim = await db.infrastructure_checks.find_one({'_id':'synthetic-readiness-v1'},{'state':1,'instance':1})
-        if not claim or claim.get('state')!='completed' or claim.get('instance')!=c['instance']:
+        claim = await db.infrastructure_checks.find_one(
+            {'_id':STAGING_READINESS_CLAIM_ID},
+            {'state':1,'instance':1,'planVersion':1,'readinessVersion':1,'fixtureSet':1,'manifestHash':1},
+        )
+        if (not claim or claim.get('state')!='completed' or claim.get('instance')!=c['instance']
+                or claim.get('planVersion')!=1 or claim.get('readinessVersion')!=STAGING_READINESS_VERSION
+                or claim.get('fixtureSet')!=STAGING_PROVISIONING_ID
+                or not re.fullmatch(r'[a-f0-9]{64}', claim.get('manifestHash') or '')):
             raise RuntimeError('Approved staging provisioning required')
-    settings = await db.settings.find({'id':'global'},{'_id':1}).limit(2).to_list(length=2)
+    settings = await db.settings.find({'id':'global'},{'_id':1,'synthetic':1,'provisioningId':1}).limit(2).to_list(length=2)
     if len(settings)!=1:
         raise RuntimeError('Approved database provisioning required')
+    if c['mode']=='staging' and (settings[0].get('synthetic') is not True or settings[0].get('provisioningId')!=STAGING_PROVISIONING_ID):
+        raise RuntimeError('Approved staging settings fixture required')
     for collection,key,partial in [('users','email',None),('credits_transactions','stripeSessionId',{'stripeSessionId':{'$type':'string'}})]:
         indexes = await db[collection].list_indexes().to_list(length=None)
         if not any(i.get('unique') is True and dict(i['key'])=={key:1} and not i.get('sparse') and i.get('partialFilterExpression')==partial for i in indexes):

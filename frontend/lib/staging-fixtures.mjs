@@ -388,14 +388,27 @@ export function verifyStagingFixtureReconciliation(fixture = buildStagingFixture
   const coupon = fixture.documents.coupons[0];
   const quote = fixture.documents.quotes[0];
   const invoice = fixture.documents.invoices[0];
+  const homeowner = fixture.documents.users.find((row) => row.role === 'client');
+  const professional = fixture.documents.users.find((row) => row.role === 'pro');
+  const administrator = fixture.documents.users.find((row) => row.role === 'admin');
+  const clientProfile = fixture.documents.client_profiles[0];
+  const service = fixture.documents.services.find((row) => row.id === pro.serviceIds[0]);
+  const skill = fixture.documents.skills.find((row) => row.id === pro.skillIds[0]);
+  const lead = fixture.documents.leads[0];
+  const refundDecision = fixture.documents.refund_decisions[0];
   const checks = {
     walletMatchesLedger: pro.credits === ledger,
     paymentMatchesPurchase: payment.credits === purchase.amount && payment.amount === purchase.cost,
-    couponMathMatches: payment.baseAmount - payment.discount === payment.amount && coupon.timesUsed === 1,
-    leadRevealMatchesCharge: Math.abs(reveal.amount) === fixture.documents.leads[0].creditCost,
-    refundMatchesDecision: refund.amount === fixture.documents.refund_decisions[0].refundCredits,
-    quoteMatchesInvoice: quote.total === invoice.total && quote.subtotal === invoice.subtotal,
+    couponMathMatches: payment.baseAmount - payment.discount === payment.amount && purchase.baseCost === payment.baseAmount && purchase.discount === payment.discount && coupon.timesUsed === 1,
+    leadRevealMatchesCharge: Math.abs(reveal.amount) === lead.creditCost && reveal.leadId === lead.id && reveal.proId === pro.id,
+    refundMatchesDecision: refund.amount === refundDecision.refundCredits && refund.refundDecisionId === refundDecision.id && refundDecision.leadId === lead.id && refundDecision.proId === pro.id,
+    quoteMatchesInvoice: quote.total === invoice.total && quote.subtotal === invoice.subtotal && quote.id === invoice.quoteId && quote.leadId === invoice.leadId,
     syntheticPaymentHasNoStripeSession: !purchase.stripeSessionId && payment.provider === 'synthetic',
+    userAndProfileLinksMatch: Boolean(homeowner && professional && administrator && clientProfile.userId === homeowner.id && pro.userId === professional.id),
+    taxonomyLinksMatch: Boolean(service && skill && service.industryId === skill.industryId && skill.serviceId === service.id && skill.industryId === service.industryId),
+    leadAndProfessionalLinksMatch: lead.clientId === homeowner?.id && lead.assignedProId === pro.id && lead.serviceId === service?.id && lead.revealedBy.includes(pro.id),
+    proSkillLinkMatches: fixture.documents.pro_skills.some((row) => row.proId === pro.id && row.skillId === skill?.id),
+    purchaseReferencesPayment: purchase.paymentTransactionId === payment.id && payment.proId === pro.id,
   };
   if (Object.values(checks).some((value) => !value)) {
     throw new Error('Synthetic staging financial reconciliation failed');

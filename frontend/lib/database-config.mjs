@@ -1,4 +1,5 @@
 import {assertRuntime} from './build-safety.mjs';
+import {STAGING_PROVISIONING_ID,STAGING_READINESS_CLAIM_ID,STAGING_READINESS_VERSION} from './staging-schema.mjs';
 const providers=['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY'];
 const fail=()=>{throw Error('Database environment configuration refused')};
 export function databaseConfig(env=process.env){
@@ -19,13 +20,13 @@ export function databaseConfig(env=process.env){
  if(name!==(mode==='staging'?'punchlistings_staging':'punchlistings_prod'))fail();
  let url;try{url=new URL(uri)}catch{fail()}
  const host=env.DB_EXPECTED_HOST,instance=env.DB_INSTANCE_ID;
- if(url.protocol!=='mongodb+srv:'||!host||!/^([a-z0-9-]+\.)+mongodb\.net$/.test(host)||url.hostname!==host||url.port||url.hash||url.pathname!=='/'+name||!url.username||!url.password||!/^pl-[a-z0-9-]{8,80}$/.test(instance??''))fail();
+  if(url.protocol!=='mongodb+srv:'||!host||!/^([a-z0-9-]+\.)+mongodb\.net$/.test(host)||url.hostname!==host||url.port||url.hash||url.pathname!=='/'+name||!url.username||!url.password||!/^pl-[a-z0-9-]{8,80}$/.test(instance??''))fail();
  const seen=new Set();
  const allowed=new Map([['retryWrites',v=>v==='true'],['w',v=>v==='majority'],['appName',v=>/^[a-zA-Z0-9_-]{1,60}$/.test(v)],['authSource',v=>v==='admin'],['tls',v=>v==='true']]);
  for(const [key,value] of url.searchParams){
   if(seen.has(key.toLowerCase())||!allowed.get(key)?.(value))fail();seen.add(key.toLowerCase());
  }
- if(url.searchParams.get('retryWrites')!=='true'||url.searchParams.get('w')!=='majority')fail();
+  if(url.searchParams.get('retryWrites')!=='true'||url.searchParams.get('w')!=='majority'||(mode==='staging'&&url.searchParams.get('authSource')!=='admin'))fail();
  return {mode,name,uri,host,instance,managed:true};
 }
 export async function verifyIdentity(D,c){
@@ -39,11 +40,12 @@ export async function verifyReadiness(D,c){
  await verifyIdentity(D,c);
  await D.command({ping:1});
  if(c.mode==='staging'){
-  const claim=await D.collection('infrastructure_checks').findOne({_id:'synthetic-readiness-v1'},{projection:{state:1,instance:1}});
-  if(claim?.state!=='completed'||claim.instance!==c.instance)throw Error('Approved staging provisioning required');
+   const claim=await D.collection('infrastructure_checks').findOne({_id:STAGING_READINESS_CLAIM_ID},{projection:{state:1,instance:1,planVersion:1,readinessVersion:1,fixtureSet:1,manifestHash:1}});
+   if(claim?.state!=='completed'||claim.instance!==c.instance||claim.planVersion!==1||claim.readinessVersion!==STAGING_READINESS_VERSION||claim.fixtureSet!==STAGING_PROVISIONING_ID||!/^[a-f0-9]{64}$/.test(claim.manifestHash||''))throw Error('Approved staging provisioning required');
  }
- const settings=await D.collection('settings').find({id:'global'},{projection:{_id:1}}).limit(2).toArray();
+  const settings=await D.collection('settings').find({id:'global'},{projection:{_id:1,synthetic:1,provisioningId:1}}).limit(2).toArray();
  if(settings.length!==1)throw Error('Approved database provisioning required');
+  if(c.mode==='staging'&&(settings[0].synthetic!==true||settings[0].provisioningId!==STAGING_PROVISIONING_ID))throw Error('Approved staging settings fixture required');
  for(const [collection,key,partial] of [['users','email',null],['credits_transactions','stripeSessionId',{stripeSessionId:{$type:'string'}}]]){
   const indexes=await D.collection(collection).listIndexes().toArray();
   if(!indexes.some(i=>i.unique===true&&Object.keys(i.key).length===1&&i.key[key]===1&&!i.sparse&&(partial?JSON.stringify(i.partialFilterExpression)===JSON.stringify(partial):!i.partialFilterExpression)))throw Error('Required database index not qualified');

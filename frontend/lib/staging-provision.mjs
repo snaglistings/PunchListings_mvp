@@ -8,6 +8,7 @@ import {
   STAGING_COLLECTION_SPECS,
   STAGING_PROVISIONING_ID,
   STAGING_READINESS_CLAIM_ID,
+  STAGING_READINESS_VERSION,
 } from './staging-schema.mjs';
 import { buildStagingFixtures, hashFixtureDocument, verifyStagingFixtureReconciliation } from './staging-fixtures.mjs';
 
@@ -250,6 +251,7 @@ async function claimProvisioning(D, config, env, evidence, fixtures, manifestHas
         state: 'initializing',
         instance,
         planVersion: fixtures.version,
+        readinessVersion: STAGING_READINESS_VERSION,
         fixtureSet: fixtures.id,
         manifestHash,
         ownerToken,
@@ -370,7 +372,7 @@ async function verifyProvisionedState(D, config, env, evidence, fixtures, manife
   await verifyReadiness(D, config);
   const claim = await D.collection('infrastructure_checks').findOne({ _id: STAGING_READINESS_CLAIM_ID });
   if (claim?.state !== 'completed' || claim?.instance !== (config.instance || 'ci-disposable') ||
-      claim?.manifestHash !== manifestHash) {
+      claim?.readinessVersion !== STAGING_READINESS_VERSION || claim?.manifestHash !== manifestHash) {
     throw new Error('Provisioning completion claim does not match the verified plan');
   }
   return { collectionCount: STAGING_COLLECTION_NAMES.length, fixtureCounts: Object.fromEntries(Object.entries(fixtures.documents).map(([name, rows]) => [name, rows.length])) };
@@ -382,6 +384,7 @@ export async function provisionSynthetic(D, env = process.env, options = {}) {
   const fixtures = buildStagingFixtures();
   verifyStagingFixtureReconciliation(fixtures);
   const manifestHash = digest({
+    readinessVersion: STAGING_READINESS_VERSION,
     target: { mode: config.mode, name: config.name, host: config.host || null, instance: config.instance || null },
     collections: STAGING_COLLECTION_SPECS,
     fixtures: fixtures.hashes,

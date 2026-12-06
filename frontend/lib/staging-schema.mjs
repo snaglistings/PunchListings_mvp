@@ -1,13 +1,16 @@
-const text = { bsonType: 'string' };
+const text = { bsonType: ['string', 'null'] };
 const dateOrText = { bsonType: ['date', 'string'] };
 const number = { bsonType: ['double', 'int', 'long', 'decimal'] };
 const stringArray = { bsonType: 'array', items: text };
 
-function validator(required = [], properties = {}) {
+function validator(properties = {}) {
   return {
     $jsonSchema: {
       bsonType: 'object',
-      required,
+      // Application collections have several legacy/API write shapes. Keep fields
+      // optional and validate stable types only; fixture-level required fields and
+      // relationships are checked separately before a readiness claim is completed.
+      required: [],
       additionalProperties: true,
       properties: {
         id: text,
@@ -22,21 +25,16 @@ function validator(required = [], properties = {}) {
 }
 
 const generic = validator();
-const spec = (required = [], properties = {}, indexes = []) => ({
-  validator: validator(required, properties),
-  indexes,
+const spec = (_fixtureRequired = [], properties = {}, indexes = []) => ({
+  validator: validator(properties),
+  indexes: indexes.filter(Boolean),
 });
 const idx = (key, options = {}) => ({ key, options });
-const idIndex = idx({ id: 1 }, {
-  unique: true,
-  partialFilterExpression: { id: { $type: 'string' } },
-  name: 'uniq_string_id',
-});
+const idIndex = null;
 
 const appSpecs = {
   appointments: spec(['id'], { proId: text, clientId: text, slotId: text, status: text }, [
     idIndex,
-    idx({ slotId: 1 }, { unique: true, partialFilterExpression: { slotId: { $type: 'string' } }, name: 'uniq_appointment_slot' }),
   ]),
   audit_logs: spec(['id'], { actorId: text, action: text }, [idIndex]),
   chat_messages: spec(['id'], { roomId: text, senderId: text, text }, [
@@ -194,9 +192,9 @@ const appSpecs = {
   recurring_invoices: spec(['id', 'proId'], { proId: text, status: text }, [idIndex]),
   refund_decisions: spec(['id', 'leadId', 'proId', 'status'], { leadId: text, proId: text, status: text, refundCredits: number }, [idIndex]),
   reviews: spec(['id', 'proId', 'rating'], { proId: text, rating: number }, [idIndex]),
-  schedule_slots: spec(['id', 'proId', 'date', 'startTime'], { proId: text, date: text, startTime: text }, [
+  schedule_slots: spec(['id', 'proId', 'date', 'startTime'], { proId: text, date: dateOrText, startTime: text }, [
     idIndex,
-    idx({ proId: 1, date: 1, startTime: 1 }, { unique: true, name: 'uniq_pro_slot_start' }),
+    idx({ proId: 1, date: 1, startTime: 1 }),
   ]),
   services: spec(['id', 'slug', 'name'], { slug: text, name: text, industryId: text, industrySlug: text, creditCost: number }, [
     idIndex,
@@ -228,20 +226,13 @@ const appSpecs = {
   ]),
 };
 
-const sharedIndexes = {
-  credits_transactions: [idx({ proId: 1, createdAt: -1 })],
-};
-
 export const STAGING_COLLECTION_SPECS = Object.freeze(
   Object.fromEntries(
     Object.entries(appSpecs).map(([name, value]) => [
       name,
       Object.freeze({
         validator: value.validator || generic,
-        indexes: Object.freeze([
-          ...(value.indexes || []),
-          ...(sharedIndexes[name] || []),
-        ]),
+        indexes: Object.freeze(value.indexes || []),
       }),
     ]),
   ),
@@ -249,12 +240,19 @@ export const STAGING_COLLECTION_SPECS = Object.freeze(
 
 export const STAGING_COLLECTION_NAMES = Object.freeze(Object.keys(STAGING_COLLECTION_SPECS).sort());
 
-// Historical/isolated-only collections are inventoried but never mutated by the managed provisioner.
-export const PRESERVED_NON_PROVISIONED_COLLECTIONS = Object.freeze([
-  'categories',
-  'demo_initialization',
-  'migrations',
+// These references are intentionally not provisioned: categories is a legacy
+// migration-only alias, demo_initialization is for disposable demo seeding, and
+// migrations is a read-only historical ledger because the migration runner is disabled.
+export const STAGING_COLLECTION_EXCLUSIONS = Object.freeze({
+  categories: 'legacy taxonomy alias; referenced only by disabled historical migrations',
+  demo_initialization: 'disposable demo-seed claim; managed staging never runs demo seeding',
+  migrations: 'historical migration ledger; runner is disabled and must not be replayed',
+});
+export const PRESERVED_NON_PROVISIONED_COLLECTIONS = Object.freeze(Object.keys(STAGING_COLLECTION_EXCLUSIONS));
+export const STAGING_METADATA_COLLECTIONS = Object.freeze([
+  'infrastructure_checks',
 ]);
 
 export const STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v2';
+export const STAGING_READINESS_VERSION = 2;
 export const STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1';

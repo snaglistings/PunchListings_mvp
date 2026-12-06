@@ -1,15 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {databaseConfig,verifyIdentity,connectionPool} from '../lib/database-config.mjs';
+import {databaseConfig,verifyIdentity,verifyReadiness,connectionPool} from '../lib/database-config.mjs';
 import {buildEnvironment} from '../lib/build-safety.mjs';
 import {claimEmptyDemoDatabase} from '../lib/seed-safety.mjs';
+import {STAGING_PROVISIONING_ID,STAGING_READINESS_CLAIM_ID,STAGING_READINESS_VERSION} from '../lib/staging-schema.mjs';
 const cases=JSON.parse(readFileSync(new URL('./database-config-cases.json',import.meta.url),'utf8'));
 for(const x of cases)test(x.label,()=>x.valid?assert.ok(databaseConfig(x.env)):assert.throws(()=>databaseConfig(x.env)));
 test('identity is required before managed use',async()=>{
  const c=databaseConfig(cases[0].env);
  const D={databaseName:c.name,collection:()=>({findOne:async()=>({environment:'production',database:c.name,instance:c.instance})})};
  await assert.rejects(verifyIdentity(D,c),/identity/);
+});
+function stagingReadinessDb(c,{legacy=false,settingsFixture=true}={}){
+ const claim={
+  state:'completed',instance:c.instance,planVersion:1,readinessVersion:legacy?1:STAGING_READINESS_VERSION,
+  fixtureSet:STAGING_PROVISIONING_ID,manifestHash:'a'.repeat(64),
+ };
+ const marker={environment:'staging',database:c.name,instance:c.instance};
+ return {
+  databaseName:c.name,
+  command:async()=>({ok:1}),
+  collection:name=>({
+   findOne:async query=>name==='infrastructure_checks'?(query._id==='environment'?marker:
+    query._id===STAGING_READINESS_CLAIM_ID?claim:null):null,
+   find:()=>({limit:()=>({toArray:async()=>settingsFixture?[{_id:'settings-global',id:'global',synthetic:true,provisioningId:STAGING_PROVISIONING_ID}]:[]})}),
+   listIndexes:()=>({toArray:async()=>name==='users'?
+    [{unique:true,key:{email:1}}]:
+    [{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}]}),
+  }),
+ };
+}
+test('staging readiness requires matching completed claim and synthetic settings',async()=>{
+ const c=databaseConfig(cases[0].env);
+ await verifyReadiness(stagingReadinessDb(c),c);
+ await assert.rejects(verifyReadiness(stagingReadinessDb(c,{legacy:true}),c),/provisioning required/);
+ await assert.rejects(verifyReadiness(stagingReadinessDb(c,{settingsFixture:false}),c),/provisioning required/);
 });
 test('initial connection is single-flight; failed connection discarded and retried',async()=>{
  let calls=0,closed=0;
