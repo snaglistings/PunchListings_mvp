@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
-import bcrypt from 'bcryptjs';
 import { INDUSTRIES, SERVICES, SKILLS } from './industries-data.js';
 import { STAGING_PROVISIONING_ID } from './staging-schema.mjs';
 
 const EPOCH = new Date('2026-12-06T00:00:00.000Z');
-const PASSWORD_HASH = bcrypt.hashSync(
-  'staging-acceptance-only',
-  '$2b$10$abcdefghijklmnopqrstuu',
-);
+// Precomputed deterministic bcrypt hash for the synthetic-only acceptance password
+// "staging-acceptance-only" (fixed salt). Kept as a constant so fixture generation
+// has no package dependency and remains byte-identical across environments.
+export const SYNTHETIC_PASSWORD_HASH = '$2b$10$abcdefghijklmnopqrstuu44Z7i1J0fnc.N.DNRYTy.yEwPzyd9Vi';
+const PASSWORD_HASH = SYNTHETIC_PASSWORD_HASH;
 
 const id = (name) => `pl-staging-v1:${name}`;
 const cloneDate = () => new Date(EPOCH);
