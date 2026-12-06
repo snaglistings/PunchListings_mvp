@@ -1,0 +1,15 @@
+# CRI-01G — cumulative release candidate baseline
+Disposition: HOLD. Planning-only branch pinned to main 7ad0f3b0a20307a0ddff4b70836e7c7be9ed7965; no application patches or release merges applied here yet. Governing issue #10 and prior NCR register preserved.
+| PR | Source SHA | Decision |
+|---|---|---|
+| #1 | 78f45bfeb3faef22418ecbaac3fc11f2e1b54655 | Compare requirements against canonical PR #5 settlement, do not import duplicate writer. |
+| #3 | e924b5dabacf63da3a5bcdb0b868d5ce65d2cbd2 | Ancestor of #4; verify email functionality once. |
+| #4 | 66f13ef8829f63c7c942d0d9bb2288b9448f555a | Port missing notification features, retain owner/verification/preference guards; exclude old settlement proof. |
+| #5 | c01cf3dd4183114929fb07386da5604b63f7f356 | Qualified corrective baseline (4 prior exact-head workflows passed); preserve all existing financial and build protections. |
+| #6 | 1a2b29475454d67747f613a3ed88ec373af6d942 | Ownership equivalent/newer on #5; verify on cumulative candidate. |
+| #7 | 127d75994f278663fbccf032df299506ca6410cc | Import catalog/explicit match and CAS predicates without replacing newer accounting/refund security. |
+| #8 | 5e407d3099e0d9f85cc3a2285578ea1b2a25c300 | Both exact-head workflows pass (47715222903 / 47715227027); browser consent behavior qualified; compilation logs still showed blocked DB startup attempts on older branch. Preserve newer build guards. |
+| #9 | 17e64d8209d7197cf4266153cc64912fe630201f | Preserve draft; verify current exact head, manifest and readiness after other source additions; actual Atlas provisioning HOLD. |
+| #11 | 54fb60e80e3ac8a8b9334d0084d823539cd909b6 | Stacked receipt/outbox slice on #5; terminal validation pending. |
+## Integration gates
+Review exact current heads before integrating reviewed non-duplicative patches. Require test receipts with no live provider, transaction ownership and immutable ledger/marker retention, full notification queue and recipient authorization, explicit Trade/Skill and authoritative lead pricing, database inventory/index reconciliation and fail-closed build/runtime guards. Keep the 147-module route inventory open until method-level test evidence complete. Never send historic receipts or mutate original balances to reconcile. No real Atlas initialization, merges, deployments, paid Replit execution or automation changes. Run cumulative CI, isolated acceptance and rollback only once the actual candidate exists. Independent backup and provider approval are separate owner gates. This branch contains only this baseline/evidence record until eligible application integration.
