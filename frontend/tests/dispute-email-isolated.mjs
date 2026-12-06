@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {MongoClient} from 'mongodb';
+import {disputeEventKey,recordDisputeEvent,recoverDisputeEmails,drainDisputeEmails,disputeDeliveryEnabled} from '../lib/dispute-email.mjs';
+const name=process.env.DB_NAME,uri=process.env.MONGO_URL;
+assert.equal(process.env.CONFIRM_ISOLATED_STAGING,'true');assert.match(name??'',/^policy_staging_[A-Za-z0-9_]+$/);assert.equal(uri,'mongodb://127.0.0.1:42491/'+name);
+const client=new MongoClient(uri);await client.connect();const D=client.db(name+'_dispute_email');
+try{
+ const prefs={'dispute-opened':true,'dispute-resolved':true};
+ await D.collection('users').insertMany([{id:'c',role:'client',email:'c@example.invalid',verifiedEmail:true,emailPreferences:prefs},{id:'u',role:'pro',email:'u@example.invalid',verifiedEmail:true,emailPreferences:prefs}]);
+ await D.collection('pro_profiles').insertOne({_id:'profile-doc',id:'p',userId:'u'});
+ const d={_id:'dispute-doc',id:'d',clientId:'c',proId:'p',disputeEmailVersion:1,disputeEmailProUserId:'u',disputeEmailProfileId:'profile-doc',disputeEmailEvents:[{id:'open',name:'dispute-opened',at:new Date()}]};
+ await D.collection('disputes').insertOne(d);
+ await D.collection('disputes').insertOne({_id:'legacy',id:'legacy',clientId:'c',proId:'p'});
+ const interrupt={collection:n=>n==='disputes'?{find:q=>D.collection(n).find(q),updateOne:async()=>{throw Error('interrupted');}}:D.collection(n)};
+ await assert.rejects(recordDisputeEvent(interrupt,d,'open'));
+ let calls=[];const deliver=async({to},row)=>{calls.push([to,row.name]);return {status:'sent',mock:false,msgId:'fixture'};};
+ await Promise.all(Array.from({length:6},()=>drainDisputeEmails(D,deliver)));assert.equal(calls.length,2);
+ await Promise.all(Array.from({length:6},()=>recordDisputeEvent(D,d,'open')));await drainDisputeEmails(D,deliver);assert.equal(calls.length,2);
+ assert.equal(await D.collection('email_outbox').countDocuments({disputeId:'d'}),2);
+ await D.collection('disputes').updateOne({_id:d._id},{$push:{disputeEmailEvents:{id:'resolved',name:'dispute-resolved',at:new Date()}}});
+ await D.collection('users').updateOne({id:'c'},{$set:{'emailPreferences.dispute-resolved':false}});
+ await recoverDisputeEmails(D);await drainDisputeEmails(D,deliver);
+ assert.equal(calls.length,3);assert.deepEqual(calls[2],['u@example.invalid','dispute-resolved']);
+ assert.equal((await D.collection('email_outbox').findOne({_id:disputeEventKey('dispute-resolved','d','resolved','c')})).status,'skipped');
+ await D.collection('disputes').updateOne({_id:d._id},{$push:{disputeEmailEvents:{id:'resolved2',name:'dispute-resolved',at:new Date()}}});
+ await recoverDisputeEmails(D);await D.collection('pro_profiles').updateOne({_id:'profile-doc'},{$set:{userId:'foreign'}});
+ await drainDisputeEmails(D,deliver);assert.equal(calls.length,3);
+ assert.equal(await D.collection('email_outbox').countDocuments({disputeId:'legacy'}),0);
+ assert.equal(disputeDeliveryEnabled({APP_ENV:'staging',NODE_ENV:'production',DISPUTE_EMAIL_ENABLED:'true'}),false);
+ console.log('PASS dispute outbox: concurrent pre-ack recovery, two exact recipients, opt-out, ownership change, no legacy replay');
+}finally{try{await D.dropDatabase();}finally{await client.close();}}

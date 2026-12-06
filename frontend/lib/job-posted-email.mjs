@@ -20,7 +20,7 @@ export async function recordJobPosted(D,candidate){
  try{await outbox.updateOne({_id:id},{$setOnInsert:{...event,status:'pending',attempts:0,createdAt:now,nextAt:now}},{upsert:true});}catch(e){if(e.code!==11000)throw e;}
  const saved=await outbox.findOne({_id:id});
  if(!saved||!same(saved.jobDocumentId,j._id)||Object.keys(event).filter(k=>k!=='jobDocumentId').some(k=>saved[k]!==event[k]))throw Error('Job email identity conflict');
- const changed=await D.collection('jobs').updateOne({_id:j._id,id:j.id,clientId:j.clientId,jobPostedOwnerId:j.clientId,jobPostedIntentVersion:1},{$set:{jobPostedOutboxId:id,jobPostedOutboxRecordedAt:now},$unset:{jobPostedOutboxNextAt:1,jobPostedOutboxError:1}});
+ const changed=await D.collection('jobs').updateOne({_id:j._id,id:j.id,clientId:j.clientId,jobPostedOwnerId:j.clientId,jobPostedIntentVersion:1,$or:[{jobPostedOutboxId:{$exists:false}},{jobPostedOutboxId:id}]},{$set:{jobPostedOutboxId:id,jobPostedOutboxRecordedAt:now},$unset:{jobPostedOutboxNextAt:1,jobPostedOutboxError:1}});
  if(changed.matchedCount!==1)throw Error('Job notification acknowledgement conflict');
  return id;
 }

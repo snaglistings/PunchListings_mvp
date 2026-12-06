@@ -21,7 +21,7 @@ export async function GET(req) {
     if (isAdmin(actor) && searchParams.get('clientId')) filter.clientId = searchParams.get('clientId');
     if (isAdmin(actor) && searchParams.get('proId')) filter.proId = searchParams.get('proId');
     const disputes = await D.collection('disputes').find(filter).sort({ createdAt: -1 }).toArray();
-    return json(disputes.map(stripPwd));
+    return json(disputes.map(({disputeEmailEvents,disputeEmailProfileId,disputeEmailProUserId,disputeEmailVersion,...visible})=>stripPwd(visible)));
   } catch (err) {
     return json({ error: err.message }, 500);
   }
@@ -43,7 +43,9 @@ export async function POST(req) {
     if(!lead||!pro||lead.clientId!==clientId||!(lead.assignedProId===proId||lead.revealedBy?.includes(proId)))return json({error:'not found'},404);
     if(!isAdmin(actor)&&!(actor.role==='client'&&actor.id===clientId)&&!ownsPro(actor,pro))return json({error:'not found'},404);
     const dispute = { id: uuidv4(), clientId: clientId || null, proId: proId || null, leadId: leadId || null, subject, description, status: 'open', resolution: '', createdAt: new Date() };
-    await D.collection('disputes').insertOne(dispute);
+    const source={...dispute,disputeEmailVersion:1,disputeEmailProUserId:pro.userId,disputeEmailProfileId:pro._id,
+      disputeEmailEvents:[{id:dispute.id+':opened',name:'dispute-opened',at:dispute.createdAt}]};
+    await D.collection('disputes').insertOne(source);
     return json({ ok: true, dispute: stripPwd(dispute) });
   } catch (err) {
     return json({ error: err.message }, 500);

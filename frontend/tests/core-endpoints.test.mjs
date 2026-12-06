@@ -223,3 +223,9 @@ test('disputes deny ambiguous profiles, leads and records before mutation',async
  assert.equal((await stale.api.PATCH(req({status:'resolved'}),params('d'))).status,409);
  assert.equal(stale.writes.length,1);assert.equal(stale.writes[0][1]._id,'disputes-0');assert.equal(stale.writes[0][1].status,'open');
 });
+
+test('new dispute records durable opened intent with exact professional binding',async()=>{
+ const x=await route('disputes',{id:'c',role:'client'},{leads:[{id:'l',clientId:'c',revealedBy:['p']}],pro_profiles:[{id:'p',userId:'u'}]});
+ assert.equal((await x.api.POST(req({leadId:'l',clientId:'c',proId:'p',subject:'s',description:'d'}))).status,200);
+ const d=x.writes[0][1];assert.equal(d.disputeEmailVersion,1);assert.equal(d.disputeEmailProfileId,'pro_profiles-0');assert.equal(d.disputeEmailProUserId,'u');assert.equal(d.disputeEmailEvents[0].name,'dispute-opened');
+});
