@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {STAGING_COLLECTION_NAMES,STAGING_COLLECTION_SPECS,STAGING_COLLECTION_EXCLUSIONS,STAGING_METADATA_COLLECTIONS} from '../lib/staging-schema.mjs';
 test('cumulative manifest retains base collections and covers canonical accounting/outbox recovery',()=>{
- for(const name of ['account_verifications','admin_credit_adjustments','document_deliveries','financial_review_runs','lead_purchase_claims','payment_reversal_events','referral_redemptions','refund_claims','email_outbox'])assert.ok(STAGING_COLLECTION_NAMES.includes(name),name);
+ for(const name of ['calendar_write_locks','account_verifications','admin_credit_adjustments','document_deliveries','financial_review_runs','lead_purchase_claims','payment_reversal_events','referral_redemptions','refund_claims','email_outbox'])assert.ok(STAGING_COLLECTION_NAMES.includes(name),name);
+ assert.equal(STAGING_COLLECTION_SPECS.calendar_write_locks.indexes.some(i=>Object.hasOwn(i.options,'expireAfterSeconds')),false);
  const payment=STAGING_COLLECTION_SPECS.payment_transactions.indexes.find(i=>i.options.name==='uniq_payment_session');
  assert.equal(payment.options.unique,true);assert.deepEqual(payment.options.partialFilterExpression,{sessionId:{$type:'string'}});
  const pricing=STAGING_COLLECTION_SPECS.pricing_overrides.indexes.find(i=>i.options.name==='uniq_active_trade_skill_pricing_override');

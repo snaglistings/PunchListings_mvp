@@ -76,6 +76,8 @@ const appSpecs = {
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
+  // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
+  calendar_write_locks: spec([], {owner:text,createdAt:dateOrText}, []),
   admin_credit_adjustments: spec([], {proId:text,userId:text,state:text,amount:number,nextAttemptAt:dateOrText}, [
     idx({state:1,nextAttemptAt:1,createdAt:1},{name:'admin_adjustment_recovery'}),
   ]),
