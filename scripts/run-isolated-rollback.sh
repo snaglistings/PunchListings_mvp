@@ -57,6 +57,7 @@ ready(){
 }
 probe(){ (cd "$ROOT/frontend"; "${safe[@]}" node tests/rollback-staging.mjs "$1"); }
 start_mongo
+(cd "$ROOT/frontend"; "${safe[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs)
 start_back "$ROOT"; start_front "$ROOT"; ready
 probe seed
 # Freeze writers and shut down Mongo cleanly for a physical, consistent snapshot.

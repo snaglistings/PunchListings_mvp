@@ -50,6 +50,7 @@ for i in $(seq 1 30); do
  if [[ "$i" == 30 ]]; then echo 'Isolated MongoDB unavailable'; exit 1; fi
  sleep 1
 done
+(cd "$ROOT/frontend"; "${safe[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs)
 (cd "$ROOT/backend"; exec setsid "${safe[@]}" python3 -m uvicorn server:app --host 127.0.0.1 --port 8001) >"$RUN/backend.log" 2>&1 &
 PIDS+=("$!")
 (cd "$ROOT/frontend"; exec setsid "${safe[@]}" npm run start -- -H 127.0.0.1 -p 5000) >"$RUN/frontend.log" 2>&1 &

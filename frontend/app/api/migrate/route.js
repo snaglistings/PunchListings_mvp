@@ -1,4 +1,5 @@
 import { assertRuntime } from '@/lib/build-safety.mjs';
+import {updateMigratedProfile} from '@/lib/profile-migration.mjs';
 /**
  * POST /api/migrate
  *
@@ -87,10 +88,7 @@ const MIGRATIONS = [
           .map((slug) => skillBySlug[slug]?.id)
           .filter(Boolean);
 
-        await D.collection('pro_profiles').updateOne(
-          { id: pro.id },
-          { $set: { industryId, skillIds } }
-        );
+        await updateMigratedProfile(D,pro,{ industryId, skillIds });
 
         // ── 4. Rebuild pro_skills join collection for this pro ──────────
         // Remove stale entries then re-insert (safe to re-run)
@@ -240,10 +238,7 @@ const MIGRATIONS = [
           }
         }
 
-        await D.collection('pro_profiles').updateOne(
-          { id: pro.id },
-          { $set: { industryId: newCatId, skillIds: newSkillIds, updatedAt: new Date() } }
-        );
+        await updateMigratedProfile(D,pro,{ industryId: newCatId, skillIds: newSkillIds, updatedAt: new Date() });
 
         // Rebuild pro_skills join collection
         await D.collection('pro_skills').deleteMany({ proId: pro.id });
@@ -351,10 +346,7 @@ const MIGRATIONS = [
             oldSkillIds.length !== newSkillIds.length ||
             oldSkillIds.some((id, i) => id !== newSkillIds[i]);
           if (catChanged || skillsChanged) {
-            await D.collection('pro_profiles').updateOne(
-              { id: pro.id },
-              { $set: { industryId: newCatId, skillIds: newSkillIds, updatedAt: new Date() } }
-            );
+            await updateMigratedProfile(D,pro,{ industryId: newCatId, skillIds: newSkillIds, updatedAt: new Date() });
             prosUpdated++;
           }
         }
@@ -414,10 +406,12 @@ const MIGRATIONS = [
       const ensureLocation = async (collName) => {
         const c = D.collection(collName);
         const docs = await c.find({ lat: { $exists: true }, lng: { $exists: true }, 'location.coordinates': { $exists: false } })
-          .project({ _id: 0, id: 1, lat: 1, lng: 1 }).toArray();
+          .project({ _id: 1, id: 1, userId:1, updatedAt:1, lat: 1, lng: 1 }).toArray();
         for (const d of docs) {
           if (typeof d.lat === 'number' && typeof d.lng === 'number') {
-            await c.updateOne({ id: d.id }, { $set: { location: { type: 'Point', coordinates: [d.lng, d.lat] } } });
+            const location={type:'Point',coordinates:[d.lng,d.lat]};
+            if(collName==='pro_profiles')await updateMigratedProfile(D,d,{location});
+            else await c.updateOne({_id:d._id,id:d.id,lat:d.lat,lng:d.lng,'location.coordinates':{$exists:false}},{$set:{location}});
           }
         }
         return docs.length;
@@ -462,17 +456,8 @@ const MIGRATIONS = [
       let renamed = 0;
       for (const pro of pros) {
         const am = pro.autoMatch || {};
-        const next = { ...am };
-        if (!Array.isArray(am.services) || am.services.length === 0) {
-          next.services = Array.isArray(am.skills) ? am.skills : [];
-        }
-        delete next.skills;
-        // Single $set replaces the entire autoMatch sub-document, which both
-        // adds `services` and removes `skills` atomically without conflicts.
-        await D.collection('pro_profiles').updateOne(
-          { id: pro.id },
-          { $set: { autoMatch: next } }
-        );
+        const services = Array.isArray(am.services) && am.services.length ? am.services : (Array.isArray(am.skills) ? am.skills : []);
+        await updateMigratedProfile(D,pro,{'autoMatch.services':services},{unsetLegacySkills:true});
         renamed++;
       }
       return { prosRenamed: renamed };
@@ -624,10 +609,7 @@ const MIGRATIONS = [
           ...new Set(mapped.flatMap((s) => (skillsByServiceSlug[s] || []).map((k) => k.id))),
         ].slice(0, 6);
 
-        await D.collection('pro_profiles').updateOne(
-          { id: pro.id },
-          { $set: { services: mapped, serviceIds, industryId, skillIds } }
-        );
+        await updateMigratedProfile(D,pro,{ services: mapped, serviceIds, industryId, skillIds });
 
         await D.collection('pro_skills').deleteMany({ proId: pro.id });
         if (skillIds.length) {

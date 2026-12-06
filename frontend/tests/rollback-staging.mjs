@@ -19,7 +19,17 @@ try {
  const media=D.collection('landing_page_media');
  const fixture=D.collection('rollback_exercise');
  if(mode==='seed'){
-  assert.equal((await fetch(base+'/api/industries')).status,200);
+  const industries=await fetch(base+'/api/industries');
+  assert.equal(industries.status,200,'initial industry request must succeed');
+  assert.ok((await industries.json()).length>0);
+  assert.ok(await D.collection('demo_initialization').findOne({_id:'initial-demo-seed',state:'completed'}));
+  const profile=await D.collection('pro_profiles').findOne({});
+  assert.ok(profile?._id);
+  const marker='rollback-fixture-marker';
+  const preserved={paymentGrants:{[marker]:7},couponGrants:{[marker]:2},refundGrants:{[marker]:1},referralGrants:{[marker]:3},adminAdjustmentGrants:{[marker]:{amount:4,state:'accepted'}},reversalSettlements:{[marker]:{version:1,target:2,deducted:2,liability:0,journal:[{version:1,target:2,liability:0,delta:-2}]}}};
+  await D.collection('pro_profiles').updateOne({_id:profile._id},{$set:preserved});
+  await fixture.insertOne({marker:'accounting-retention',profileId:profile._id,credits:profile.credits,preserved});
+  await D.collection('credits_transactions').insertOne({_id:'rollback-accounting-receipt',id:'rollback-accounting-receipt',proId:profile.id,amount:7,type:'rollback_fixture'});
   await fixture.createIndex({marker:1},{unique:true});
   await fixture.insertOne({marker:id,value:'original',amount:123,createdAt:new Date('2026-01-01T00:00:00Z')});
   await mkdir(root,{recursive:true,mode:0o700});
@@ -28,6 +38,9 @@ try {
  } else if(mode==='corrupt'){
   assert.equal((await fixture.updateOne({marker:id},{$set:{value:'mutated'}})).matchedCount,1);
   assert.equal((await media.deleteOne({id})).deletedCount,1);
+  const financial=await fixture.findOne({marker:'accounting-retention'});
+  assert.equal((await D.collection('pro_profiles').updateOne({_id:financial.profileId},{$unset:{paymentGrants:1,reversalSettlements:1}})).matchedCount,1);
+  assert.equal((await D.collection('credits_transactions').deleteOne({_id:'rollback-accounting-receipt'})).deletedCount,1);
   await writeFile(join(root,id+'.png'),Buffer.from('corrupted'));
   assert.notEqual(hash(await readFile(join(root,id+'.png'))),hash(png));
  } else if(mode==='verify'){
@@ -37,6 +50,12 @@ try {
   assert.ok((await fixture.indexes()).some(i=>i.unique&&i.key.marker===1));
   assert.equal((await media.findOne({id}))?.storageKey,'landing-page/'+id+'.png');
   assert.equal(hash(await readFile(join(root,id+'.png'))),hash(png));
+  const financial=await fixture.findOne({marker:'accounting-retention'});
+  assert.ok(financial);
+  const account=await D.collection('pro_profiles').findOne({_id:financial.profileId});
+  assert.equal(account.credits,financial.credits);
+  for(const [key,value] of Object.entries(financial.preserved))assert.deepEqual(account[key],value);
+  assert.equal((await D.collection('credits_transactions').findOne({_id:'rollback-accounting-receipt'}))?.amount,7);
   const list=await fetch(base+'/api/landing-media');
   assert.equal(list.status,200); assert.ok((await list.json()).media.some(m=>m.id===id));
   const asset=await fetch(base+'/api/landing-media/assets/'+id);

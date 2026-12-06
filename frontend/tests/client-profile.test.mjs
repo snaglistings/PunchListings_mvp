@@ -13,3 +13,44 @@ test('profile view uses authenticated account contact and legacy name',()=>{
  const view=clientProfileView(user,{id:'p',userId:'other',email:'fake@example.test',verifiedEmail:true,verifiedPhone:true,password:'secret',street:'Main'});
  assert.equal(view.userId,'u');assert.equal(view.email,user.email);assert.equal(view.phone,user.phone);assert.equal(view.verifiedEmail,false);assert.equal(view.verifiedPhone,false);assert.equal(view.firstName,'Jane');assert.equal(view.lastName,'Smith');assert.equal(view.password,undefined);
 });
+
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+async function routeFixture(options={}){
+ const actor={id:'u',role:'client',name:'Jane Smith',email:'real@example.test',tokenVersion:0};
+ const user={...actor,_id:'account-db',status:'active'};
+ let profile=options.missing?null:{_id:'profile-db',id:'profile',userId:'u',firstName:'Jane',lastName:'Smith',paymentGrants:{retain:5}};
+ const writes=[];
+ const D={collection:name=>({
+  findOne:async q=>{
+   if(name==='users')return q._id?.$ne?(options.duplicateUser?{_id:'other'}:null):user;
+   if(q._id?.$ne)return options.duplicateProfile?{_id:'other'}:null;
+   if(q.$or&&options.collision)return {_id:'client-profile:u',userId:'other'};
+   return profile;
+  },
+  insertOne:async row=>{writes.push({name,row});profile=row;},
+  updateOne:async(q,u)=>{writes.push({name,q,u});if(options.stale&&name==='client_profiles')return {matchedCount:0};Object.assign(name==='users'?user:profile,u.$set);return {matchedCount:1};}
+ })};
+ const context=vm.createContext({Date,Response});
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/client-profile.mjs':{profilePatch,clientProfileView}};
+ const mod=new vm.SourceTextModule(await readFile(new URL('../app/api/client/profile/route.js',import.meta.url),'utf8'),{context});
+ await mod.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v)},{context}));await mod.evaluate();
+ return {writes,read:()=>mod.namespace.GET({}),save:body=>mod.namespace.PUT({json:async()=>body})};
+}
+test('homeowner profile denies ambiguous account and profile identities without writes',async()=>{
+ for(const options of [{duplicateUser:true},{duplicateProfile:true}]){
+  const f=await routeFixture(options);assert.equal((await f.read()).status,409);
+  assert.equal((await f.save({city:'Atlanta'})).status,409);assert.equal(f.writes.length,0);
+ }
+});
+test('homeowner profile update binds exact document and preserves accounting fields',async()=>{
+ const f=await routeFixture();const res=await f.save({firstName:'Janet',paymentGrants:{},userId:'other'});
+ assert.equal(res.status,200);
+ const w=f.writes[0];assert.equal(w.q._id,'profile-db');assert.equal(w.q.userId,'u');assert.equal(w.q.updatedAt,null);
+ assert.equal(Object.hasOwn(w.u.$set,'paymentGrants'),false);assert.equal(f.writes[1].q._id,'account-db');
+ const stale=await routeFixture({stale:true});assert.equal((await stale.save({firstName:'New'})).status,409);assert.equal(stale.writes.length,1);
+});
+test('missing homeowner profile refuses deterministic identity collision and creates only a fresh record',async()=>{
+ const f=await routeFixture({missing:true,collision:true});assert.equal((await f.save({city:'Atlanta'})).status,409);assert.equal(f.writes.length,0);
+ const fresh=await routeFixture({missing:true});assert.equal((await fresh.save({city:'Atlanta'})).status,200);assert.equal(fresh.writes[0].row.userId,'u');
+});

@@ -26,3 +26,10 @@ class StagingIsolationTests(unittest.TestCase):
         self.assertIn("mktemp -d",text)
         self.assertIn("SMS_LIVE_APPROVED=false",text)
         self.assertNotIn('exec bash "$ROOT/start.sh"',text)
+
+    def test_isolated_launchers_initialize_before_app_writers(self):
+        for name, start in (("run-policy-staging.sh", '(cd "$ROOT/backend"; exec setsid'), ("run-isolated-rollback.sh", 'start_back "$ROOT"; start_front "$ROOT"; ready')):
+            text=(ROOT/"scripts"/name).read_text()
+            call='"${safe[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs'
+            self.assertEqual(text.count(call),1)
+            self.assertLess(text.index(call),text.index(start))

@@ -7,16 +7,16 @@ import { seedDatabase } from '@/lib/seed';
 // Single-process guard against concurrent seed (Next.js dev server can
 // fire many parallel API requests on cold start; without this the seed
 // would race and insert duplicate industries/skills).
-let seedPromise = null;
+const seedSlot = Symbol.for('punchlistings.demoInitialization');
 
 export async function db() {
   assertRuntime('Database initialization');
   const d = await getDb();
   const count = await d.collection('settings').countDocuments();
-  if (seedPromise) await seedPromise;
+  if (globalThis[seedSlot]) await globalThis[seedSlot];
   else if (count === 0) {
-    if (!seedPromise) seedPromise = seedDatabase(d).finally(() => { seedPromise = null; });
-    await seedPromise;
+    globalThis[seedSlot] = seedDatabase(d).finally(() => { delete globalThis[seedSlot]; });
+    await globalThis[seedSlot];
   }
   return d;
 }
