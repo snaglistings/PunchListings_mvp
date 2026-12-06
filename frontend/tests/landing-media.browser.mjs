@@ -1,3 +1,4 @@
+import {isolatedTarget} from './isolated-target.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -7,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { MongoClient } from 'mongodb';
 import bcrypt from 'bcryptjs';
+import {currentPolicies,POLICY_FIELDS} from '../lib/legal-policies.mjs';
 
-const base = `https://${process.env.REPLIT_DEV_DOMAIN}`;
+const {base,uri,dbName}=isolatedTarget();
 const artifacts = fileURLToPath(new URL('../../generated-artifacts/media-browser/', import.meta.url));
-const database = new MongoClient(process.env.MONGO_URL || 'mongodb://127.0.0.1:27017');
+const database = new MongoClient(uri);
 const id = randomUUID();
 const email = `media-browser-${id}@example.invalid`;
 const password = randomBytes(24).toString('hex');
@@ -23,9 +25,11 @@ const errors = [];
 
 try {
   await database.connect();
-  D = database.db(process.env.DB_NAME || 'punchlistings');
+  D = database.db(dbName);
   originalSettings = await D.collection('landing_page_media_settings').findOne({ id: 'global' });
+  const policies=await currentPolicies(D);
   await D.collection('users').insertOne({
+    ...Object.fromEntries(policies.map(p=>[POLICY_FIELDS[p.slug],{version:p.version,at:new Date()}])),
     id, email, password: await bcrypt.hash(password, 10),
     name: 'Temporary browser test', role: 'admin', tokenVersion: 0, createdAt: new Date(),
   });
@@ -47,8 +51,8 @@ try {
   const admin = await adminContext.newPage();
   admin.on('pageerror', error => errors.push(error.message));
   await admin.goto(`${base}/admin/login`);
-  await admin.getByTestId('auth-email-input').fill(email);
-  await admin.getByTestId('auth-password-input').fill(password);
+  await admin.locator('#auth-email').fill(email);
+  await admin.locator('#auth-password').fill(password);
   await admin.getByTestId('auth-submit-btn').click();
   await admin.waitForURL('**/admin/dashboard', { timeout: 30000 });
   await admin.getByTestId('admin-tab-landing-media').click();
@@ -80,25 +84,47 @@ try {
   // Delay the media API to reproduce the initial-load flash.
   let releaseMedia;
   const mediaGate = new Promise(resolve => { releaseMedia = resolve; });
-  await page.route('**/api/landing-media', async route => {
+  let markIntercepted;
+  const intercepted = new Promise(resolve => { markIntercepted = resolve; });
+  const mediaHandler = async route => {
+    markIntercepted();
     await mediaGate;
     await route.continue();
-  });
+  };
+  await page.route('**/api/landing-media', mediaHandler);
+  const mediaResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/landing-media' && response.request().method() === 'GET');
+  // Attach a rejection handler immediately; the awaited result below still fails the test.
+  mediaResponse.catch(() => {});
   try {
+    const catalogResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/services' && response.request().method() === 'GET');
+    catalogResponse.catch(() => {});
     await page.goto(base, { waitUntil: 'domcontentloaded' });
+    const catalog = await catalogResponse;
+    assert.equal(catalog.status(), 200);
+    const services = await catalog.json();
+    assert.ok(Array.isArray(services), 'live service catalog must be an array');
+    assert.ok(services.some(service => service.slug === 'plumbing-pipefitting' && service.name === 'Plumbing & Pipefitting'), 'seeded plumbing service must be available');
     await page.getByTestId('hero-search-card').waitFor({ state: 'visible' });
+    await Promise.race([intercepted, mediaResponse.then(() => { throw Error('Media response arrived before interception'); })]);
     const background = page.getByTestId('landing-media-background');
     assert.equal(await background.locator('img, video').count(), 0,
       'no fallback image or video while configured media is loading');
     assert.equal(await page.getByTestId('hero-zip-input').isEnabled(), true);
   } finally {
     releaseMedia();
+    // Drain the actual response and in-flight handler before removing interception.
+    // Do not ignore route errors: unexpected request failures must fail acceptance.
+    try {
+      assert.equal((await mediaResponse).status(), 200);
+    } finally {
+      await page.unrouteAll({ behavior: 'wait' });
+    }
   }
-  await page.unroute('**/api/landing-media');
   await page.getByTestId('hero-service-select').click();
-  await page.getByRole('option', { name: 'Plumbing', exact: true }).click();
+  await page.getByRole('option', { name: 'Plumbing & Pipefitting', exact: true }).click();
+  assert.equal(await page.getByTestId('hero-service-select').innerText(), 'Plumbing & Pipefitting');
   await page.getByTestId('hero-zip-input').fill('30309');
-  const searched = page.waitForResponse(response => response.url().includes('/api/pros?') && response.url().includes('zip=30309'));
+  const searched = page.waitForResponse(response => new URL(response.url()).pathname === '/api/pros' && new URL(response.url()).searchParams.get('zip') === '30309' && new URL(response.url()).searchParams.get('service') === 'plumbing-pipefitting');
   await page.getByTestId('hero-find-pros-btn').click();
   assert.equal((await searched).status(), 200);
   await page.locator('#results').waitFor();
@@ -112,10 +138,10 @@ try {
   const classified = aiPage.waitForResponse(response => response.url().endsWith('/api/classify-job'), { timeout: 60000 });
   await aiPage.getByTestId('ai-classify-btn').click();
   const classification = await classified;
-  assert.equal(classification.status(), 200);
+  assert.equal(classification.status(), 503);
   const classificationBody = await classification.json();
-  assert.ok(classificationBody.industry);
-  console.log(`PASS: AI classification responded with service ${classificationBody.industry}.`);
+  assert.match(classificationBody.error,/not configured/i);
+  console.log('PASS: isolated AI provider unavailable without fabricated classification.');
   await aiPage.close();
 
   // Check real autoplay/background timing without altering public business data.

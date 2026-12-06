@@ -55,8 +55,8 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
       });
       // If style already loaded synchronously
       if (map.isStyleLoaded()) setMapReady(true);
-    })();
-    return () => { mounted = false; };
+    })().catch(() => { if (mounted) setMapReady(false); });
+    return () => { mounted = false; mapRef.current?.remove(); mapRef.current = null; maplibreRef.current = null; setMapReady(false); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -96,7 +96,7 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
     markersRef.current = [];
 
     pros.forEach((p) => {
-      if (!p.lat || !p.lng) return;
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return;
       const el = document.createElement('div');
       el.className = 'pl-map-marker';
       const img = document.createElement('img');

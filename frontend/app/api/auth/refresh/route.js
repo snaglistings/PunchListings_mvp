@@ -18,13 +18,14 @@ export async function POST(req) {
     if (!payload || payload.type !== 'refresh') return NextResponse.json({ error: 'invalid refresh token' }, { status: 401 });
     const D = await db();
     const user = await D.collection('users').findOne({ id: payload.sub });
-    if (!user) return NextResponse.json({ error: 'user not found' }, { status: 401 });
+    if (!user || (user.status != null && user.status !== 'active')) return NextResponse.json({ error: 'session unavailable' }, { status: 401 });
+    if ((user.tokenVersion || 0) !== (payload.tv || 0)) return NextResponse.json({ error: 'session expired' }, { status: 401 });
     const accessToken = signAccessToken(user);
     const res = NextResponse.json({ token: accessToken });
     const cookies = buildAuthCookies(accessToken, token);
     cookies.forEach((c) => res.headers.append('Set-Cookie', c));
     return res;
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'Session refresh unavailable' }, { status: 500 });
   }
 }

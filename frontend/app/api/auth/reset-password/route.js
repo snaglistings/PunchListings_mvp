@@ -10,7 +10,7 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const { token, newPassword } = body || {};
-    if (!token || !newPassword || newPassword.length < 8) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) || typeof newPassword !== 'string' || newPassword.length < 8 || Buffer.byteLength(newPassword,'utf8') > 72) {
       return NextResponse.json({ error: 'Token and a password of 8+ characters are required.' }, { status: 400 });
     }
     const D = await db();
@@ -24,7 +24,7 @@ export async function POST(req) {
     if (record.used) {
       return NextResponse.json({ error: 'This reset link has already been used.' }, { status: 400 });
     }
-    if (new Date(record.expiresAt).getTime() < Date.now()) {
+    if (!(new Date(record.expiresAt).getTime() > Date.now())) {
       return NextResponse.json({ error: 'Reset link has expired. Request a new one.' }, { status: 400 });
     }
 
@@ -33,17 +33,22 @@ export async function POST(req) {
       return NextResponse.json({ error: 'User not found.' }, { status: 400 });
     }
 
-    const passwordHash = bcrypt.hashSync(newPassword, 10);
+    const passwordHash = await bcrypt.hash(newPassword, 10);
 
-    await D.collection('users').updateOne(
-      { id: user.id },
+    // Atomically consume the token before mutating credentials. A failed write
+    // requires a fresh link rather than making a consumed credential reusable.
+    const claimed = await D.collection('password_reset_tokens').updateOne(
+      { tokenHash, used: false, expiresAt: { $gt: new Date() } },
+      { $set: { used: true, usedAt: new Date() } }
+    );
+    if (!claimed.matchedCount) return NextResponse.json({error:'Invalid or expired reset link.'},{status:400});
+
+    const changed = await D.collection('users').updateOne(
+      { id: user.id, tokenVersion: user.tokenVersion ?? null, password: user.password },
       { $set: { password: passwordHash, passwordChangedAt: new Date() }, $inc: { tokenVersion: 1 } }
     );
 
-    await D.collection('password_reset_tokens').updateOne(
-      { tokenHash },
-      { $set: { used: true, usedAt: new Date() } }
-    );
+    if (!changed.matchedCount) return NextResponse.json({error:'Account changed. Request a new reset link.'},{status:409});
 
     // Invalidate any other unused reset tokens for the same user
     await D.collection('password_reset_tokens').updateMany(
@@ -64,6 +69,6 @@ export async function POST(req) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'Password reset could not be completed. Request a new link.' }, { status: 500 });
   }
 }

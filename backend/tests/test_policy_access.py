@@ -1,0 +1,63 @@
+"""No external network, keys, or application data are used."""
+import importlib.util
+from pathlib import Path
+import pytest
+import httpx
+
+spec = importlib.util.spec_from_file_location("policy_access", Path(__file__).parents[1] / "policy_access.py")
+policy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(policy)
+
+
+@pytest.mark.parametrize("path", ["/api/classify-job", "/api/credits/checkout", "/api/credits/checkout/status/example"])
+def test_native_protected_routes_still_require_authentication(path):
+    assert policy.protected_native_route(path, "POST")
+    assert not policy.protected_native_route(path, "OPTIONS")
+
+
+@pytest.mark.parametrize("path", ["/api/credits/packages", "/api/webhook/stripe", "/api/auth/reset-password", "/openapi.json"])
+def test_public_routes_and_signed_webhook_remain_independent(path):
+    assert not policy.protected_native_route(path, "POST")
+
+
+@pytest.mark.parametrize("body,expected", [
+    ({"authenticated": True, "required": False}, None),
+    ({"authenticated": True, "required": True}, None),
+    ({"authenticated": True}, None),
+    ({"authenticated": False, "required": False}, 401),
+    ({}, 503),
+    ({"authenticated": "true", "required": False}, 503),
+])
+def test_authentication_response_decisions(body, expected):
+    import asyncio
+    seen = {}
+    class Client:
+        def __init__(self, **options):
+            assert options["timeout"] == 8
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+        async def get(self, url, headers):
+            seen.update(headers)
+            assert url == "http://127.0.0.1:5000/api/auth/session"
+            return httpx.Response(200, json=body)
+    result = asyncio.run(policy.policy_session({"authorization": "Bearer fixture", "host":"evil.example"}, Client))
+    assert (result[0] if result else None) == expected
+    assert "host" not in seen
+
+
+def test_temporary_database_failure_can_be_retried():
+    import asyncio
+    class Client:
+        online = False
+        def __init__(self, **options): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def get(self, *args, **kwargs):
+            if not self.online:
+                raise httpx.ConnectError("fixture offline")
+            return httpx.Response(200, json={"authenticated":True,"required":False})
+    assert asyncio.run(policy.policy_session({}, Client))[0] == 503
+    Client.online = True
+    assert asyncio.run(policy.policy_session({}, Client)) is None

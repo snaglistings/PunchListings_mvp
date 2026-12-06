@@ -1,3 +1,4 @@
+import {professionalVerification} from '@/lib/account-verification.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { signAccessToken, signRefreshToken, buildAuthCookies } from '@/lib/jwt';
@@ -14,7 +15,8 @@ const DUMMY_HASH = '$2a$10$abcdefghijklmnopqrstuv0123456789AbCdEfGhIjKlMnOpQrSt'
 
 export async function POST(req) {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(()=>null);
+    if(!body||typeof body.email!=='string'||typeof body.password!=='string'||!body.email.trim()||!body.password)return NextResponse.json({error:'Email and password required'},{status:400});
     const { email, password, role } = body || {};
     const D = await db();
     await ensureAuthIndexes(D);
@@ -39,7 +41,7 @@ export async function POST(req) {
     const hash = user?.password || DUMMY_HASH;
     const passwordOk = bcrypt.compareSync(password || '', hash);
 
-    const credentialsOk = !!user && passwordOk;
+    const credentialsOk = !!user && passwordOk && (user.status == null || user.status === 'active');
     // Allow subAdmin and moderator users to login via the admin login page
     const ADMIN_ROLES = ['admin', 'subAdmin', 'moderator'];
     const roleOk = !role || (user && (user.role === role || (role === 'admin' && ADMIN_ROLES.includes(user.role))));
@@ -69,6 +71,7 @@ export async function POST(req) {
 
     let profile = null;
     if (user.role === 'pro') profile = await D.collection('pro_profiles').findOne({ userId: user.id });
+    if (user.role === 'pro' && profile) profile = professionalVerification(profile);
     if (user.role === 'client') profile = await D.collection('client_profiles').findOne({ userId: user.id });
 
     const accessToken = signAccessToken(user);
@@ -76,11 +79,12 @@ export async function POST(req) {
     const cleanUser = stripPwd(user);
     const cleanProfile = stripPwd(profile);
 
-    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken });
+    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken, policyAcceptanceRequired:false });
     const cookies = buildAuthCookies(accessToken, refreshToken);
     cookies.forEach((c) => res.headers.append('Set-Cookie', c));
     return res;
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('[auth login] request failed',err?.name,err?.code);
+    return NextResponse.json({ error: 'Authentication service unavailable. Please retry or contact support.' }, { status: ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError'].includes(err?.name)?503:500 });
   }
 }

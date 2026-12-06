@@ -1,3 +1,6 @@
+import {getUserFromRequest} from '@/lib/jwt';
+import {redeemReferral,ReferralError} from '@/lib/referral-ledger.mjs';
+import {ownsPro} from '@/lib/core-integrity.mjs';
 /**
  * Referral program for pros.
  *
@@ -52,8 +55,15 @@ async function generateUniqueCode(D) {
 async function ensureCode(D, pro) {
   if (pro.referralCode) return pro.referralCode;
   const code = await generateUniqueCode(D);
-  await D.collection('pro_profiles').updateOne({ id: pro.id }, { $set: { referralCode: code } });
-  return code;
+  const identity = { _id: pro._id, id: pro.id, userId: pro.userId };
+  const profiles = D.collection('pro_profiles');
+  const result = await profiles.updateOne(
+    { ...identity, referralCode: { $in: [null, ''] } },
+    { $set: { referralCode: code } }
+  );
+  if (result.matchedCount) return code;
+  const current = await profiles.findOne(identity, { projection: { referralCode: 1 } });
+  return current?.referralCode || null;
 }
 
 export async function GET(req) {
@@ -64,9 +74,14 @@ export async function GET(req) {
 
     const D = await db();
     const pro = await D.collection('pro_profiles').findOne({ id: proId });
-    if (!pro) return json({ error: 'pro not found' }, 404);
+    if (!ownsPro(await getUserFromRequest(req,D),pro)) return json({ error: 'not found' }, 404);
 
+    const duplicate = await D.collection('pro_profiles').findOne(
+      { id: pro.id, _id: { $ne: pro._id } }, { projection: { _id: 1 } }
+    );
+    if (duplicate) return json({ error: 'not found' }, 404);
     const code = await ensureCode(D, pro);
+    if (!code) return json({ error: 'Referral code unavailable' }, 409);
     const { referrerBonus, refereeBonus } = await getBonuses(D);
 
     // Aggregate referral history (everyone who signed up with this pro's code)
@@ -100,67 +115,12 @@ export async function GET(req) {
   }
 }
 
-export async function POST(req) {
-  try {
-    const { code, newProId } = await req.json();
-    if (!code || !newProId) return json({ error: 'code and newProId required' }, 400);
-
-    const D = await db();
-    const newPro = await D.collection('pro_profiles').findOne({ id: newProId });
-    if (!newPro) return json({ error: 'new pro not found' }, 404);
-    if (newPro.referredBy) return json({ error: 'referral already applied' }, 409);
-
-    const referrer = await D.collection('pro_profiles').findOne({ referralCode: code });
-    if (!referrer) return json({ error: 'invalid referral code' }, 404);
-    if (referrer.id === newProId) return json({ error: 'cannot refer yourself' }, 400);
-
-    const { referrerBonus, refereeBonus } = await getBonuses(D);
-
-    // Grant bonuses
-    await D.collection('pro_profiles').updateOne(
-      { id: referrer.id },
-      { $inc: { credits: referrerBonus } }
-    );
-    await D.collection('pro_profiles').updateOne(
-      { id: newPro.id },
-      { $inc: { credits: refereeBonus }, $set: { referredBy: referrer.id, referredAt: new Date() } }
-    );
-
-    const now = new Date();
-    await D.collection('credits_transactions').insertMany([
-      {
-        id: uuidv4(), proId: referrer.id, amount: referrerBonus,
-        type: 'referral_bonus', cost: 0, status: 'paid',
-        meta: { referredProId: newPro.id, referredName: newPro.businessName || newPro.ownerName || '' },
-        createdAt: now,
-      },
-      {
-        id: uuidv4(), proId: newPro.id, amount: refereeBonus,
-        type: 'referral_bonus', cost: 0, status: 'paid',
-        meta: { referrerProId: referrer.id, referrerName: referrer.businessName || referrer.ownerName || '' },
-        createdAt: now,
-      },
-    ]);
-
-    // Notify referrer
-    await D.collection('notifications').insertOne({
-      id: uuidv4(),
-      userId: referrer.userId,
-      type: 'referral',
-      title: `+${referrerBonus} credits — new referral`,
-      body: `${newPro.businessName || newPro.ownerName || 'A new pro'} joined Punchlistings with your code.`,
-      link: '/pro/dashboard?tab=profile',
-      read: false,
-      createdAt: now,
-    });
-
-    return json({
-      ok: true,
-      referrerBonus,
-      refereeBonus,
-      referrer: { id: referrer.id, name: referrer.businessName || referrer.ownerName || 'A Punchlistings pro' },
-    });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+export async function POST(req){
+ try{
+ const D=await db(),actor=await getUserFromRequest(req,D);
+ if(!actor||actor.role!=='pro')return json({error:'forbidden'},403);
+ const body=await req.json().catch(()=>null);
+ if(!body)return json({error:'invalid request'},400);
+ return json(await redeemReferral(D,actor,body.newProId,body.code));
+ }catch(e){return json({error:e instanceof ReferralError?e.message:'Referral pending reconciliation; retry the same code'},e instanceof ReferralError?e.status:503);}
 }

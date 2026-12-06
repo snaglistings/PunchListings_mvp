@@ -1,0 +1,104 @@
+#!/bin/bash
+# Dedicated ephemeral MongoDB and loopback-only app. Never hand over the normal supervisor.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+if [[ "${CONFIRM_ISOLATED_STAGING:-}" != true ]]; then echo 'Set CONFIRM_ISOLATED_STAGING=true in a disposable checkout' >&2; exit 1; fi
+if [[ "${POLICY_TEST_DB_NAME:-policy_staging_ephemeral}" != policy_staging_* ]]; then echo 'Refusing non-staging database name' >&2; exit 1; fi
+# Refuse even to start if normal application ports or the dedicated Mongo port are in use.
+python3 - <<'PY'
+import socket
+for port in (5000,8001,42491):
+    with socket.socket() as s:
+        try: s.bind(('127.0.0.1',port))
+        except OSError: raise SystemExit(f'Refusing occupied port {port}')
+PY
+for cmd in mongod node npm python3 setsid; do command -v "$cmd" >/dev/null || { echo "Missing staging prerequisite: $cmd" >&2; exit 1; }; done
+# A disposable checkout must not carry runtime secrets or deployment config.
+for dir in "$ROOT" "$ROOT/frontend" "$ROOT/backend"; do
+  for name in .env .env.local .env.production .env.production.local .env.development .env.development.local; do
+    if [[ -e "$dir/$name" ]]; then echo 'Refusing checkout containing runtime dotenv files' >&2; exit 1; fi
+  done
+done
+umask 077
+RUN=$(mktemp -d "${TMPDIR:-/tmp}/punchlistings-staging.XXXXXXXX")
+mkdir "$RUN/db"
+DB_NAME="policy_staging_$(date -u +%Y%m%d%H%M%S)_$$"
+JWT_SECRET=$(python3 -c 'import secrets;print(secrets.token_hex(48))')
+# Use an explicit environment allowlist: inherited provider, cloud and DB credentials
+# cannot reach either runtime. Do not use the normal supervisor or data directory.
+safe=(env -i "PATH=$PATH" "HOME=$RUN" "TMPDIR=$RUN" "LANG=C.UTF-8"
+ "DB_NAME=$DB_NAME" "MONGO_URL=mongodb://127.0.0.1:42491/$DB_NAME"
+ "JWT_SECRET=$JWT_SECRET" "APP_ORIGIN=http://127.0.0.1:5000" "BACKEND_URL=http://127.0.0.1:8001"
+ "CONFIRM_ISOLATED_STAGING=true" "REACT_APP_BACKEND_URL=http://127.0.0.1:5000" "LANDING_MEDIA_STORAGE_MODE=isolated-local" "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
+ "STRIPE_WEBHOOK_SECRET=" "GROQ_API_KEY=" "OPENAI_API_KEY=" "GOOGLE_AI_API_KEY=")
+PIDS=()
+cleanup(){
+ trap - EXIT INT TERM
+ for pid in "${PIDS[@]}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+ for pid in "${PIDS[@]}"; do wait "$pid" 2>/dev/null || true; done
+ echo "Isolated staging stopped; private data/logs retained at $RUN"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+setsid "${safe[@]}" mongod --bind_ip 127.0.0.1 --port 42491 --dbpath "$RUN/db" --logpath "$RUN/mongo.log" >"$RUN/mongo-console.log" 2>&1 &
+PIDS+=("$!")
+# Confirm our child remains alive as well as checking the dedicated listener.
+for i in $(seq 1 30); do
+ kill -0 "${PIDS[0]}" 2>/dev/null || { echo 'Isolated MongoDB exited'; exit 1; }
+ if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",42491),.3);s.close()' 2>/dev/null; then break; fi
+ if [[ "$i" == 30 ]]; then echo 'Isolated MongoDB unavailable'; exit 1; fi
+ sleep 1
+done
+(cd "$ROOT/frontend"; "${safe[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs)
+(cd "$ROOT/backend"; exec setsid "${safe[@]}" python3 -m uvicorn server:app --host 127.0.0.1 --port 8001) >"$RUN/backend.log" 2>&1 &
+PIDS+=("$!")
+(cd "$ROOT/frontend"; exec setsid "${safe[@]}" npm run start -- -H 127.0.0.1 -p 5000) >"$RUN/frontend.log" 2>&1 &
+PIDS+=("$!")
+echo "Isolated staging starting: $DB_NAME; logs at $RUN; use preinstalled dependencies and a production build."
+# Stop all isolated services on any child failure; never restart a production service.
+if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
+  for i in $(seq 1 90); do
+    for pid in "${PIDS[@]}"; do kill -0 "$pid" 2>/dev/null || { echo 'Staging service exited'; exit 1; }; done
+    if curl -fsS --max-time 5 http://127.0.0.1:5000/api/ready >/dev/null && curl -fsS --max-time 5 http://127.0.0.1:8001/openapi.json >/dev/null; then break; fi
+    if [[ "$i" == 90 ]]; then echo 'Staging readiness timed out'; exit 1; fi
+    sleep 2
+  done
+  (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node --experimental-default-type=module scripts/staging-fixture.mjs)
+  set +e
+  (cd "$ROOT"; "${safe[@]}" python3 -m pytest backend/tests -v)
+  backend_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" node tests/legal-policy.integration.mjs)
+  policy_integration_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
+  browser_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_RECOVERY_FIXTURE=$RUN/calendar-recovery.json" node tests/calendar-staging.mjs)
+  calendar_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" node tests/landing-media.browser.mjs)
+  media_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" node tests/referral-staging.mjs)
+  referral_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" node tests/referral-runtime-staging.mjs)
+  referral_runtime_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" node tests/payment-runtime-staging.mjs)
+  payment_runtime_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" node --experimental-vm-modules tests/refund-staging.mjs)
+  refund_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" node tests/refund-runtime-staging.mjs)
+  refund_runtime_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" node tests/admin-adjustment-staging.mjs)
+  adjustment_status=$?
+  # Offline recovery must run only after both app writers have stopped, with Mongo still running.
+  for pid in "${PIDS[@]:1}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+  for pid in "${PIDS[@]:1}"; do wait "$pid" 2>/dev/null || true; done
+  recovery_status=1
+  if [[ "$calendar_status" == 0 ]]; then
+    (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_RECOVERY_FIXTURE=$RUN/calendar-recovery.json" node tests/calendar-recovery-staging.mjs)
+    recovery_status=$?
+  fi
+  set -e
+  echo "Full backend exit=$backend_status; policy integration exit=$policy_integration_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status; media browser exit=$media_status; referral exit=$referral_status; referral runtime exit=$referral_runtime_status; payment runtime exit=$payment_runtime_status; refund exit=$refund_status; refund runtime exit=$refund_runtime_status; administrator adjustment exit=$adjustment_status"
+  [[ "$backend_status" == 0 && "$policy_integration_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 && "$media_status" == 0 && "$referral_status" == 0 && "$referral_runtime_status" == 0 && "$payment_runtime_status" == 0 && "$refund_status" == 0 && "$refund_runtime_status" == 0 && "$adjustment_status" == 0 ]]
+else
+  wait -n "${PIDS[@]}"
+fi

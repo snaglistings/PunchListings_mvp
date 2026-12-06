@@ -1,3 +1,5 @@
+import {redeemReferral} from '@/lib/referral-ledger.mjs';
+import {currentPolicies,acceptancePatch,archivePolicies} from '@/lib/legal-policies.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
@@ -17,6 +19,10 @@ export async function POST(req) {
     if (!email || !password) return NextResponse.json({ error: 'email and password required' }, { status: 400 });
     if (password.length < 6) return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
     const D = await db();
+    const policies=await currentPolicies(D);
+    const acceptance=acceptancePatch(body.agreements,policies);
+    if(!acceptance)return NextResponse.json({error:'Review and accept all three current policies before signing up',code:'POLICY_ACCEPTANCE_REQUIRED'},{status:409});
+    await archivePolicies(D,policies);
     const exists = await D.collection('users').findOne({ email: email.toLowerCase() });
     if (exists) return NextResponse.json({ error: 'email already registered' }, { status: 409 });
 
@@ -26,7 +32,6 @@ export async function POST(req) {
       : (firstName || lastName || name || email);
 
     const id = uuidv4();
-    const { acceptedTos, acceptedPrivacy } = body;
     const now = new Date();
     const user = {
       id, name: displayName, email: email.toLowerCase(),
@@ -34,10 +39,10 @@ export async function POST(req) {
       ...(firstName ? { firstName } : {}),
       ...(lastName  ? { lastName  } : {}),
       ...(phone     ? { phone     } : {}),
+      verifiedEmail:false,verifiedPhone:false,
       isModerator: false,
-      acceptedTos:        acceptedTos        ? { at: now, version: '2026-01-01' } : null,
-      acceptedPrivacy:    acceptedPrivacy    ? { at: now, version: '2026-01-01' } : null,
-      acceptedGuidelines: null,
+      ...acceptance,
+      policyAcceptanceHistory:policies.map(p=>({slug:p.slug,version:p.version,at:now})),
       createdAt: now
     };
     await D.collection('users').insertOne(user);
@@ -63,44 +68,18 @@ export async function POST(req) {
         lat: (z.lat || ATLANTA_CENTER.lat) + (Math.random() - 0.5) * 0.01,
         lng: (z.lng || ATLANTA_CENTER.lng) + (Math.random() - 0.5) * 0.01,
         hourlyRate: 75, rating: 0, reviewsCount: 0, hireCount: 0, badges: ['Rising Star'],
-        portfolio: [], verifiedPhone: false, verifiedEmail: true, responseHours: 24, completeness: 40,
+        portfolio: [], verifiedPhone: false, verifiedEmail: false, responseHours: 24, completeness: 40,
         credits: 20,
         proInsurances: [], proLicenses: [], proCertificates: [],
         createdAt: new Date()
       };
       await D.collection('pro_profiles').insertOne(profile);
 
-      // Apply referral code (best-effort — never block signup on failure)
-      const refCode = (body.referralCode || '').trim().toUpperCase();
-      if (refCode) {
-        try {
-          const referrer = await D.collection('pro_profiles').findOne({ referralCode: refCode });
-          if (referrer && referrer.id !== profile.id) {
-            const REFERRER_BONUS = 10;
-            const REFEREE_BONUS  = 20;
-            await D.collection('pro_profiles').updateOne({ id: referrer.id }, { $inc: { credits: REFERRER_BONUS } });
-            await D.collection('pro_profiles').updateOne(
-              { id: profile.id },
-              { $inc: { credits: REFEREE_BONUS }, $set: { referredBy: referrer.id, referredAt: new Date() } }
-            );
-            const now = new Date();
-            await D.collection('credits_transactions').insertMany([
-              { id: uuidv4(), proId: referrer.id, amount: REFERRER_BONUS, type: 'referral_bonus', cost: 0, status: 'paid',
-                meta: { referredProId: profile.id, referredName: profile.businessName || displayName }, createdAt: now },
-              { id: uuidv4(), proId: profile.id, amount: REFEREE_BONUS, type: 'referral_bonus', cost: 0, status: 'paid',
-                meta: { referrerProId: referrer.id, referrerName: referrer.businessName || referrer.ownerName || '' }, createdAt: now },
-            ]);
-            await D.collection('notifications').insertOne({
-              id: uuidv4(), userId: referrer.userId, type: 'referral',
-              title: `+${REFERRER_BONUS} credits — new referral`,
-              body: `${profile.businessName || displayName} joined Punchlistings with your code.`,
-              link: '/pro/dashboard?tab=profile', read: false, createdAt: now,
-            });
-            // Reflect bonus on the profile we return to the client
-            profile.credits = (profile.credits || 0) + REFEREE_BONUS;
-            profile.referredBy = referrer.id;
-          }
-        } catch (_) { /* swallow — referral is non-critical */ }
+      // Shared durable redemption; signup is not rolled back if referral is pending.
+      if(typeof body.referralCode==='string'&&body.referralCode.trim()){
+        try{await redeemReferral(D,user,profile.id,body.referralCode);}
+        catch(e){console.warn('[referral] signup redemption pending or rejected',e.status||503);}
+        profile=await D.collection('pro_profiles').findOne({id:profile.id,userId:id});
       }
     } else if (role === 'client') {
       profile = {

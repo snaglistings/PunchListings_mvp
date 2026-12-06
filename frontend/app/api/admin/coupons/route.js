@@ -39,7 +39,7 @@ export async function GET(req) {
       if (!c) return json({ valid: false, error: 'Invalid code' });
       if (c.disabled) return json({ valid: false, error: 'Coupon disabled' });
       if (c.expiresAt && new Date(c.expiresAt).getTime() < Date.now()) return json({ valid: false, error: 'Coupon expired' });
-      if (c.maxUses && c.timesUsed >= c.maxUses) return json({ valid: false, error: 'Coupon exhausted' });
+      if (c.maxUses && (c.timesUsed||0)+(c.reservedCount||0) >= c.maxUses) return json({ valid: false, error: 'Coupon exhausted' });
       return json({
         valid: true,
         code: c.code,
@@ -57,7 +57,7 @@ export async function GET(req) {
                  { $or: [{ expiresAt: null }, { expiresAt: { $exists: false } }, { expiresAt: { $gte: new Date() } }] }] }
       : {};
     const docs = await D.collection('coupons').find(filter).sort({ createdAt: -1 }).toArray();
-    return json(docs.map(({ _id, ...d }) => d));
+    return json(docs.map(({ _id, checkoutReservations, paymentClaims, ...d }) => d));
   } catch (err) {
     return json({ error: err.message }, 500);
   }
@@ -120,7 +120,8 @@ export async function DELETE(req) {
     if (!code) return json({ error: 'code required' }, 400);
     const before = await D.collection('coupons').findOne({ code });
     if (!before) return json({ error: 'not found' }, 404);
-    await D.collection('coupons').deleteOne({ code });
+    // Retain capacity claims for recovery; deletion is a soft disable.
+    await D.collection('coupons').updateOne({ _id: before._id }, { $set: { disabled: true, disabledAt: new Date() } });
     await logAudit(D, {
       actorId: admin.id, actorRole: 'admin',
       action: 'coupon.delete',

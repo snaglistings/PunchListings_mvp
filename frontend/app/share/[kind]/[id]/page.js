@@ -3,8 +3,7 @@
  *
  * Route: /share/[kind]/[id]   where kind ∈ {'invoice','estimate'}
  *
- * No auth — the UUID is the unguessable secret. Client can view + download PDF
- * and (for estimates) hit the existing Accept endpoint right from here.
+ * Authenticated participant access; document UUID alone is not authorization.
  */
 'use client';
 
@@ -33,15 +32,17 @@ export default function SharePage() {
     setLoading(true);
     try {
       const url = kind === 'invoice' ? `/api/invoices/${id}` : `/api/quotes/${id}`;
-      const r = await fetch(url);
+      const token=new URLSearchParams(window.location.hash.slice(1)).get('token');
+      const r = token?await fetch('/api/shared-documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:kind==='invoice'?'invoices':'quotes',id,token}),cache:'no-store'}):await fetch(url,{cache:'no-store'});
       if (!r.ok) { setDoc(null); return; }
       const d = await r.json();
       setDoc(d);
+      if(d.businessName)setPro({businessName:d.businessName});
       if (d?.proId) {
         const rp = await fetch(`/api/pros/${d.proId}`);
         if (rp.ok) setPro(await rp.json().then(x => x.pro || x));
       }
-    } finally { setLoading(false); }
+    } catch {setDoc(null);} finally { setLoading(false); }
   }, [kind, id]);
 
   useEffect(() => { load(); }, [load]);
@@ -53,11 +54,11 @@ export default function SharePage() {
       const r = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actorRole: 'client', actorName: doc?.clientName }),
+        body: JSON.stringify({ revision:doc?.updatedAt || '' }),
       });
-      if (r.ok) { toast.success('Accepted — the pro has been notified'); load(); }
+      if (r.ok) { toast.success('Document accepted'); load(); }
       else toast.error('Could not accept');
-    } finally { setAccepting(false); }
+    } catch {toast.error('Could not reach server; refresh before retrying');} finally { setAccepting(false); }
   };
 
   if (loading) return (
@@ -70,7 +71,8 @@ export default function SharePage() {
     <div className="min-h-screen flex items-center justify-center p-8 text-center">
       <Card className="p-8">
         <p className="font-semibold">{kind === 'invoice' ? 'Invoice' : 'Estimate'} not found</p>
-        <p className="text-sm text-muted-foreground mt-1">The link may have expired or been mistyped.</p>
+        <p className="text-sm text-muted-foreground mt-1">Sign in with the account associated with this document, or ask the professional to verify delivery.</p>
+        <Button className="mt-3" onClick={()=>router.push('/login')}>Sign in</Button>
       </Card>
     </div>
   );
@@ -156,7 +158,7 @@ export default function SharePage() {
               data-testid={`share-${kind}-pdf`}>
               <Download className="h-4 w-4 mr-1.5" />Download PDF
             </Button>
-            {!isAccepted && (
+            {!isAccepted && doc.canReview!==false && (
               <Button className="btn-primary" onClick={accept} disabled={accepting}
                 data-testid={`share-${kind}-accept`}>
                 {accepting ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <CheckCircle2 className="h-4 w-4 mr-1.5" />}

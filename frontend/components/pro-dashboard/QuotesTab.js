@@ -75,6 +75,7 @@ export default function QuotesTab({ quotes, templates, profile, onConverted, onR
             <div className="min-w-0">
               <div className="font-semibold">Estimate #{q.id.slice(0, 8).toUpperCase()}</div>
               <div className="text-xs text-muted-foreground">For {q.clientName} · {q.lineItems.length} line items · {new Date(q.createdAt).toLocaleDateString()}</div>
+              {q.reviewStatus && <div className="text-xs font-medium">Review: {q.reviewStatus.replaceAll('_',' ')}</div>}
               {q.notes && <div className="text-xs text-muted-foreground mt-1 line-clamp-1 italic">{q.notes}</div>}
               {q.lastSentAt && (
                 <div className="text-[11px] text-sky-700 dark:text-sky-400 mt-1 flex items-center gap-1" data-testid={`quote-sent-${q.id}`}>
@@ -95,7 +96,7 @@ export default function QuotesTab({ quotes, templates, profile, onConverted, onR
               <Button size="sm" variant="outline" onClick={() => setPreview(q)} data-testid={`quote-preview-${q.id}`}>
                 <Eye className="h-4 w-4 mr-1" />Preview
               </Button>
-              {q.status !== 'approved' && (
+              {q.status !== 'approved' && !q.acceptedAt && (
                 <Button size="sm" variant="outline" onClick={() => setEdit(q)} data-testid={`quote-edit-${q.id}`}>
                   <Pencil className="h-4 w-4 mr-1" />Edit
                 </Button>
@@ -108,7 +109,7 @@ export default function QuotesTab({ quotes, templates, profile, onConverted, onR
                 data-testid={`quote-send-${q.id}`}>
                 <Send className="h-4 w-4 mr-1" />Send
               </Button>
-              {q.status !== 'approved' && q.status !== 'accepted' && (
+              {q.status !== 'approved' && q.status !== 'accepted' && !q.clientId && !q.leadId && (
                 <Button size="sm" variant="outline" onClick={() => acceptQuote(q)}
                   className="text-emerald-700 border-emerald-300 hover:bg-emerald-50"
                   data-testid={`quote-accept-${q.id}`}>

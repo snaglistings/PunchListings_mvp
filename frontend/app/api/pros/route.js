@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd, round2, homeProScore } from '@/lib/api-helpers';
 import { ZIPS, ATLANTA_CENTER } from '@/lib/zips';
 import { haversineMiles } from '@/lib/mongodb';
@@ -35,7 +37,9 @@ export async function GET(req) {
           ? p.skillIds.map(sid => skillById.get(sid)).filter(Boolean)
           : [];
         return {
-          ...stripPwd(p),
+          ...publicProfile(p), boostedUntil:p.boostedUntil,
+          // Public map pins use service-area ZIP centroids, never private home coordinates.
+          ...(ZIPS[p.businessZipcode || p.zipcode || p.zip] ? {lat:ZIPS[p.businessZipcode || p.zipcode || p.zip].lat,lng:ZIPS[p.businessZipcode || p.zipcode || p.zip].lng,locationApproximate:true} : {}),
           distanceMiles: round2(haversineMiles(center.lat, center.lng, p.lat, p.lng)),
           homeProScore: homeProScore(p),
           industry: industry ? (({ _id, ...c }) => c)(industry) : null,

@@ -15,6 +15,7 @@ import { Progress } from '@/components/ui/progress';
 import { Search, MapPin, Star, Shield, Clock, Heart, ArrowRight, Wrench, Sparkles, Locate, CheckCircle, Users, TrendingUp, Quote, Wand2, X, CornerDownLeft, Loader2 } from 'lucide-react';
 import { resolveServiceIcon } from '@/lib/service-icons';
 import { toast } from 'sonner';
+import {readServiceCatalog} from '@/lib/service-catalog.mjs';
 
 const STATIC_SERVICES = [
   { id: 'plumbing', slug: 'plumbing', name: 'Plumbing', icon: 'Wrench', desc: 'Leaks, installs, drains' },
@@ -47,6 +48,8 @@ const TESTIMONIALS = [
 export default function HomePage() {
   const router = useRouter();
   const [services, setServices] = useState(STATIC_SERVICES);
+  const [catalogError,setCatalogError]=useState(false);
+  const [catalogRetry,setCatalogRetry]=useState(0);
   const [zip, setZip] = useState('');
   const [serviceId, setServiceId] = useState('');
   const [radius, setRadius] = useState(15);
@@ -79,14 +82,19 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/services').then(r => r.json()).then(setServices);
+    const controller=new AbortController();
+    fetch('/api/services',{signal:controller.signal,cache:'no-store'}).then(readServiceCatalog).then(rows=>{if(!controller.signal.aborted){setServices(rows);setCatalogError(false);}}).catch(e=>{if(!controller.signal.aborted){setCatalogError(true);console.warn('[service catalog]',e.message);}});
+    return ()=>controller.abort();
+  },[catalogRetry]);
+
+  useEffect(()=>{
     try { setUser(JSON.parse(localStorage.getItem('pl_user') || 'null')); } catch {}
     // Load featured pros
     fetch('/api/pros?radius=100').then(r => r.json()).then(d => {
-      setFeaturedPros((d.pros || []).slice(0, 3));
+      setFeaturedPros(Array.isArray(d.pros)?d.pros.slice(0,3):[]);
     }).catch(() => {});
     // Weekly spotlight
-    fetch('/api/pro/spotlight').then(r => r.json()).then(d => setSpotlight(d.spotlight || [])).catch(() => {});
+    fetch('/api/pro/spotlight').then(r => r.json()).then(d => setSpotlight(Array.isArray(d.spotlight)?d.spotlight:[])).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -157,7 +165,7 @@ export default function HomePage() {
     setZip(v);
     if (v.length >= 2) {
       const r = await fetch('/api/zips/suggest?q=' + encodeURIComponent(v));
-      if (r.ok) setZipSuggest(await r.json());
+      if (r.ok) {const rows=await r.json();setZipSuggest(Array.isArray(rows)?rows:[]);}
     } else setZipSuggest([]);
   };
 
@@ -171,7 +179,7 @@ export default function HomePage() {
   const pickService = s => { setServiceId(s.id); setShowSearchSection(true); setTimeout(() => document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' }), 50); };
 
   const center = useMemo(() => results?.center || null, [results]);
-  const pros = useMemo(() => results?.pros || [], [results]);
+  const pros = useMemo(() => Array.isArray(results?.pros)?results.pros:[], [results]);
 
   return (
     <div className="min-h-screen">
@@ -192,6 +200,7 @@ export default function HomePage() {
 
             {/* Search card */}
             <div className="space-y-2" data-testid="hero-search-card">
+              {catalogError&&<div role="status" className="bg-background text-foreground rounded-lg p-3 text-sm">Live service catalog unavailable. Showing available fallback categories. <button type="button" className="underline font-semibold" onClick={()=>setCatalogRetry(n=>n+1)}>Retry</button></div>}
               {/* AI describe row — slides in above when active */}
               {aiMode && (
                 <div className="hero-input-group items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
