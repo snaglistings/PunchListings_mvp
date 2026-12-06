@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 NEXTJS_URL = "http://localhost:3000"
 
 # ── MongoDB (async, shared client) ──────────────────────────────────────────
-from database_config import database_config, verify_identity, verify_readiness
+from database_config import database_config, verify_identity, verify_readiness, assert_live_provider_allowed
 import asyncio
 _mongo_client: AsyncIOMotorClient | None = None
 _mongo_configuration = None
@@ -122,6 +122,7 @@ async def classify_job(request: Request):
             media_type="application/json",
         )
     try:
+        assert_live_provider_allowed('LLM')
         body = await request.json()
         description = (body.get("description") or "").strip()
         if not description:
@@ -192,6 +193,7 @@ async def list_packages():
 @app.post("/api/credits/checkout")
 async def create_checkout(request: Request):
     try:
+        assert_live_provider_allowed('Stripe')
         body = await request.json()
         package_id = body.get("packageId", "")
         pro_id = body.get("proId", "")
@@ -270,6 +272,7 @@ async def create_checkout(request: Request):
 @app.get("/api/credits/checkout/status/{session_id}")
 async def checkout_status(request: Request, session_id: str):
     try:
+        assert_live_provider_allowed('Stripe')
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         sc = StripeCheckout(api_key=stripe_key, webhook_url="")
         status = await sc.get_checkout_status(session_id)
@@ -360,6 +363,7 @@ async def stripe_webhook(request: Request):
         without verification. We log a warning so this is visible in prod.
     """
     try:
+        assert_live_provider_allowed('Stripe')
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "") or None
         if not webhook_secret:

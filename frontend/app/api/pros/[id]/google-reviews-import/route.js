@@ -1,5 +1,6 @@
 import { db, json } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
+import { assertLiveProviderAllowed } from '@/lib/provider-safety.mjs';
 
 // MOCK Google reviews used when GOOGLE_PLACES_API_KEY env var is not set.
 // In production, set GOOGLE_PLACES_API_KEY and the route will fetch real reviews.
@@ -41,6 +42,7 @@ export async function POST(req, { params }) {
     let reviews = [];
 
     if (apiKey && placeId) {
+      assertLiveProviderAllowed('Google Places');
       try {
         reviews = await fetchGoogleReviews(placeId, apiKey);
       } catch (err) {

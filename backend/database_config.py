@@ -39,6 +39,13 @@ def database_config(env=None):
         fail()
     return dict(mode=mode,name=name,uri=uri,host=host,instance=instance,managed=True)
 
+def assert_live_provider_allowed(provider, env=None):
+    """Refuse credentialed external-provider calls from staging/isolated runtimes."""
+    env = os.environ if env is None else env
+    mode = env.get('APP_ENV') or ('development' if env.get('NODE_ENV') == 'development' else '')
+    if mode not in ('development', 'production'):
+        raise RuntimeError(f'{provider} provider operations are disabled in this environment')
+
 async def verify_identity(db,c):
     if db.name != c['name']:
         raise RuntimeError('Database identity mismatch')

@@ -3,11 +3,12 @@
  * Always logs to `email_logs` collection so admins can audit history.
  */
 import { getDb } from './mongodb';
+import { isLiveProviderAllowed } from './provider-safety.mjs';
 import { Resend } from 'resend';
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const DEFAULT_FROM = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
-const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
+const resend = RESEND_API_KEY && isLiveProviderAllowed() ? new Resend(RESEND_API_KEY) : null;
 
 // attachments: [{ filename, content }] where content is a Buffer/Uint8Array or base64 string.
 export async function sendEmail({ to, subject, body, html, from, attachments }) {
