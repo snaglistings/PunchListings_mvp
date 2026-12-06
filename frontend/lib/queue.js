@@ -1,3 +1,4 @@
+import {isBuildPhase,assertRuntime} from './build-safety.mjs';
 /**
  * lib/queue.js
  *
@@ -108,6 +109,7 @@ export function getQueue(name) {
   return {
     name,
     async add(data, opts = {}) {
+      assertRuntime('Queue enqueue');
       const job = {
         id:           uuidv4(),
         name,
@@ -126,6 +128,7 @@ export function getQueue(name) {
 }
 
 export function registerWorker(name, handler) {
+  if(isBuildPhase()||['staging','isolated'].includes(process.env.APP_ENV))return ()=>{};
   const store = getStore();
   store.workers.set(name, handler);
   // Drain any queue_jobs that are pending for this worker (best-effort)

@@ -1,0 +1,104 @@
+name: MongoDB infrastructure validation
+on:
+  push:
+    branches: [feature/mongodb-atlas-infrastructure]
+  pull_request:
+    branches: [main]
+    paths: ['frontend/lib/database-config.mjs','backend/database_config.py','frontend/tests/database-*','frontend/scripts/database-*','.github/workflows/mongodb-infrastructure.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test frontend/tests/database-config.test.mjs frontend/tests/database-provision.test.mjs
+      - run: cd backend && python -m unittest discover -s tests -p test_database_config.py
+      - run: python -m py_compile backend/database_config.py backend/server.py backend/staging_probe.py && bash -n start.sh
+  isolated-mongo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 42491:27017
+    env:
+      APP_ENV: isolated
+      CONFIRM_ISOLATED_STAGING: 'true'
+      DB_NAME: policy_staging_mdb_ci
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_mdb_ci
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/mdb-driver" mongodb@6.8.0 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          mkdir -p frontend/node_modules
+          ln -s "$RUNNER_TEMP/mdb-driver/node_modules/mongodb" frontend/node_modules/mongodb
+      - run: node frontend/tests/database-isolated.integration.mjs
+      - run: node frontend/scripts/database-inventory.mjs
+      - run: node frontend/tests/database-provision.integration.mjs
+      - name: Restore compressed database tools archive into a separate disposable namespace
+        env:
+          MONGO_CONTAINER: ${{ job.services.mongo.id }}
+        run: |
+          docker exec "$MONGO_CONTAINER" mongodump --host 127.0.0.1 --db "$DB_NAME" --archive=/tmp/pl-mdb-fixture.archive --gzip
+          docker exec "$MONGO_CONTAINER" mongorestore --host 127.0.0.1 --archive=/tmp/pl-mdb-fixture.archive --gzip --nsInclude "$DB_NAME.*" --nsFrom "$DB_NAME.*" --nsTo "${DB_NAME}_archive.*" --stopOnError
+          node frontend/tests/database-archive-verify.mjs
+  production-compilation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 42491:27017
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned dependencies
+        run: |
+          node frontend/scripts/normalize-ci-lockfile.mjs frontend/package-lock.json
+          npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org
+          git restore -- frontend/package-lock.json
+      - name: Compile without database credentials
+        env:
+          NODE_ENV: production
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          export JWT_SECRET="$(node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))")"
+          npm --prefix frontend run build
+          test -s frontend/.next/BUILD_ID
+          echo 'PASS production compilation with blocked database credentials'
+      - name: Install declared backend runtime dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Actual compiled runtime, Mongo outage and recovery
+        env:
+          APP_ENV: isolated
+          CONFIRM_ISOLATED_STAGING: 'true'
+          DB_NAME: policy_staging_mdb_runtime
+          MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_mdb_runtime
+          TWILIO_MODE: mock
+          SMS_LIVE_APPROVED: 'false'
+          MONGO_CONTAINER: ${{ job.services.mongo.id }}
+        working-directory: frontend
+        run: bash ../scripts/verify-mdb-runtime.sh "$MONGO_CONTAINER"

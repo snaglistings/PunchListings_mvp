@@ -1,25 +1,7 @@
 import { MongoClient } from 'mongodb';
-
-const uri = process.env.MONGO_URL;
-const dbName = process.env.DB_NAME || 'punchlistings';
-
-let cached = global._punchlistings_mongo;
-if (!cached) {
-  cached = global._punchlistings_mongo = { client: null, dbPromise: null };
-}
-
-export async function getDb() {
-  if (!cached.client) {
-    cached.client = new MongoClient(uri);
-    await cached.client.connect();
-    // Enforce unique email across all users (system-wide)
-    cached.client.db(dbName).collection('users')
-      .createIndex({ email: 1 }, { unique: true, background: true })
-      .catch(() => {});
-  }
-  return cached.client.db(dbName);
-}
-
+import {databaseConfig,connectionPool} from './database-config.mjs';
+const pool=globalThis.__pl_guarded_mongo??(globalThis.__pl_guarded_mongo=connectionPool(uri=>new MongoClient(uri,{maxPoolSize:10,minPoolSize:0,serverSelectionTimeoutMS:5000,connectTimeoutMS:5000,waitQueueTimeoutMS:5000,socketTimeoutMS:10000})));
+export async function getDb(){return pool.get(databaseConfig());}
 export function haversineMiles(lat1, lon1, lat2, lon2) {
   const R = 3958.8;
   const toRad = (d) => (d * Math.PI) / 180;

@@ -1,0 +1,9 @@
+# PunchListings — central completion coordination
+One coordinator chooses eligible tasks from repository NCRs, GitHub branch/CI status and owner approvals. Preserve existing corrective automation and its scope/schedule. Do not create competing writers.
+1. Verify exact repository, branch SHA and terminal CI, identify active writers before changes; avoid same branch concurrently. Use compare-and-set branch advancement; never force push.
+2. P0 preservation and credential security: current original records at risk; do not initiate reseeding or destructive restoration. No secret values in prompts, Git, logs or test reports. Rotation and verified secure owner entry required before allowlisting staging.
+3. Staging workspace is validation-only, development workspace is coordinated source implementation. Use DEVELOPMENT_EXECUTION.md and STAGING_EXECUTION.md respectively; local Replit instructions must reference them once safely installed. Keep workspace-specific changes local unless reviewed for an approved release.
+4. Verify PR #9 CFG/MDB gates, PR #8 browser failure, PR #7 remaining Trade/Skill/Lead scope and PR #5 outstanding authorization/accounting. Reconcile overlapping branches on a reviewed candidate, no independent promotion.
+5. Record actual SHA, workflow/job IDs, passed and failed tests, remaining scope and concrete blockers. Never infer provider success, data preservation or deployment from isolated tests. Continue independent eligible work when external inputs block progress.
+6. No unapproved charges, destructive operations, shared-history rewrite, production balances/data migration, provider activation, merging or deployment. Owner retains release authority.
+7. These files do not schedule recurring work; do not change existing scheduled tasks without explicit authorization. A future scheduled coordinator must use repository state and respect existing branch ownership.

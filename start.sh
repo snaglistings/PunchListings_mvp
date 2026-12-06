@@ -1,54 +1,53 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 echo "=== Starting Punchlistings ==="
 
-# ── MongoDB ──────────────────────────────────────────────────────────────────
-mkdir -p /tmp/mongodb/data
-if ! mongod --version &>/dev/null; then
-  echo "⚠  mongod not found — skipping local MongoDB startup"
-  echo "   Set MONGO_URL to a MongoDB Atlas connection string to use an external DB"
+# Local defaults only in development. Production deployment is not authorized.
+: "${APP_ENV:?Set APP_ENV explicitly (development, staging, isolated)}"
+export APP_ENV
+if [[ "$APP_ENV" == "development" ]]; then
+  export NODE_ENV="${NODE_ENV:-development}"
+  export MONGO_URL="${MONGO_URL:-mongodb://127.0.0.1:27017}"
+  export DB_NAME="${DB_NAME:-punchlistings}"
 else
+  : "${MONGO_URL:?Explicit MongoDB URI required}"
+  : "${DB_NAME:?Explicit database name required}"
+fi
+if [[ "$APP_ENV" == "production" ]]; then echo "Production launcher requires separate qualification"; exit 1; fi
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+(cd "$ROOT/backend" && python -c 'from database_config import database_config; database_config()')
+if [[ "$APP_ENV" == "development" ]]; then
   mkdir -p /tmp/mongodb/data
-  # Use pgrep to check if a mongod process is actually running.
-  # mongod does not support --eval or --serverSelectionTimeoutMS; those are
-  # client (mongosh) flags and would be silently ignored or cause errors.
-  if pgrep -x mongod &>/dev/null; then
-    echo "✓ MongoDB already running (PID $(pgrep -x mongod))"
-  else
-    # mongod is NOT running — safe to clean up stale lock files from prior crash
-    rm -f /tmp/mongodb/data/mongod.lock /tmp/mongodb/data/WiredTiger.lock
-    echo "Starting MongoDB..."
-    mongod \
-      --dbpath /tmp/mongodb/data \
-      --bind_ip 127.0.0.1 \
-      --port 27017 \
-      --fork \
-      --logpath /tmp/mongodb/mongod.log \
-      --quiet
-    # Wait up to 10 seconds for the forked process to appear
-    for i in $(seq 1 10); do
-      if pgrep -x mongod &>/dev/null; then
-        break
-      fi
-      sleep 1
-    done
-    echo "✓ MongoDB started (PID $(pgrep -x mongod))"
+  if ! pgrep -x mongod >/dev/null; then
+    command -v mongod >/dev/null
+    mongod --dbpath /tmp/mongodb/data --bind_ip 127.0.0.1 --port 27017 --fork --logpath /tmp/mongodb/mongod.log --quiet
   fi
+else
+  echo "Using explicit isolated database; no local MongoDB startup"
 fi
 
 # ── Python backend ────────────────────────────────────────────────────────────
 echo "Installing Python dependencies..."
-cd /home/runner/workspace/backend
+cd "$ROOT/backend"
 pip install -r requirements.txt --quiet 2>&1 | tail -3
 
 echo "Starting FastAPI backend on port 8001..."
-uvicorn server:app --host 0.0.0.0 --port 8001 --reload &
+backend_args=(server:app --host 127.0.0.1 --port 8001)
+if [[ "$APP_ENV" == "development" ]]; then backend_args+=(--reload); fi
+uvicorn "${backend_args[@]}" &
 FASTAPI_PID=$!
-echo "✓ FastAPI started (PID $FASTAPI_PID)"
+trap 'kill "$FASTAPI_PID" 2>/dev/null || true' EXIT
+for i in $(seq 1 40); do
+  if curl -fsS --max-time 3 http://127.0.0.1:8001/api/backend-health >/dev/null 2>&1; then break; fi
+  kill -0 "$FASTAPI_PID" 2>/dev/null || { echo 'Backend startup failed'; exit 1; }
+  sleep 1
+done
+curl -fsS --max-time 15 http://127.0.0.1:8001/api/backend-health >/dev/null
+echo 'Backend readiness verified'
 
 # ── Next.js frontend ──────────────────────────────────────────────────────────
-cd /home/runner/workspace/frontend
+cd "$ROOT/frontend"
 
 # Install node_modules if missing or incomplete
 if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; then
@@ -57,4 +56,7 @@ if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; t
 fi
 
 echo "Starting Next.js on port 5000 (Turbopack)..."
-exec npm run dev -- -p 5000 --turbopack
+npm run dev -- -p 5000 --turbopack &
+FRONTEND_PID=$!
+trap 'kill "$FRONTEND_PID" "$FASTAPI_PID" 2>/dev/null || true' EXIT
+wait -n "$FRONTEND_PID" "$FASTAPI_PID"

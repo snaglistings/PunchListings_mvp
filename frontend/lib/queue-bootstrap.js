@@ -1,3 +1,4 @@
+import {isBuildPhase} from './build-safety.mjs';
 /**
  * lib/queue-bootstrap.js
  *
@@ -15,7 +16,7 @@ import { v4 as uuidv4 } from 'uuid';
 let booted = false;
 
 export function bootQueueWorkers() {
-  if (booted) return;
+  if (isBuildPhase() || ['staging','isolated'].includes(process.env.APP_ENV) || booted) return;
   booted = true;
 
   // ── Existing workers ─────────────────────────────────────────────────────

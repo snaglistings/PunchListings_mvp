@@ -1,21 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { seedDatabase } from '@/lib/seed';
-
-// Single-process guard against concurrent seed (Next.js dev server can
-// fire many parallel API requests on cold start; without this the seed
-// would race and insert duplicate industries/skills).
-let seedPromise = null;
-
-export async function db() {
-  const d = await getDb();
-  const count = await d.collection('settings').countDocuments();
-  if (count === 0) {
-    if (!seedPromise) seedPromise = seedDatabase(d).finally(() => { seedPromise = null; });
-    await seedPromise;
-  }
-  return d;
-}
+// Missing settings never authorizes seeding or overwriting records.
+export async function db(){return getDb();}
 
 export function json(data, status = 200) {
   return NextResponse.json(data, { status });

@@ -45,25 +45,37 @@ logger = logging.getLogger(__name__)
 NEXTJS_URL = "http://localhost:3000"
 
 # ── MongoDB (async, shared client) ──────────────────────────────────────────
+from database_config import database_config, verify_identity, verify_readiness, assert_live_provider_allowed
+import asyncio
 _mongo_client: AsyncIOMotorClient | None = None
+_mongo_configuration = None
+_mongo_lock = asyncio.Lock()
 
-def get_mongo():
-    """Return the shared MongoDB database handle.
+async def get_mongo():
+    global _mongo_client, _mongo_configuration
+    c = database_config()
+    async with _mongo_lock:
+        if _mongo_configuration is not None and _mongo_configuration != c:
+            raise RuntimeError('Database configuration changed; restart required')
+        if _mongo_client is None:
+            candidate = AsyncIOMotorClient(c['uri'], maxPoolSize=10, minPoolSize=0, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000, waitQueueTimeoutMS=5000, socketTimeoutMS=10000)
+            try:
+                await verify_readiness(candidate[c['name']],c)
+            except Exception:
+                candidate.close()
+                raise RuntimeError('Database unavailable or unqualified') from None
+            _mongo_client, _mongo_configuration = candidate,c
+        D = _mongo_client[c['name']]
+    await verify_identity(D,c)
+    return D
 
-    Lazily constructs the Motor client on first use. The local `client`
-    variable guarantees the analyser sees a non-Optional value on the return
-    line — even though `_mongo_client` is module-global, type checkers cannot
-    always narrow Optional[X] through the `global` keyword.
-    """
-    global _mongo_client
-    client = _mongo_client
-    if client is None:
-        mongo_url = os.environ.get("MONGO_URL")
-        if not mongo_url:
-            raise RuntimeError("MONGO_URL is not set in the environment")
-        client = AsyncIOMotorClient(mongo_url)
-        _mongo_client = client
-    return client[os.environ.get("DB_NAME", "punchlistings")]
+@app.get('/api/backend-health')
+async def backend_health():
+    try:
+        await verify_readiness(await get_mongo(),database_config())
+        return Response(content='{"ok":true,"database":"ready"}',media_type='application/json')
+    except Exception:
+        return Response(content='{"ok":false,"database":"unavailable"}',status_code=503,media_type='application/json')
 
 # ── Stripe credit packages (server-side only — never trust client amounts) ──
 CREDIT_PACKAGES = {
@@ -110,6 +122,7 @@ async def classify_job(request: Request):
             media_type="application/json",
         )
     try:
+        assert_live_provider_allowed('LLM')
         body = await request.json()
         description = (body.get("description") or "").strip()
         if not description:
@@ -180,6 +193,7 @@ async def list_packages():
 @app.post("/api/credits/checkout")
 async def create_checkout(request: Request):
     try:
+        assert_live_provider_allowed('Stripe')
         body = await request.json()
         package_id = body.get("packageId", "")
         pro_id = body.get("proId", "")
@@ -227,7 +241,7 @@ async def create_checkout(request: Request):
         session = await sc.create_checkout_session(checkout_req)
 
         # Record pending transaction
-        D = get_mongo()
+        D = await get_mongo()
         await D["payment_transactions"].insert_one({
             "id": session_id,
             "sessionId": session.session_id,
@@ -258,11 +272,12 @@ async def create_checkout(request: Request):
 @app.get("/api/credits/checkout/status/{session_id}")
 async def checkout_status(request: Request, session_id: str):
     try:
+        assert_live_provider_allowed('Stripe')
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         sc = StripeCheckout(api_key=stripe_key, webhook_url="")
         status = await sc.get_checkout_status(session_id)
 
-        D = get_mongo()
+        D = await get_mongo()
         txn = await D["payment_transactions"].find_one({"sessionId": session_id})
         if not txn:
             return Response(content=_json.dumps({"error": "transaction not found"}), status_code=404, media_type="application/json")
@@ -348,6 +363,7 @@ async def stripe_webhook(request: Request):
         without verification. We log a warning so this is visible in prod.
     """
     try:
+        assert_live_provider_allowed('Stripe')
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "") or None
         if not webhook_secret:
@@ -371,7 +387,7 @@ async def stripe_webhook(request: Request):
             pro_id  = meta.get("proId", "")
             credits = int(meta.get("credits", 0))
 
-            D = get_mongo()
+            D = await get_mongo()
             result = await D["payment_transactions"].update_one(
                 {"sessionId": session_id, "paymentStatus": {"$ne": "paid"}},
                 {"$set": {"status": "complete", "paymentStatus": "paid", "updatedAt": datetime.now(UTC)}},
@@ -419,18 +435,10 @@ async def _refresh_spotlight_via_nextjs():
 @app.on_event("startup")
 async def _startup_indexes_and_cron():
     global scheduler
-    try:
-        D = get_mongo()
-        # Idempotent unique index — prevents double-grant on Stripe session re-delivery
-        await D["credits_transactions"].create_index(
-            "stripeSessionId",
-            unique=True,
-            partialFilterExpression={"stripeSessionId": {"$type": "string"}},
-            name="uniq_stripeSessionId",
-        )
-        logger.info("ensured unique index credits_transactions.stripeSessionId")
-    except Exception as e:
-        logger.warning(f"index ensure failed (continuing): {e}")
+    # No implicit index creation. A missing or incompatible index blocks readiness.
+    await verify_readiness(await get_mongo(),database_config())
+    if database_config()['mode'] in ('staging','isolated'):
+        return
 
     try:
         day = os.environ.get("SPOTLIGHT_CRON_DAY", "mon")
@@ -451,7 +459,10 @@ async def _startup_indexes_and_cron():
 
 @app.on_event("shutdown")
 async def _shutdown_scheduler():
-    global scheduler
+    global scheduler, _mongo_client, _mongo_configuration
+    if _mongo_client is not None:
+        _mongo_client.close()
+        _mongo_client, _mongo_configuration = None, None
     if scheduler:
         try:
             scheduler.shutdown(wait=False)

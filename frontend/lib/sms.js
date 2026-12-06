@@ -3,6 +3,7 @@
  * Always logs to `sms_logs` for audit.
  */
 import { getDb } from './mongodb';
+import { isLiveProviderAllowed } from './provider-safety.mjs';
 
 const SID = process.env.TWILIO_ACCOUNT_SID || '';
 const TOKEN = process.env.TWILIO_AUTH_TOKEN || '';
@@ -10,6 +11,7 @@ const FROM = process.env.TWILIO_FROM_NUMBER || '';
 
 let _client = null;
 function getClient() {
+  if (!isLiveProviderAllowed()) return null;
   if (!SID || !TOKEN) return null;
   if (!_client) {
     try {
