@@ -63,14 +63,14 @@ export default function ClientMapTab({ user, onNewRequest }) {
           />
         </div>
 
-        <div className="text-xs text-muted-foreground">{pros.length} pros nearby</div>
+        <div className="text-xs text-muted-foreground">{pros.length} pros nearby · map pins approximate service areas</div>
 
         {/* Scrollable list */}
         <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5 max-h-[460px]" data-testid="client-pros-list">
           {pros.map(p => (
             <button
               key={p.id}
-              onClick={() => { setSelected(p); setCenter({ lat: p.lat, lng: p.lng }); }}
+              onClick={() => { setSelected(p); if(Number.isFinite(p.lat)&&Number.isFinite(p.lng))setCenter({ lat: p.lat, lng: p.lng }); }}
               className={`w-full text-left p-2.5 rounded-xl border transition-colors
                 ${selectedPro?.id === p.id ? 'bg-primary/10 border-primary/40' : 'hover:bg-muted/60'}`}
               data-testid={`client-pro-item-${p.id}`}

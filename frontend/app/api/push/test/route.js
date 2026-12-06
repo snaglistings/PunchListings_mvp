@@ -8,9 +8,7 @@
  */
 import { db, json } from '@/lib/api-helpers';
 import { getQueue } from '@/lib/queue';
-import { bootQueueWorkers } from '@/lib/queue-bootstrap';
 
-bootQueueWorkers();
 
 export async function POST(req) {
   try {

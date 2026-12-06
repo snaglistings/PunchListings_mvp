@@ -41,6 +41,7 @@ export default function DocEditDialog({ open, onClose, doc, kind = 'quote', onSa
   const [tax, setTax]       = useState(0);
   const [notes, setNotes]   = useState('');
   const [clientName, setClientName] = useState('');
+  const [recipientEmail,setRecipientEmail] = useState('');
   const [saving, setSaving] = useState(false);
   const [templates, setTemplates] = useState([]);
   const [selectedTplId, setSelectedTplId] = useState('');
@@ -58,7 +59,7 @@ export default function DocEditDialog({ open, onClose, doc, kind = 'quote', onSa
   useEffect(() => {
     if (open) {
       if (createMode) {
-        setItems([newItem()]); setMarkup(0); setTax(8); setNotes(''); setClientName(''); setSelectedTplId('');
+        setItems([newItem()]); setMarkup(0); setTax(8); setNotes(''); setClientName(''); setRecipientEmail(''); setSelectedTplId('');
       } else if (doc) {
         setItems(normaliseItems(doc.lineItems));
         setMarkup(Number(doc.markup || 0));
@@ -114,7 +115,7 @@ export default function DocEditDialog({ open, onClose, doc, kind = 'quote', onSa
       const body = {
         lineItems: items.map(({ _id, desc, qty, unitPrice }) => ({ _id, desc, qty, unitPrice })),
         markup, tax, notes, clientName,
-        ...(createMode && proId ? { proId } : {}),
+        ...(createMode && proId ? { proId, recipientEmail:recipientEmail.trim() } : {}),
       };
       const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
@@ -166,6 +167,7 @@ export default function DocEditDialog({ open, onClose, doc, kind = 'quote', onSa
             </div>
           )}
 
+          {createMode && <div><Label>Registered homeowner email (optional for offline clients)</Label><Input type="email" value={recipientEmail} onChange={e=>setRecipientEmail(e.target.value)} placeholder="Homeowner account email" /></div>}
           <div>
             <Label>Client name</Label>
             <Input

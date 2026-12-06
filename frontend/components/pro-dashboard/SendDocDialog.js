@@ -15,7 +15,7 @@ import { Mail, Phone, Link as LinkIcon, Copy, Send, Loader2, Check } from 'lucid
 import { toast } from 'sonner';
 
 export default function SendDocDialog({ open, onClose, doc, kind, profile, onSent }) {
-  const [channel, setChannel] = useState('email');
+  const [channel, setChannel] = useState('dashboard');
   const [emailTo, setEmailTo] = useState('');
   const [smsTo, setSmsTo] = useState('');
   const [subject, setSubject] = useState('');
@@ -34,7 +34,7 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
   // of `kind` + `doc?.id`, so we list those underlying inputs explicitly.
   useEffect(() => {
     if (!open || !doc) return;
-    setChannel('email');
+    setChannel('dashboard');
     setEmailTo(doc.clientEmail || '');
     setSmsTo(doc.clientPhone || '');
     setSubject(`${Label_} #${idShort} from ${profile?.businessName || 'Punchlistings'}`);
@@ -54,7 +54,7 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
 
     setSending(true);
     try {
-      const url = `/api/${isInvoice ? 'invoices' : 'quotes'}/${doc.id}/send`;
+      const url = channel==='dashboard'?'/api/pro/documents/deliver':`/api/${isInvoice ? 'invoices' : 'quotes'}/${doc.id}/send`;
       const body = {
         channel,
         to: channel === 'email' ? emailTo.trim() : channel === 'sms' ? smsTo.trim() : '',
@@ -63,25 +63,38 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
         actorRole: 'pro',
         actorId: profile?.id,
       };
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(channel==='dashboard'?{kind:isInvoice?'invoices':'quotes',id:doc.id,recipientEmail:emailTo.trim()}:body) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { toast.error(data.error || 'Failed to send'); return; }
+      if (!res.ok || data.ok !== true) { toast.error(data.error || 'Failed to send'); return; }
       if (data?.result?.status === 'error') { toast.error('The email provider rejected the message — check the recipient address and try again.'); return; }
 
-      if (channel === 'link') {
+      if (channel === 'dashboard') {
+        toast.success('Delivered to homeowner dashboard');
+        if(!data.notified)toast.warning('Document delivered; notification could not be confirmed.');
+      } else if (channel === 'link') {
         toast.success('Share link ready');
       } else if (data?.result?.mock) {
         toast.success(`${channel === 'email' ? 'Email' : 'SMS'} sent (mock — provider not configured)`);
       } else {
-        toast.success(`${channel === 'email' ? 'Email' : 'SMS'} sent!`);
+        toast.success(channel === 'email' ? 'Email accepted by provider' : 'SMS submitted to provider');
       }
 
       onSent?.(data);
       // Auto-close only for email/sms; keep link tab open so they can copy
       if (channel !== 'link') onClose?.();
-    } finally { setSending(false); }
+    } catch { toast.error('Could not reach the server. Check your connection and delivery history before retrying.'); } finally { setSending(false); }
   };
 
+  const manageShare = async (revoke=false) => {
+    setSending(true);
+    try {
+      const r=await fetch('/api/pro/documents/share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:isInvoice?'invoices':'quotes',id:doc.id,revoke})});
+      const data=await r.json();
+      if(!r.ok||!data.ok)throw Error(data.error||'Link operation failed');
+      setShareUrl(revoke?'':window.location.origin+'/share/'+(isInvoice?'invoice':'estimate')+'/'+encodeURIComponent(doc.id)+'#token='+encodeURIComponent(data.token));
+      toast.success(revoke?'Offline link revoked':'Read-only link created (expires in seven days)');
+    }catch(e){toast.error(e.message);}finally{setSending(false);}
+  };
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -96,16 +109,18 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
       <DialogContent className="max-w-md" data-testid="send-doc-dialog">
         <DialogHeader>
           <DialogTitle>Send {Label_.toLowerCase()} {idShort && <>· <span className="font-mono text-base">#{idShort}</span></>}</DialogTitle>
-          <DialogDescription>Deliver to your client via email, text, or a shareable link.</DialogDescription>
+          <DialogDescription>Deliver to your client’s dashboard, email, text, or a shareable link.</DialogDescription>
         </DialogHeader>
 
         <Tabs value={channel} onValueChange={setChannel} className="w-full">
-          <TabsList className="w-full grid grid-cols-3" data-testid="send-doc-tabs">
+          <TabsList className="w-full grid grid-cols-4" data-testid="send-doc-tabs">
+            <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
             <TabsTrigger value="email" data-testid="send-doc-tab-email"><Mail  className="h-3.5 w-3.5 mr-1" />Email</TabsTrigger>
             <TabsTrigger value="sms"   data-testid="send-doc-tab-sms"  ><Phone className="h-3.5 w-3.5 mr-1" />SMS</TabsTrigger>
             <TabsTrigger value="link"  data-testid="send-doc-tab-link" ><LinkIcon className="h-3.5 w-3.5 mr-1" />Link</TabsTrigger>
           </TabsList>
 
+          <TabsContent value="dashboard" className="space-y-3 mt-4"><Label>Registered homeowner email (if not already linked)</Label><Input type="email" value={emailTo} onChange={e=>setEmailTo(e.target.value)} /><p className="text-xs text-muted-foreground">Deliver directly to the homeowner account, without sending external email.</p></TabsContent>
           <TabsContent value="email" className="space-y-3 mt-4">
             <div>
               <Label>To *</Label>
@@ -145,8 +160,9 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground mt-2">
-                Anyone with this link can view {isInvoice ? 'the invoice' : 'and accept the estimate'} — no login required.
+                Registered homeowners must sign in. For offline customers, create a seven-day read-only link below.
               </p>
+              {!doc?.clientId&&!doc?.leadId&&<div className="flex gap-2 mt-2"><Button disabled={sending} onClick={()=>manageShare(false)}>Create offline link</Button><Button variant="outline" disabled={sending} onClick={()=>manageShare(true)}>Revoke link</Button></div>}
             </div>
           </TabsContent>
         </Tabs>
@@ -156,7 +172,7 @@ export default function SendDocDialog({ open, onClose, doc, kind, profile, onSen
           {channel !== 'link' && (
             <Button onClick={send} disabled={sending} className="btn-primary" data-testid="send-doc-submit">
               {sending ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <Send className="h-4 w-4 mr-1.5" />}
-              Send via {channel === 'email' ? 'email' : 'SMS'}
+              {channel==='dashboard'?'Deliver to dashboard':channel==='email'?'Send via email':'Send via SMS'}
             </Button>
           )}
         </DialogFooter>

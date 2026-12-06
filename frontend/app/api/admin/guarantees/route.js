@@ -1,3 +1,4 @@
+import {claimRefund,refundBasis,refundAmount} from '@/lib/refund-ledger.mjs';
 /**
  * GET /api/admin/guarantees — Admin panel: pending refund decisions + fraud flags
  * ?status=pending_review|applied|denied|all  (default: pending_review)
@@ -40,7 +41,7 @@ export async function GET(req) {
     };
 
     return json({ decisions: enriched.map(({ _id, ...d }) => d), flags: flags.map(({ _id, ...f }) => f), stats });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({ error: 'Guarantee operation unavailable' }, 503); }
 }
 
 // Admin can override a pending review
@@ -51,27 +52,16 @@ export async function PATCH(req) {
     if (!actor) return json({ error: 'forbidden' }, 403);
     const body = await req.json();
     const { decisionId, decision, reason } = body;
-    if (!decisionId) return json({ error: 'decisionId required' }, 400);
+    if (typeof decisionId!=='string'||!decisionId||decisionId.length>128|| (reason!==undefined&&typeof reason!=='string')) return json({ error: 'Invalid decision request' }, 400);
 
     const doc = await D.collection('refund_decisions').findOne({ id: decisionId });
     if (!doc) return json({ error: 'not found' }, 404);
-    if (doc.status === 'applied') return json({ error: 'already applied' }, 409);
-
-    const refundMap = { admin_full: Math.abs(doc.factors?.creditCost ?? 0), admin_partial: Math.ceil((doc.factors?.creditCost ?? 0) * 0.5), admin_none: 0 };
-    const credits = refundMap[decision] ?? 0;
-
-    await D.collection('refund_decisions').updateOne({ id: decisionId }, {
-      $set: { decision, reason: reason || 'Admin override', refundCredits: credits, status: 'applied', appliedAt: new Date(), adminId: actor.id }
-    });
-
-    if (credits > 0) {
-      await D.collection('pro_profiles').updateOne({ id: doc.proId }, { $inc: { credits } });
-      await D.collection('credits_transactions').insertOne({
-        id: doc.id + '_refund', proId: doc.proId, amount: credits, type: 'refund', status: 'paid',
-        note: `Admin refund: ${reason}`, leadId: doc.leadId, refundDecisionId: decisionId, createdAt: new Date(),
-      });
-    }
+    if (doc.status !== 'pending_review') return json({ error: 'not pending review' }, 409);
+    if(!['admin_full','admin_partial','admin_none'].includes(decision))return json({error:'invalid decision'},400);
+    let basis;try{basis=await refundBasis(D,doc.leadId,doc.proId);}catch{return json({error:'Purchase accounting requires review'},409);}
+    const credits=refundAmount(decision,basis.cost);
+    await claimRefund(D,doc,{decision,amount:credits,reason:String(reason||'Admin override').slice(0,1000),adminId:actor.id});
 
     return json({ ok: true, decision, refundCredits: credits });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({ error: 'Guarantee operation unavailable' }, 503); }
 }

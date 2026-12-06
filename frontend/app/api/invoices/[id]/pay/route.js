@@ -1,36 +1,25 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
-import { v4 as uuidv4 } from 'uuid';
-
-export async function POST(req, { params }) {
-  try {
-    const { id } = await params;
-    let body = {};
-    try { body = await req.json(); } catch (_) {}
-    const D = await db();
-    const historyEntry = {
-      id: uuidv4(),
-      type: 'paid',
-      at: new Date(),
-      actorRole: body.actorRole || 'pro',
-      actorId: body.actorId || null,
-      note: body.note || null,
-    };
-    await D.collection('invoices').updateOne(
-      { id },
-      { $set: { status: 'paid', paidAt: new Date() }, $push: { history: historyEntry } }
-    );
-    const inv = await D.collection('invoices').findOne({ id });
-    if (inv) {
-      const pro = await D.collection('pro_profiles').findOne({ id: inv.proId });
-      if (pro) await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: pro.userId, type: 'invoice',
-        title: 'Invoice paid!',
-        body: `${inv.clientName} paid invoice #${inv.id.slice(0,8).toUpperCase()} ($${inv.total?.toFixed(2)})`,
-        link: '/pro/dashboard?tab=invoices', read: false, createdAt: new Date()
-      });
-    }
-    return json({ ok: true, invoice: stripPwd(inv) });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+import {db,json,stripPwd} from '@/lib/api-helpers';
+import {getUserFromRequest} from '@/lib/jwt';
+import {uniqueDocument,documentOwner,recipientFor,revisionFilter,notifyDocument,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {v4 as uuid} from 'uuid';
+export async function POST(req,{params}){
+ try{
+ const {id}=await params,D=await db(),actor=await getUserFromRequest(req,D);
+ if(!actor)return json({error:'unauthorized'},401);
+ const col=D.collection('invoices'),doc=await uniqueDocument(D,'invoices',id);
+ if(!await documentOwner(D,actor,doc))return json({error:'not found'},404);
+ const body=await req.json().catch(()=>({})),reason=typeof body.reason==='string'?body.reason.trim():'';
+ if(doc.status==='paid')return json({ok:true,invoice:stripPwd(doc),alreadyPaid:true});
+ if(doc.status!=='unpaid')return json({error:'Invoice is not unpaid'},409);
+ const now=new Date(),event={id:uuid(),type:'paid',at:now,actorRole:actor.role,actorId:actor.id};
+ const patch={updatedAt:now,status:'paid',paidAt:now};
+ const recipient=doc.lastSentAt?await recipientFor(D,doc):null;
+ const notification=notificationEvent(recipient?.id,{id:event.id,type:'invoice',title:'Invoice payment status updated',body:'Invoice '+id.slice(0,8)+' is marked paid',link:'/client/dashboard?tab=invoices'});
+ const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
+ if(!changed.matchedCount)return json({error:'Invoice changed; reload'},409);
+ let notified=false;if(notification){try{await flushDocumentNotifications(D,notification.userId);notified=true;}catch{}}
+ const updated=await col.findOne({_id:doc._id,id,proId:doc.proId});
+ if(!updated)return json({error:'Document changed; reload'},409);
+ return json({ok:true,notified,invoice:stripPwd(updated)});
+ }catch{return json({error:'Payment status update failed; refresh before retrying'},500);}
 }

@@ -1,3 +1,4 @@
+import { isBuildPhase, assertRuntime } from './build-safety.mjs';
 /**
  * lib/queue.js
  *
@@ -66,6 +67,7 @@ async function markJob(jobId, patch) {
 }
 
 async function runJob(job) {
+  if (isBuildPhase()) return;
   const store = getStore();
   const handler = store.workers.get(job.name);
   if (!handler) {
@@ -92,6 +94,7 @@ async function runJob(job) {
 }
 
 function scheduleJob(job) {
+  if (isBuildPhase()) return;
   const store = getStore();
   const ms = Math.max(0, (job.runAt || Date.now()) - Date.now());
   // Clear any prior timer for this id
@@ -108,6 +111,7 @@ export function getQueue(name) {
   return {
     name,
     async add(data, opts = {}) {
+      assertRuntime('Queue enqueue');
       const job = {
         id:           uuidv4(),
         name,
@@ -126,6 +130,7 @@ export function getQueue(name) {
 }
 
 export function registerWorker(name, handler) {
+  if (isBuildPhase()) return () => {};
   const store = getStore();
   store.workers.set(name, handler);
   // Drain any queue_jobs that are pending for this worker (best-effort)
@@ -134,6 +139,7 @@ export function registerWorker(name, handler) {
 }
 
 async function drainPending(name) {
+  if (isBuildPhase()) return;
   try {
     const D = await getDb();
     const pending = await D.collection('queue_jobs')

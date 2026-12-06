@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 /**
  * POST /api/leads/[id]/score
  * Compute or re-compute the intent score + HPS for a lead.
@@ -14,6 +16,7 @@ export async function POST(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
+    if(!isAdmin(await actorFrom(req,D)))return json({error:'forbidden'},403);
     const lead = await D.collection('leads').findOne({ id });
     if (!lead) return json({ error: 'lead not found' }, 404);
 

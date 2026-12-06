@@ -27,7 +27,8 @@ export default function CmsTab({ adminId }) {
     try {
       const res = await fetch(`/api/cms?slug=${slug}`);
       const data = await res.json();
-      setPages(prev => ({ ...prev, [slug]: { title: data.title || '', content: data.content || '', isDefault: data.isDefault } }));
+      if(!res.ok)throw Error('Page unavailable');
+      setPages(prev => ({ ...prev, [slug]: { title: data.title || '', content: data.content || '', isDefault: data.isDefault, version:data.version } }));
     } catch { toast.error('Failed to load page'); }
     finally { setLoading(false); }
   }, []);
@@ -39,18 +40,19 @@ export default function CmsTab({ adminId }) {
 
   const save = async () => {
     if (!page.title?.trim() || !page.content?.trim()) { toast.error('Title and content required'); return; }
+    if(activePage!=='support'&&!confirm('Publish this policy? New registrations must accept the new version. Existing users will not be blocked.'))return;
     setSaving(true);
     try {
       const res = await fetch('/api/cms', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'x-actor-id': adminId },
-        body: JSON.stringify({ slug: activePage, title: page.title, content: page.content }),
+        body: JSON.stringify({ slug: activePage, title: page.title, content: page.content, expectedVersion:page.version }),
       });
       const data = await res.json();
       if (!res.ok) { toast.error(data.error || 'Failed'); return; }
       toast.success('Page saved');
-      setPages(prev => ({ ...prev, [activePage]: { ...prev[activePage], isDefault: false } }));
-    } finally { setSaving(false); }
+      await loadPage(activePage);
+    } catch {toast.error('Publishing failed. Please retry.');} finally { setSaving(false); }
   };
 
   const reset = async () => {
@@ -72,7 +74,7 @@ export default function CmsTab({ adminId }) {
           </button>
         ))}
         <div className="pt-2 px-3">
-          <p className="text-xs text-muted-foreground">Content supports Markdown formatting.</p>
+          <p className="text-xs text-muted-foreground">Content supports Markdown. Publishing a policy updates the version required for new registrations. Existing acceptance history is retained.</p>
         </div>
       </div>
 
@@ -81,19 +83,20 @@ export default function CmsTab({ adminId }) {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="font-semibold">{PAGES.find(p => p.slug === activePage)?.label}</span>
+            {page.version&&<span className="text-xs text-muted-foreground">Version {page.version.slice(0,12)}</span>}
             {page.isDefault && <Badge variant="outline" className="text-[10px]">Default</Badge>}
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => loadPage(activePage)} disabled={loading} data-testid="cms-refresh-btn">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
-            {!page.isDefault && (
+            {activePage==='support'&&!page.isDefault && (
               <Button variant="outline" size="sm" onClick={reset} data-testid="cms-reset-btn">
                 <RotateCcw className="h-3.5 w-3.5 mr-1.5" />Reset
               </Button>
             )}
             <Button size="sm" className="btn-primary" onClick={save} disabled={saving} data-testid="cms-save-btn">
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Save className="h-3.5 w-3.5 mr-1.5" />}Save
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Save className="h-3.5 w-3.5 mr-1.5" />}{activePage==='support'?'Save':'Publish policy'}
             </Button>
           </div>
         </div>

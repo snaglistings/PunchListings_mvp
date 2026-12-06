@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedNoteProfile as ownedPrivateProfile} from '@/lib/note-ownership.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -9,7 +11,9 @@ export async function GET(req) {
     const kind = searchParams.get('kind'); // optional filter
     if (!proId) return json({ error: 'proId required' }, 400);
     const D = await db();
-    const filter = { proId };
+    const ownership = await ownedPrivateProfile(D, await actorFrom(req,D), proId);
+    if (!ownership) return json({error:'forbidden'},403);
+    const filter = { proId: {$in: ownership.identifiers} };
     if (kind && kind !== 'both') filter.$or = [{ kind }, { kind: 'both' }];
     const templates = await D.collection('pro_doc_templates')
       .find(filter, { projection: { _id: 0 } })
@@ -32,9 +36,11 @@ export async function POST(req) {
     if (!['invoice', 'estimate', 'both'].includes(kind)) return json({ error: 'invalid kind' }, 400);
 
     const D = await db();
+    const ownership = await ownedPrivateProfile(D, await actorFrom(req,D), proId);
+    if (!ownership) return json({error:'forbidden'},403);
     const tpl = {
       id: uuidv4(),
-      proId,
+      proId: ownership.profile.id,
       name: name.trim(),
       kind,
       lineItems: (lineItems || []).map(li => ({
