@@ -44,6 +44,17 @@ try{
   await reconcilePendingReferrals(D);
   await redeem(y);await verify(y);
  }
+ const z=await make(),ref=await profiles.findOne({id:z.ref});
+ const LostClaim={collection(name){const c=D.collection(name);return new Proxy(c,{get(target,k){const v=target[k];if(typeof v!=='function')return v;if(name==='referral_redemptions'&&k==='insertOne')return async(...a)=>{await v.apply(target,a);throw Error('lost claim acknowledgement');};return v.bind(target);}});}};
+ await assert.rejects(redeem(z,LostClaim));
+ await profiles.deleteOne({_id:ref._id});
+ const replacement=await profiles.insertOne({id:ref.id,userId:ref.userId,credits:70,referralCode:z.code});
+ await reconcilePendingReferrals(D);
+ assert.equal((await profiles.findOne({_id:replacement.insertedId})).credits,70);
+ assert.equal((await profiles.findOne({id:z.id})).credits,20);
+ assert.equal((await D.collection('referral_redemptions').findOne({profileId:z.id})).state,'pending');
+ assert.equal(await D.collection('credits_transactions').countDocuments({proId:{$in:[z.id,z.ref]}}),0);
+ console.log('PASS: referral replacement recipient fails closed with claim retained');
  console.log('PASS: real Mongo referral concurrency, seven interrupted write stages, reconciliation and duplicate-resistant notifications');
  await D.dropDatabase();
 }finally{await client.close();}

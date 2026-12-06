@@ -145,3 +145,15 @@ test('duplicate group review reports truncation only when another group exists',
   }
  }
 });
+
+test('accounting review reports missing retained markers and uncertain delivery without writing',async()=>{
+ const refund={_id:'refund',profileRecordId:'profile',proId:'p',userId:'u',amount:4,state:'completed'};
+ const adjustment={_id:'adjust',profileRecordId:'profile',proId:'p',userId:'u',amount:-3,state:'rejected'};
+ const delivery={_id:'delivery',state:'calling',createdAt:new Date(0),proId:'p'};
+ const rows={refund_claims:[refund],admin_credit_adjustments:[adjustment],document_deliveries:[delivery]};
+ const D={collection:name=>({aggregate:()=>({toArray:async()=>[]}),listIndexes:()=>({toArray:async()=>[]}),find:()=>({sort(){return this;},limit(){return this;},toArray:async()=>rows[name]??[]}),findOne:async q=>name==='pro_profiles'?{refundGrants:{},adminAdjustmentGrants:{adjust:{amount:-3,state:'rejected'}}}:name==='credits_transactions'?{proId:'p',amount:4}:null})};
+ const report=await financialDiscrepancies(D);
+ assert.ok(report.findings.some(x=>x.kind==='missing_or_conflicting_accounting_marker'&&x.record==='refund'));
+ assert.ok(!report.findings.some(x=>x.record==='adjust'));
+ assert.ok(report.findings.some(x=>x.kind==='uncertain_document_delivery'&&x.record==='delivery'));
+});

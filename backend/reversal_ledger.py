@@ -88,9 +88,16 @@ async def settle_reversal(D,txn):
     if not txn or txn.get("reversalPolicyVersion")!=1 or txn.get("fulfillmentState")!="completed" or txn.get("paymentStatus")!="paid":
         return
     sid=txn["sessionId"]
+    unique=await unique_payment_session(D,sid)
+    if not unique or unique["_id"]!=txn["_id"]:
+        raise PaymentConflict("Reversal session identity changed")
     key=sha256(sid.encode()).hexdigest()
     q={"id":txn["proId"],"userId":txn["userId"]}
     profiles=D["pro_profiles"]
+    candidates=await profiles.find(q,{"_id":1}).limit(2).to_list(length=2)
+    if len(candidates)!=1 or ("grantProfileDocumentId" in txn and txn["grantProfileDocumentId"]!=candidates[0]["_id"]):
+        raise PaymentConflict("Reversal recipient requires reconciliation")
+    q["_id"]=candidates[0]["_id"]
     path="reversalSettlements."+key
     events=D["payment_reversal_events"]
     for _ in range(30):

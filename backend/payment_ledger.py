@@ -44,6 +44,10 @@ async def reconcile_reserved_checkouts(D, retrieve, live_mode):
     }).sort("createdAt",1).limit(25).to_list(length=25)
     for txn in rows:
         try:
+            current = await unique_payment_session(D,txn["sessionId"])
+            if not current or current["_id"] != txn["_id"]:
+                raise PaymentConflict("Reservation session identity changed")
+            txn = current
             if txn["paymentStatus"]=="expired" and txn.get("providerExpiredAt"):
                 await release_reservation(D,txn)
                 continue
@@ -67,11 +71,18 @@ async def fulfill_payment(D, txn, evidence=None):
     if txn.get("fulfillmentVersion") != 1:
         raise PaymentConflict("Legacy payment requires review")
     sid = txn["sessionId"]
+    current = await unique_payment_session(D,sid)
+    if not current or current["_id"] != txn["_id"]:
+        raise PaymentConflict("Payment session identity changed")
+    txn = current
     if evidence is not None:
         validate_evidence(txn,evidence)
         await payments.update_one({"_id":txn["_id"],"paymentStatus":"unpaid","fulfillmentVersion":1},
           {"$set":{"paymentStatus":"paid","verifiedAt":datetime.now(UTC),"fulfillmentState":"pending"}})
-    txn = await payments.find_one({"_id":txn["_id"]})
+    current = await unique_payment_session(D,sid)
+    if not current or current["_id"] != txn["_id"]:
+        raise PaymentConflict("Payment session identity changed")
+    txn = current
     if txn.get("paymentStatus")!="paid" or not txn.get("verifiedAt"):
         raise PaymentConflict("Payment not verified")
     if txn.get("fulfillmentState")=="completed":
@@ -89,6 +100,9 @@ async def fulfill_payment(D, txn, evidence=None):
             {"$set": {"grantProfileDocumentId": candidates[0]["_id"]}},
         )
         txn = await payments.find_one({"_id": txn["_id"]})
+    candidates = await profiles.find(q, {"_id": 1}).limit(2).to_list(length=2)
+    if len(candidates)!=1 or candidates[0]["_id"]!=txn["grantProfileDocumentId"]:
+        raise PaymentConflict("Payment recipient requires reconciliation")
     q["_id"] = txn["grantProfileDocumentId"]
     await profiles.update_one({**q,path:{"$exists":False}},{"$inc":{"credits":txn["credits"]},"$set":{path:txn["credits"]}})
     row=await profiles.find_one(q)

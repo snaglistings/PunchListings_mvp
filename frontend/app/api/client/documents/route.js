@@ -1,7 +1,7 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {clientOwnsDocument,visibleDocument,canReview,clientDocument} from '@/lib/client-documents.mjs';
-import {uniqueDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {uniqueDocument,uniqueIdentity,recipientFor,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import {v4 as uuid} from 'uuid';
 export async function GET(req) {
   try {
@@ -14,8 +14,8 @@ export async function GET(req) {
     for(const kind of ['quotes','invoices']){
       const docs=await D.collection(kind).find({$or:[{clientId:actor.id},{leadId:{$in:[...byId.keys()]}}]}).sort({createdAt:-1}).toArray();
       for(const doc of docs){
-        if(!clientOwnsDocument(actor,doc,byId.get(doc.leadId))||!visibleDocument(doc,kind))continue;
-        const pro=await D.collection('pro_profiles').findOne({id:doc.proId},{projection:{businessName:1}});
+        if(!visibleDocument(doc,kind)||!await uniqueDocument(D,kind,doc.id)||(await recipientFor(D,doc))?.id!==actor.id)continue;
+        const pro=await uniqueIdentity(D,'pro_profiles','id',doc.proId);
         result[kind].push(clientDocument(doc,kind,pro));
       }
     }
@@ -33,15 +33,14 @@ export async function POST(req){
     const note=typeof body.note==='string'?body.note.trim():'';
     if(action==='modify'&&(!note||note.length>2000))return json({error:'Enter a modification request (1–2000 characters)'},400);
     const col=D.collection(kind),doc=await uniqueDocument(D,kind,id);
-    const lead=doc?.leadId?await D.collection('leads').findOne({id:doc.leadId}):null;
-    if(!clientOwnsDocument(actor,doc,lead)||!visibleDocument(doc,kind))return json({error:'Document not found'},404);
+    if((await recipientFor(D,doc))?.id!==actor.id||!visibleDocument(doc,kind))return json({error:'Document not found'},404);
     if(!canReview(doc,kind))return json({error:'Document cannot be reviewed in its current state'},409);
     // Compare the displayed revision and atomically reject concurrent edits/reviews.
     if(String(body.revision??'')!==String(doc.updatedAt?new Date(doc.updatedAt).toISOString():''))return json({error:'Document changed; refresh and review again'},409);
     const now=new Date(),event={id:uuid(),type:action==='approve'?'accepted':'modification_requested',at:now,actorRole:'client',actorId:actor.id,...(action==='modify'?{note}:{})};
     const patch={updatedAt:now,reviewStatus:action==='approve'?'accepted':'modification_requested'};
     if(action==='approve'){Object.assign(patch,{acceptedAt:now,acceptedBy:actor.id,acceptedByRole:'client'});if(kind==='quotes')patch.status='accepted';}
-    const pro=await D.collection('pro_profiles').findOne({id:doc.proId});
+    const pro=await uniqueIdentity(D,'pro_profiles','id',doc.proId);
     const notification=notificationEvent(pro?.userId,{id:event.id,type:kind==='quotes'?'quote':'invoice',title:action==='approve'?'Document accepted':'Document modification requested',body:(kind==='quotes'?'Estimate ':'Invoice ')+id.slice(0,8),link:'/pro/dashboard?tab='+kind});
     const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
     if(!changed.matchedCount)return json({error:'Document changed; refresh and review again'},409);

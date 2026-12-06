@@ -1,5 +1,6 @@
 """Policy settlement tests against disposable MongoDB; no external calls."""
 import asyncio,os,sys
+import pytest
 from pathlib import Path
 from uuid import uuid4
 from hashlib import sha256
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 from motor.motor_asyncio import AsyncIOMotorClient
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from reversal_ledger import record_reversal,reconcile_reversals,settlement_target
+from payment_ledger import PaymentConflict
 
 def test_reversal_policy():
  async def run():
@@ -29,6 +31,13 @@ def test_reversal_policy():
             assert p["credits"]==balance
             s=p["reversalSettlements"][key]
             assert (s["target"],s["deducted"],s["liability"])==(target,deducted,liability)
+        profile=await D["pro_profiles"].find_one({"id":t["proId"]})
+        await D["payment_transactions"].update_one({"_id":i},{"$set":{"grantProfileDocumentId":profile["_id"]}})
+        duplicate=await D["pro_profiles"].insert_one({"id":t["proId"],"userId":t["userId"],"credits":40,"paymentGrants":{key:10},"couponGrants":{key:5}})
+        with pytest.raises(PaymentConflict): await event("refund","re_1","succeeded",300,"evt_1")
+        assert (await D["pro_profiles"].find_one({"_id":profile["_id"]}))["credits"]==8
+        assert (await D["pro_profiles"].find_one({"_id":duplicate.inserted_id}))["credits"]==40
+        await D["pro_profiles"].delete_one({"_id":duplicate.inserted_id})
         await asyncio.gather(*(event("refund","re_1","succeeded",300,"evt_1") for _ in range(8)))
         await verify(4,4,4,0)
         await event("refund","re_1","succeeded",300,"evt_2")

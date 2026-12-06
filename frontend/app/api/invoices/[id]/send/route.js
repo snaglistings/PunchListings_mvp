@@ -11,6 +11,7 @@
 import { documentLinkOrigin } from '@/lib/password-reset-origin.mjs';
 import { getUserFromRequest } from '@/lib/jwt';
 import { uniqueDocument, documentOwner, revisionFilter } from '@/lib/document-workflow.mjs';
+import {claimDocumentDelivery,acknowledgeDocumentDelivery,releaseUnsentDelivery,recordDeliveryHistory} from '@/lib/document-delivery-ledger.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { sendEmail } from '@/lib/email';
 import { sendSms } from '@/lib/sms';
@@ -42,8 +43,15 @@ export async function POST(req, { params }) {
     const bizName = pro?.businessName || 'Punchlistings';
     const total = `$${Number(inv.total || 0).toFixed(2)}`;
 
+    if(!['email','sms','link'].includes(channel))return json({error:'Unknown delivery channel'},400);
+    if(channel!=='link'&&!to)return json({error:'Recipient required'},400);
+    if((body.subject!=null&&typeof body.subject!=='string')||(body.message!=null&&typeof body.message!=='string'))return json({error:'Invalid delivery text'},400);
+    const claim=channel==='link'?null:await claimDocumentDelivery(D,'invoices',inv,actor,{channel,to,subject:body.subject,message:body.message});
+    let record=claim?.record;
+    if(claim&&!claim.invoke&&record?.state!=='accepted')return json({error:'Delivery outcome requires reconciliation; do not resend blindly'},409);
     let result;
-    if (channel === 'email') {
+    if(claim&&!claim.invoke)result=record.receipt;
+    else if (channel === 'email') {
       if (!to) return json({ error: 'recipient email required' }, 400);
       const subject = body.subject || `Invoice #${idShort} from ${bizName}`;
       const intro = body.message
@@ -67,14 +75,14 @@ export async function POST(req, { params }) {
       }
       try { result = await sendEmail({ to, subject, html: attachments?.length ? html : html.replace(/<p[^>]*>The (invoice|estimate) PDF is attached to this email\.<\/p>/,''), body: `${subject}\n\n${shareUrl}`, attachments }); }
       catch { return json({error:'Email delivery failed. Check provider configuration and try again.'},502); }
-      if (result?.mock) return json({error:'Email provider is not configured. Ask an administrator to configure Resend.'},503);
+      if (result?.mock) {await releaseUnsentDelivery(D,record);return json({error:'Email provider is not configured. Ask an administrator to configure Resend.'},503);}
       if (result?.status !== 'sent' || !result.msgId) return json({error:'Email provider did not accept the message. Check recipient and provider logs before retrying.'},502);
     } else if (channel === 'sms') {
       if (!to) return json({ error: 'recipient phone required' }, 400);
       const text = body.message
         || `${bizName}: Invoice #${idShort} for ${total} is ready. View it here: ${shareUrl}`;
       result = await sendSms({ to, body: text });
-      if (['error','failed','undelivered'].includes(result?.status)) return json({error:'SMS provider rejected the message. Check the phone number and provider logs.'},502);
+      if (!result?.sid||['error','failed','undelivered'].includes(result?.status)) return json({error:'SMS provider rejected the message. Check the phone number and provider logs.'},502);
     } else if (channel === 'link') {
       result = { shareUrl, mock: false };
     } else {
@@ -82,10 +90,11 @@ export async function POST(req, { params }) {
     }
 
     // Audit trail
+    if(claim?.invoke)record=await acknowledgeDocumentDelivery(D,record,result);
     const historyEntry = {
-      id: uuidv4(),
+      id: record?._id??uuidv4(),
       type: result?.mock ? 'sms_simulated' : 'sent',
-      at: new Date(),
+      at: record?.acceptedAt??new Date(),
       channel,
       to: to || null,
       actorRole: actor.role,
@@ -93,15 +102,13 @@ export async function POST(req, { params }) {
       provider: result?.mock ? 'mock' : (channel === 'sms' ? 'twilio' : channel === 'email' ? 'resend' : 'link'),
       messageId: result?.msgId || result?.sid || null,
     };
-    const changed = await D.collection('invoices').updateOne(
-      revisionFilter(inv),
-      { ...(result?.mock ? {} : { $set: { lastSentAt: new Date(), lastSentChannel: channel } }), $push: { history: historyEntry } }
-    );
-
-    if (!changed.matchedCount) return json({error:'Document changed; delivery may have been accepted. Check delivery history before retrying.'},409);
+    const recorded=record?await recordDeliveryHistory(D,'invoices',inv,record,historyEntry):(await D.collection('invoices').updateOne(
+      revisionFilter(inv),{ $set:{lastSentAt:new Date(),lastSentChannel:channel},$push:{history:historyEntry}}
+    )).matchedCount===1;
+    if (!recorded) return json({error:'Document changed; delivery may have been accepted. Check delivery history before retrying.'},409);
     return json({ ok: true, simulated: !!result?.mock, channel, shareUrl, result });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({error:'Delivery could not be confirmed; reconcile before retrying'},500);
   }
 }
 

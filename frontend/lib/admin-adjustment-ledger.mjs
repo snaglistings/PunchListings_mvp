@@ -22,7 +22,15 @@ export async function completeAdjustment(D,claim){
  if(![1,2].includes(claim.version)||claim._id!==keyFor(claim.operationId)||!validId(claim.userId)||!validId(claim.proId)||!validId(claim.actorId)||!['admin','subAdmin'].includes(claim.actorRole))throw Error('Invalid adjustment claim');
  adjustmentInput(claim);
  const claims=D.collection('admin_credit_adjustments'),profiles=D.collection('pro_profiles');
- const q={id:claim.proId,userId:claim.userId},mark='adminAdjustmentGrants.'+claim._id;
+ const mark='adminAdjustmentGrants.'+claim._id;
+ if(claim.state==='rejected')throw new AdjustmentError('Adjustment rejected; review balance and submit a new operation',409,true);
+ const candidates=await profiles.find({id:claim.proId}).limit(2).toArray();
+ const selected=candidates[0],same=(a,b)=>a===b||!!(a&&b&&a._bsontype===b._bsontype&&typeof a.equals==='function'&&a.equals(b));
+ if(candidates.length!==1||selected.userId!==claim.userId||!selected._id||
+    (claim.profileRecordId!=null&&!same(selected._id,claim.profileRecordId))||
+    (claim.profileRecordId==null&&claim.state!=='completed'&&!selected.adminAdjustmentGrants?.[claim._id]))
+  throw Error('Adjustment recipient requires reconciliation');
+ const q={_id:selected._id,id:claim.proId,userId:claim.userId};
  if(claim.state==='rejected')throw new AdjustmentError('Adjustment rejected; review balance and submit a new operation',409,true);
  if(claim.state!=='completed'){
   // Persist a terminal outcome atomically with the balance; a failed debit
@@ -68,7 +76,7 @@ export async function claimAdjustment(D,actor,body){
   const rows=await D.collection('pro_profiles').find({$or:[{id:input.proId},{userId:input.proId}]}).limit(2).toArray();
   if(rows.length!==1||!validId(rows[0].userId)||!validId(rows[0].id))throw new AdjustmentError('Professional account not found or ambiguous',404);
   const p=rows[0];
-  const proposed={...input,requestedProId:input.proId,proId:p.id,userId:p.userId,actorId:actor.id,actorRole:actor.role,_id:key,version:2,state:'pending',createdAt:new Date()};
+  const proposed={...input,requestedProId:input.proId,proId:p.id,userId:p.userId,profileRecordId:p._id,actorId:actor.id,actorRole:actor.role,_id:key,version:2,state:'pending',createdAt:new Date()};
   try{await claims.insertOne(proposed);}catch(e){if(e.code!==11000)throw e;}
   claim=await claims.findOne({_id:key});
  }

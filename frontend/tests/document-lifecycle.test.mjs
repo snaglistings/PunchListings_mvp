@@ -9,7 +9,7 @@ import * as integrity from '../lib/core-integrity.mjs';
 import * as share from '../lib/document-share.mjs';
 import * as amounts from '../lib/document-amounts.mjs';
 function database(){
- const data={users:[{id:'c',role:'client',email:'c@example.test',verifiedEmail:true},{id:'other',role:'client'}],pro_profiles:[{_id:'profile-document',id:'p',userId:'u',businessName:'Test Pro'}],quotes:[],invoices:[],leads:[],notifications:[]};
+ const data={users:[{_id:'client-db',id:'c',role:'client',email:'c@example.test',verifiedEmail:true},{_id:'other-db',id:'other',role:'client'}],pro_profiles:[{_id:'profile-document',id:'p',userId:'u',businessName:'Test Pro'}],quotes:[],invoices:[],leads:[],notifications:[]};
  const eq=(a,b)=>a==null&&b==null||a instanceof Date&&b instanceof Date&&+a===+b||a===b;
  const match=(d,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(d,x)):k==='notificationOutbox.userId'?(d.notificationOutbox||[]).some(e=>e.userId===v):v&&typeof v==='object'&&'$in'in v?v.$in.includes(d[k]):v&&typeof v==='object'&&'$ne'in v?!eq(d[k],v.$ne):eq(d[k],v));
  const clone=x=>structuredClone(x);
@@ -146,4 +146,23 @@ test('alternate document mutations reject duplicated IDs and ambiguous professio
   data.pro_profiles.pop();
   assert.equal((await call(kind,'GET','u')).status,200);
  }
+});
+
+test('recipient resolution rejects duplicated accounts, emails and leads across document routes',async()=>{
+ const {call,data}=await setup(),valid={proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]};
+ const created=await call('quotes','POST','u',valid);assert.equal(created.status,200);
+ const id=created.body.quote.id;
+ assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,200);
+ data.users.push({_id:'duplicate-client',id:'c',role:'pro',email:'different@example.test'});
+ assert.equal((await call('quotes','POST','u',valid)).status,400);
+ assert.equal((await call('quotes/[id]','GET','c',undefined,id)).status,404);
+ assert.equal((await call('client/documents','GET','c')).body.quotes.length,0);
+ assert.equal((await call('client/documents','POST','c',{kind:'quotes',id,action:'approve'})).status,404);
+ data.users.pop();
+ data.users.push({_id:'duplicate-email',id:'alternate',role:'client',email:'c@example.test',verifiedEmail:true});
+ assert.equal((await call('invoices','POST','u',valid)).status,400);data.users.pop();
+ data.leads.push({_id:'lead-db',id:'lead',clientId:'c',revealedBy:['p']},{_id:'other-lead',id:'lead',clientId:'other',revealedBy:[]});
+ assert.equal((await call('quotes','POST','u',{...valid,leadId:'lead'})).status,400);
+ data.leads.pop();
+ assert.equal((await call('quotes','POST','u',{...valid,leadId:'lead'})).status,200);
 });

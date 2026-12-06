@@ -36,6 +36,10 @@ def test_payment_concurrency_and_interruption():
                 bad=SimpleNamespace(**vars(e));setattr(bad,field,value)
                 with pytest.raises(PaymentConflict): await fulfill_payment(D,t,bad)
             assert (await D["pro_profiles"].find_one({"id":t["proId"]}))["credits"]==20
+            dup=await D["payment_transactions"].insert_one({**t,"_id":"duplicate-"+t["_id"]})
+            with pytest.raises(PaymentConflict): await fulfill_payment(D,t,e)
+            assert (await D["pro_profiles"].find_one({"id":t["proId"]}))["credits"]==20
+            await D["payment_transactions"].delete_one({"_id":dup.inserted_id})
             await asyncio.gather(*(fulfill_payment(D,t,e) for _ in range(12)),return_exceptions=True)
             await fulfill_payment(D,t,e);await verify(t)
             for stage in range(1,6):

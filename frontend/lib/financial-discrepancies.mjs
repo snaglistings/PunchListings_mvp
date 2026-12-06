@@ -35,7 +35,7 @@ export async function financialDiscrepancies(D,limit=50){
  ['payment_transactions',{fulfillmentVersion:1,fulfillmentState:'completed'},'payment'],
  ['refund_claims',{state:'completed'},'refund'],
  ['referral_redemptions',{state:'completed'},'referral'],
- ['admin_credit_adjustments',{state:'completed'},'adjustment'],
+ ['admin_credit_adjustments',{state:{$in:['completed','rejected']}},'adjustment'],
  ['lead_purchase_claims',{state:'completed'},'leadPurchase']
  ];
  const {createHash}=await import('node:crypto');
@@ -45,6 +45,15 @@ export async function financialDiscrepancies(D,limit=50){
   coverage.push({collection,scanned:Math.min(rows.length,bounded),truncated:rows.length>bounded});
   for(const r of rows.slice(0,bounded)){
    let expected=[];
+   async function markerEvidence(documentId,proId,userId,field,amount,state){
+    const finding={collection,record:String(r._id),proId,marker:field};
+    if(documentId==null){findings.push({...finding,kind:'unbound_accounting_recipient'});return;}
+    const profile=await D.collection('pro_profiles').findOne({_id:documentId,id:proId,userId},{projection:{[field+'.'+r._id]:1}});
+    const marker=profile?.[field]?.[r._id];
+    if(!profile)findings.push({...finding,kind:'missing_accounting_recipient'});
+    else if(state ? marker?.amount!==amount||marker?.state!==state : marker!==amount)
+     findings.push({...finding,kind:'missing_or_conflicting_accounting_marker'});
+   }
    if(kind==='payment' && (typeof r.sessionId !== 'string' || !r.sessionId.trim())){
     findings.push({kind:'missing_payment_session',collection,record:String(r._id),proId:r.proId});
     continue;
@@ -69,9 +78,17 @@ export async function financialDiscrepancies(D,limit=50){
     }
     expected=[['stripe:'+k+':purchase',r.proId,r.credits]];
     if(r.couponBonus>0)expected.push(['stripe:'+k+':coupon',r.proId,r.couponBonus]);
-   }else if(kind==='refund'&&r.amount>0)expected=[['refund:'+r._id,r.proId,r.amount]];
-   else if(kind==='referral')expected=[['referral:'+r._id+':referee',r.profileId,r.refereeBonus],['referral:'+r._id+':referrer',r.referrerId,r.referrerBonus]];
-   else if(kind==='adjustment')expected=[['admin-adjust:'+r._id,r.proId,r.amount]];
+   }else if(kind==='refund'&&r.amount>0){
+    expected=[['refund:'+r._id,r.proId,r.amount]];
+    await markerEvidence(r.profileRecordId,r.proId,r.userId,'refundGrants',r.amount);
+   }else if(kind==='referral'){
+    expected=[['referral:'+r._id+':referee',r.profileId,r.refereeBonus],['referral:'+r._id+':referrer',r.referrerId,r.referrerBonus]];
+    await markerEvidence(r.profileRecordId,r.profileId,r.userId,'referralGrants',r.refereeBonus);
+    await markerEvidence(r.referrerRecordId,r.referrerId,r.referrerUserId,'referralGrants',r.referrerBonus);
+   }else if(kind==='adjustment'){
+    if(r.state==='completed')expected=[['admin-adjust:'+r._id,r.proId,r.amount]];
+    await markerEvidence(r.profileRecordId,r.proId,r.userId,'adminAdjustmentGrants',r.amount,r.state==='rejected'?'rejected':'accepted');
+   }
    else if(kind==='leadPurchase'){
     expected=[['lead-purchase:'+r._id,r.proId,-r.cost]];if(r.bonus>0)expected.push(['lead-purchase:'+r._id+':bonus',r.proId,r.bonus]);
     const lead=await D.collection('leads').findOne({_id:r.leadRecordId,id:r.leadId});
@@ -84,6 +101,17 @@ export async function financialDiscrepancies(D,limit=50){
     const tx=await D.collection('credits_transactions').findOne({_id:id},{projection:{proId:1,amount:1}});
     if(!tx||tx.proId!==proId||tx.amount!==amount)findings.push({kind:tx?'conflicting_ledger':'missing_ledger',collection,record:String(r._id),expectedId:id,proId,amount});
    }
+  }
+ }
+ const deliveries=await D.collection('document_deliveries').find({state:{$in:['calling','accepted']}}).sort({_id:1}).limit(bounded+1).toArray();
+ coverage.push({collection:'document_deliveries',scanned:Math.min(deliveries.length,bounded),truncated:deliveries.length>bounded});
+ for(const r of deliveries.slice(0,bounded)){
+  const finding={collection:'document_deliveries',record:String(r._id),proId:r.proId};
+  if(r.state==='calling'){
+   // Avoid flagging ordinary in-flight calls until they are older than five minutes.
+   if(!(r.createdAt instanceof Date)||Date.now()-+(r.updatedAt??r.createdAt)>300000)findings.push({...finding,kind:'uncertain_document_delivery'});
+  }else if(!['quotes','invoices'].includes(r.kind)||!await D.collection(r.kind).findOne({_id:r.documentId,id:r.logicalId,proId:r.proId,'history.id':r._id},{projection:{_id:1}})){
+   findings.push({...finding,kind:'accepted_delivery_missing_history'});
   }
  }
  return {findings:findings.slice(0,bounded),findingsDetected:findings.length,truncated:findings.length>bounded,coverage,indexReview,notice:'Bounded read-only review candidates, not a complete balance certification. No records changed.'};

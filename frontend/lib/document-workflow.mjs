@@ -17,36 +17,53 @@ export async function uniqueDocument(D,kind,id){
  if(!doc?._id||await col.findOne({id,_id:{$ne:doc._id}}))return null;
  return doc;
 }
+// Lookup by globally unique logical identity, not just a role-filtered first match.
+export async function uniqueIdentity(D,collection,field,value){
+ if(!['users','leads','pro_profiles'].includes(collection)||!['id','email'].includes(field)||typeof value!=='string'||!value.trim())return null;
+ const col=D.collection(collection),row=await col.findOne({[field]:value});
+ if(!row?._id||await col.findOne({[field]:value,_id:{$ne:row._id}},{projection:{_id:1}}))return null;
+ return row;
+}
+export async function verifiedHomeownerEmail(D,value){
+ if(typeof value!=='string')return null;
+ const email=value.trim().toLowerCase();
+ const client=await uniqueIdentity(D,'users','email',email);
+ if(client?.role!=='client'||client.verifiedEmail!==true)return null;
+ const identity=await uniqueIdentity(D,'users','id',client.id);
+ return identity?.role==='client'&&identity.email===email&&identity.verifiedEmail===true?identity:null;
+}
 export async function recipientFor(D,doc){
+ if(!doc)return null;
+ let id=doc.clientId;
  if(doc.leadId){
-  const lead=await D.collection('leads').findOne({id:doc.leadId});
-  if(!lead?.clientId||(doc.clientId&&doc.clientId!==lead.clientId))return null;
-  return D.collection('users').findOne({id:lead.clientId,role:'client'});
+  const lead=await uniqueIdentity(D,'leads','id',doc.leadId);
+  if(!lead?.clientId||(id&&id!==lead.clientId))return null;
+  id=lead.clientId;
  }
- return doc.clientId?D.collection('users').findOne({id:doc.clientId,role:'client'}):null;
+ const client=await uniqueIdentity(D,'users','id',id);
+ return client?.role==='client'?client:null;
 }
 export async function resolveRecipient(D,pro,body){
  if(body.leadId){
   if(typeof body.leadId!=='string')throw Error('Invalid job');
-  const lead=await D.collection('leads').findOne({id:body.leadId});
-  if(!lead||!Array.isArray(lead.revealedBy)||!lead.revealedBy.includes(pro.id))throw Error('Select a lead you have purchased');
-  const client=lead.clientId?await D.collection('users').findOne({id:lead.clientId,role:'client'}):null;
+  const lead=await uniqueIdentity(D,'leads','id',body.leadId);
+  if(!lead||!Array.isArray(lead.revealedBy)||!lead.revealedBy.includes(pro.id))throw Error('Select an unambiguous lead you have purchased');
+  const client=lead.clientId?await recipientFor(D,{leadId:lead.id,clientId:lead.clientId}):null;
+  if(lead.clientId&&!client)throw Error('Homeowner identity requires reconciliation');
   return {leadId:lead.id,clientId:client?.id||null,clientName:client?.name||lead.name||'',clientEmail:client?.email||lead.email||''};
  }
  if(body.recipientEmail){
-  if(typeof body.recipientEmail!=='string')throw Error('Invalid homeowner email');
-  const email=body.recipientEmail.trim().toLowerCase();
-  const client=await D.collection('users').findOne({email,role:'client',verifiedEmail:true});
-  if(!client)throw Error('Use the registered homeowner’s verified email address');
+  const client=await verifiedHomeownerEmail(D,body.recipientEmail);
+  if(!client)throw Error('Use an unambiguous registered homeowner’s verified email address');
   return {leadId:null,clientId:client.id,clientName:client.name||body.clientName||'',clientEmail:client.email};
  }
  return {leadId:null,clientId:null,clientName:String(body.clientName||'').slice(0,120)};
 }
 export async function canReadDocument(D,actor,doc,kind){
  if(await documentOwner(D,actor,doc))return true;
- if(!actor||!doc||!visibleDocument(doc,kind))return false;
- const lead=doc.leadId?await D.collection('leads').findOne({id:doc.leadId}):null;
- return clientOwnsDocument(actor,doc,lead);
+ if(actor?.role!=='client'||!doc||!visibleDocument(doc,kind))return false;
+ const client=await recipientFor(D,doc);
+ return client?.id===actor.id;
 }
 export async function notifyDocument(D,userId,event){
  if(!userId)return false;

@@ -1,6 +1,6 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
-import {uniqueDocument,documentOwner,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {verifiedHomeownerEmail,uniqueDocument,documentOwner,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import {v4 as uuid} from 'uuid';
 export async function POST(req){
  try{
@@ -13,7 +13,7 @@ export async function POST(req){
  if(!pro)return json({error:'Document not found'},404);
  let recipient=await recipientFor(D,doc);
  if(!recipient&&!doc.leadId&&!doc.clientId&&typeof recipientEmail==='string'){
- recipient=await D.collection('users').findOne({email:recipientEmail.trim().toLowerCase(),role:'client',verifiedEmail:true});
+ recipient=await verifiedHomeownerEmail(D,recipientEmail);
  }
  if(!recipient)return json({error:'Associate this document with a registered homeowner first'},400);
  if(['cancelled','void','declined'].includes(doc.status))return json({error:'Document cannot be delivered'},409);

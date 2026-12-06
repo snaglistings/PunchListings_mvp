@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {documentLinkOrigin} from '../lib/password-reset-origin.mjs';
 import * as workflow from '../lib/document-workflow.mjs';
+import * as delivery from '../lib/document-delivery-ledger.mjs';
 
 async function load(path, deps, env = {}) {
  const context = vm.createContext({process:{env},console:{log(){},error(){},warn(){}},Buffer,Date,URL,Request});
@@ -15,7 +16,7 @@ async function load(path, deps, env = {}) {
  await module.evaluate(); return module.namespace;
 }
 async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https://example.test', options={}){
- const logs=[],writes=[],calls=[];
+ const logs=[],writes=[],calls=[],ledger=new Map();let stale=!!options.stale;
  const configured=mode!=='missing';
  const email=await load('lib/email.js',{
   './mongodb':{getDb:async()=>({collection:()=>({insertOne:async log=>logs.push(log)})})},
@@ -29,15 +30,23 @@ async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https:
  },configured?{RESEND_API_KEY:'fixture-only',RESEND_FROM_EMAIL:'sender@example.test'}:{});
  const document={_id:'doc-db',id:'doc',proId:'pro',clientName:'Test',total:100};
  const profile={_id:'pro-db',id:'pro',userId:'owner',businessName:'Fixture'};
- const D={collection:name=>({findOne:async q=>{
+ const D={collection:name=>name==='document_deliveries'?{
+ insertOne:async row=>{if(ledger.has(row._id))throw Object.assign(Error('duplicate'),{code:11000});ledger.set(row._id,structuredClone(row));},
+ findOne:async q=>structuredClone(ledger.get(q._id)),
+ updateOne:async(q,u)=>{const row=ledger.get(q._id);if(!row||row.state!==q.state||row.token!==q.token)return {matchedCount:0};Object.assign(row,structuredClone(u.$set));return {matchedCount:1};}
+ }:({findOne:async q=>{
   if(q._id?.$ne)return name==='pro_profiles'?(options.duplicateProfile?{...profile,_id:'other-pro'}:null):(options.duplicateDocument?{...document,_id:'other-doc'}:null);
   if(name==='pro_profiles')return q.userId&&q.userId!==profile.userId?null:profile;
   return document;
- },updateOne:async(...args)=>{writes.push(args);return {matchedCount:options.stale?0:1};}})};
+ },updateOne:async(...args)=>{writes.push(args);const [query,update]=args;
+ if(stale||document.history?.some(h=>h.id===query['history.id']?.$ne))return {matchedCount:0};
+ Object.assign(document,update.$set||{});if(update.$push?.history)(document.history??=[]).push(update.$push.history);
+ return {matchedCount:1};}})};
  const api=await load('app/api/'+kind+'/[id]/send/route.js',{
   '@/lib/password-reset-origin.mjs':{documentLinkOrigin},
   '@/lib/jwt':{getUserFromRequest:async()=>actor},
   '@/lib/document-workflow.mjs':workflow,
+  '@/lib/document-delivery-ledger.mjs':delivery,
   '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status})},
   '@/lib/email':{sendEmail:mode==='utility-throws'?async()=>{throw Error('utility failure')}:email.sendEmail},
   '@/lib/sms':{sendSms:async()=>({sid:'fixture-sms',status:'queued',mock:true})},
@@ -45,7 +54,7 @@ async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https:
   uuid:{v4:()=> 'fixture-history'},
  },{APP_ORIGIN:origin,NODE_ENV:'production'});
  const send=(channel='email')=>api.POST(new Request('https://example.test/api',{method:'POST',headers:{host:'untrusted.test','x-forwarded-host':'untrusted.test','x-forwarded-proto':'http','content-type':'application/json'},body:JSON.stringify({channel,to:'recipient@example.test',actorId:'spoofed'})}),{params:Promise.resolve({id:'doc'})});
- return {send,writes,logs,calls};
+ return {send,writes,logs,calls,ledger,document,setStale:v=>{stale=v;}};
 }
 for(const kind of ['invoices','quotes']){
  for(const [mode,status] of [['returned',502],['thrown',502],['missing',503],['no-id',502],['utility-throws',502],['success',200]]){
@@ -80,5 +89,27 @@ for(const kind of ['invoices','quotes']){
   const f=await fixture(kind,'success',{id:'owner',role:'pro'},'https://example.test',{stale:true});
   assert.equal((await f.send()).status,409);assert.equal(f.calls.length,1);
   assert.equal(f.writes[0][0]._id,'doc-db');assert.equal(f.writes[0][0].proId,'pro');
+ });
+}
+
+for(const kind of ['invoices','quotes']){
+ test(kind+' durable acceptance survives stale history and retries without provider replay',async()=>{
+  const f=await fixture(kind,'success',{id:'owner',role:'pro'},'https://example.test',{stale:true});
+  assert.equal((await f.send()).status,409);assert.equal(f.calls.length,1);
+  const record=[...f.ledger.values()][0];assert.equal(record.state,'accepted');assert.equal(record.receipt.msgId,'fixture-message');
+  f.setStale(false);
+  assert.equal((await f.send()).status,200);assert.equal((await f.send()).status,200);
+  assert.equal(f.calls.length,1);assert.equal(f.document.history.length,1);
+ });
+ test(kind+' concurrent identical sends invoke provider at most once',async()=>{
+  const f=await fixture(kind,'success');
+  const results=await Promise.all([f.send(),f.send(),f.send()]);
+  assert.ok(results.some(r=>r.status===200));assert.ok(results.every(r=>[200,409].includes(r.status)));
+  assert.equal(f.calls.length,1);assert.equal(f.document.history.length,1);
+ });
+ test(kind+' uncertain delivery is not retried automatically',async()=>{
+  const f=await fixture(kind,'thrown');
+  assert.equal((await f.send()).status,502);assert.equal((await f.send()).status,409);
+  assert.equal(f.calls.length,1);assert.equal([...f.ledger.values()][0].state,'calling');
  });
 }

@@ -60,6 +60,19 @@ try{
  assert.equal((await D.collection('pro_profiles').findOne({id:denied.proId})).credits,40);
  assert.equal(await D.collection('credits_transactions').countDocuments({operationId:denied.operationId}),0);
  console.log('PASS: terminal administrator debit rejection survives concurrency, top-up and lost acknowledgement');
+ // A pending claim cannot be applied to a newly created replacement profile.
+ const replaced=await make(8);
+ const original=await D.collection('pro_profiles').findOne({id:replaced.proId});
+ const LostClaim={collection(name){const c=D.collection(name);return new Proxy(c,{get(target,k){const v=target[k];if(typeof v!=='function')return v;if(name==='admin_credit_adjustments'&&k==='insertOne')return async(...a)=>{await v.apply(target,a);throw Error('lost claim acknowledgement');};return v.bind(target);}});}};
+ await assert.rejects(claimAdjustment(LostClaim,actor,replaced));
+ await D.collection('pro_profiles').deleteOne({_id:original._id});
+ const replacement=await D.collection('pro_profiles').insertOne({id:original.id,userId:original.userId,credits:90});
+ await assert.rejects(claimAdjustment(D,actor,replaced));
+ await reconcileAdjustments(D);
+ assert.equal((await D.collection('pro_profiles').findOne({_id:replacement.insertedId})).credits,90);
+ assert.equal((await D.collection('admin_credit_adjustments').findOne({operationId:replaced.operationId})).state,'pending');
+ assert.equal(await D.collection('credits_transactions').countDocuments({operationId:replaced.operationId}),0);
+ console.log('PASS: pending adjustment retains original document identity on replacement');
  // Actual runtime recovery of an acknowledged durable claim in the main isolated DB.
  const R=client.db(dbName),proId=randomUUID(),userId=randomUUID(),op={operationId:randomUUID(),proId,amount:7,type:'admin_grant',reason:'runtime fixture'};
  await R.collection('pro_profiles').insertOne({id:proId,userId,credits:20});
