@@ -12,7 +12,7 @@ export function receiptWorkerAuthorized(header,secret){
  const a=Buffer.from(header),b=Buffer.from('Bearer '+secret);return a.length===b.length&&timingSafeEqual(a,b);
 }
 export function receiptDeliveryEnabled(env=process.env){
- if(env.TRANSACTIONAL_EMAIL_ENABLED!=='true'||env.PAYMENT_RECEIPT_EMAIL_ENABLED!=='true'||!env.RESEND_API_KEY||!env.RESEND_FROM_EMAIL)return false;
+ if(env.APP_ENV!=='production'||env.NODE_ENV!=='production'||env.TRANSACTIONAL_EMAIL_ENABLED!=='true'||env.PAYMENT_RECEIPT_EMAIL_ENABLED!=='true'||!env.RESEND_API_KEY||!env.RESEND_FROM_EMAIL)return false;
  try{const u=new URL(env.APP_ORIGIN);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}
 }
 export async function resolveReceiptRecipient(D,row){

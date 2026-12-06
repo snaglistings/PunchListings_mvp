@@ -192,3 +192,6 @@ Parent bb5c4e8: three gates passed, rollback failed at initial industries HTTP 5
 
 ## CRI-01E / CHAT-05 profile identity increment
 PR #11 shared owner and history lookup rejects duplicate profile/owner IDs and alias collisions, requires exact BSON identity; profile detail GET/PUT/PATCH and recharge route exact filters and stale response covered by candidate regressions. NCR-019/067 remain partial pending CI, full method audit, skill join recovery and historical provenance. Earlier evidence preserved.
+
+## Notification controls increment
+New preference GET/PATCH requires authenticated unique client/pro account, exact BSON identity and current role/email/status/token version; unknown keys rejected and writes conditional. Receipt worker exact POST independently authenticates scheduler secret, requires production activation flags; other methods private. Candidate tests pending; NCR-019/029 remain partial.
