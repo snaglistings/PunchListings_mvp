@@ -38,3 +38,4 @@ jobs:
       - run: npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
       - run: python -m pytest backend/tests/test_payment_receipt_outbox.py backend/tests/test_payment_ledger.py -v
       - run: node frontend/tests/payment-receipt-email-isolated.mjs
+      - run: node frontend/tests/job-posted-email-isolated.mjs
