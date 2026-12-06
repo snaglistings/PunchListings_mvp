@@ -127,8 +127,12 @@ function cursorRows(collection, filter = {}) {
 }
 
 function indexOptionsMatch(actual, expected) {
-  const keys = ['unique', 'sparse', 'expireAfterSeconds', 'partialFilterExpression', 'collation'];
-  return keys.every((key) => stable(actual[key] ?? null) === stable(expected[key] ?? null));
+  const keys = ['unique', 'sparse', 'expireAfterSeconds', 'partialFilterExpression'];
+  if (!keys.every((key) => stable(actual[key] ?? null) === stable(expected[key] ?? null))) return false;
+  // MongoDB expands a collation with server defaults; compare only the declared fields.
+  if (!expected.collation) return !actual.collation;
+  return Boolean(actual.collation) &&
+    Object.entries(expected.collation).every(([key, value]) => actual.collation[key] === value);
 }
 
 function sameIndexKeys(actual, expected) {

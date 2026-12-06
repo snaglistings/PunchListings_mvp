@@ -10,7 +10,7 @@ function validator(properties = {}) {
       // Application collections have several legacy/API write shapes. Keep fields
       // optional and validate stable types only; fixture-level required fields and
       // relationships are checked separately before a readiness claim is completed.
-      required: [],
+      // MongoDB rejects an empty `required` array, so the keyword is omitted.
       additionalProperties: true,
       properties: {
         id: text,
