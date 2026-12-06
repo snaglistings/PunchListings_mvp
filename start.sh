@@ -1,10 +1,11 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 echo "=== Starting Punchlistings ==="
 
 # Local defaults only in development. Production deployment is not authorized.
-export APP_ENV="${APP_ENV:-development}"
+: "${APP_ENV:?Set APP_ENV explicitly (development, staging, isolated)}"
+export APP_ENV
 if [[ "$APP_ENV" == "development" ]]; then
   export NODE_ENV="${NODE_ENV:-development}"
   export MONGO_URL="${MONGO_URL:-mongodb://127.0.0.1:27017}"
@@ -32,9 +33,18 @@ cd "$ROOT/backend"
 pip install -r requirements.txt --quiet 2>&1 | tail -3
 
 echo "Starting FastAPI backend on port 8001..."
-uvicorn server:app --host 0.0.0.0 --port 8001 --reload &
+backend_args=(server:app --host 127.0.0.1 --port 8001)
+if [[ "$APP_ENV" == "development" ]]; then backend_args+=(--reload); fi
+uvicorn "${backend_args[@]}" &
 FASTAPI_PID=$!
-echo "✓ FastAPI started (PID $FASTAPI_PID)"
+trap 'kill "$FASTAPI_PID" 2>/dev/null || true' EXIT
+for i in $(seq 1 40); do
+  if curl -fsS --max-time 3 http://127.0.0.1:8001/api/backend-health >/dev/null 2>&1; then break; fi
+  kill -0 "$FASTAPI_PID" 2>/dev/null || { echo 'Backend startup failed'; exit 1; }
+  sleep 1
+done
+curl -fsS --max-time 15 http://127.0.0.1:8001/api/backend-health >/dev/null
+echo 'Backend readiness verified'
 
 # ── Next.js frontend ──────────────────────────────────────────────────────────
 cd "$ROOT/frontend"
@@ -46,4 +56,7 @@ if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; t
 fi
 
 echo "Starting Next.js on port 5000 (Turbopack)..."
-exec npm run dev -- -p 5000 --turbopack
+npm run dev -- -p 5000 --turbopack &
+FRONTEND_PID=$!
+trap 'kill "$FRONTEND_PID" "$FASTAPI_PID" 2>/dev/null || true' EXIT
+wait -n "$FRONTEND_PID" "$FASTAPI_PID"

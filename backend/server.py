@@ -58,7 +58,7 @@ async def get_mongo():
         if _mongo_configuration is not None and _mongo_configuration != c:
             raise RuntimeError('Database configuration changed; restart required')
         if _mongo_client is None:
-            candidate = AsyncIOMotorClient(c['uri'], maxPoolSize=10, minPoolSize=0, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000, waitQueueTimeoutMS=5000)
+            candidate = AsyncIOMotorClient(c['uri'], maxPoolSize=10, minPoolSize=0, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000, waitQueueTimeoutMS=5000, socketTimeoutMS=10000)
             try:
                 await verify_readiness(candidate[c['name']],c)
             except Exception:
