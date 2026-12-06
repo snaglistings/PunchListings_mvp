@@ -18,7 +18,7 @@ def database_config(env=None):
         if name not in ('punchlistings','punchlistings_dev') or uri not in ('mongodb://localhost:27017','mongodb://127.0.0.1:27017','mongodb://127.0.0.1:27017/'+name):
             fail()
         return dict(mode=mode,name=name,uri=uri,managed=False)
-    if mode != 'production' and (any(env.get(k) for k in PROVIDERS) or env.get('TWILIO_MODE') != 'mock' or env.get('SMS_LIVE_APPROVED') != 'false'):
+    if mode != 'production' and (any(env.get(k) for k in PROVIDERS) or env.get('STRIPE_ENABLE_CASHAPP') == '1' or env.get('TWILIO_MODE') != 'mock' or env.get('SMS_LIVE_APPROVED') != 'false'):
         fail()
     if mode == 'isolated':
         if env.get('CONFIRM_ISOLATED_STAGING') != 'true' or not re.fullmatch(r'policy_staging_[A-Za-z0-9_]+',name) or uri != 'mongodb://127.0.0.1:42491/'+name:
@@ -50,6 +50,10 @@ async def verify_identity(db,c):
 async def verify_readiness(db,c):
     await verify_identity(db,c)
     await db.command('ping')
+    if c['mode'] == 'staging':
+        claim = await db.infrastructure_checks.find_one({'_id':'synthetic-readiness-v1'},{'state':1,'instance':1})
+        if not claim or claim.get('state')!='completed' or claim.get('instance')!=c['instance']:
+            raise RuntimeError('Approved staging provisioning required')
     settings = await db.settings.find({'id':'global'},{'_id':1}).limit(2).to_list(length=2)
     if len(settings)!=1:
         raise RuntimeError('Approved database provisioning required')

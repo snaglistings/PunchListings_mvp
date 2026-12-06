@@ -11,7 +11,7 @@ export function databaseConfig(env=process.env){
   if(!['punchlistings','punchlistings_dev'].includes(name)||!['mongodb://localhost:27017','mongodb://127.0.0.1:27017','mongodb://127.0.0.1:27017/'+name].includes(uri))fail();
   return {mode,name,uri,managed:false};
  }
- if(mode!=='production'&&(providers.some(k=>env[k])||env.TWILIO_MODE!=='mock'||env.SMS_LIVE_APPROVED!=='false'))fail();
+ if(mode!=='production'&&(providers.some(k=>env[k])||env.STRIPE_ENABLE_CASHAPP==='1'||env.TWILIO_MODE!=='mock'||env.SMS_LIVE_APPROVED!=='false'))fail();
  if(mode==='isolated'){
   if(env.CONFIRM_ISOLATED_STAGING!=='true'||!/^policy_staging_[A-Za-z0-9_]+$/.test(name)||uri!=='mongodb://127.0.0.1:42491/'+name)fail();
   return {mode,name,uri,managed:false};
@@ -38,6 +38,10 @@ export async function verifyIdentity(D,c){
 export async function verifyReadiness(D,c){
  await verifyIdentity(D,c);
  await D.command({ping:1});
+ if(c.mode==='staging'){
+  const claim=await D.collection('infrastructure_checks').findOne({_id:'synthetic-readiness-v1'},{projection:{state:1,instance:1}});
+  if(claim?.state!=='completed'||claim.instance!==c.instance)throw Error('Approved staging provisioning required');
+ }
  const settings=await D.collection('settings').find({id:'global'},{projection:{_id:1}}).limit(2).toArray();
  if(settings.length!==1)throw Error('Approved database provisioning required');
  for(const [collection,key,partial] of [['users','email',null],['credits_transactions','stripeSessionId',{stripeSessionId:{$type:'string'}}]]){

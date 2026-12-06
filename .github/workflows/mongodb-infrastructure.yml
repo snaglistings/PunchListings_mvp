@@ -19,9 +19,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: node --test frontend/tests/database-config.test.mjs
+      - run: node --test frontend/tests/database-config.test.mjs frontend/tests/database-provision.test.mjs
       - run: cd backend && python -m unittest discover -s tests -p test_database_config.py
-      - run: python -m py_compile backend/database_config.py backend/server.py && bash -n start.sh
+      - run: python -m py_compile backend/database_config.py backend/server.py backend/staging_probe.py && bash -n start.sh
   isolated-mongo:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -49,6 +49,7 @@ jobs:
           ln -s "$RUNNER_TEMP/mdb-driver/node_modules/mongodb" frontend/node_modules/mongodb
       - run: node frontend/tests/database-isolated.integration.mjs
       - run: node frontend/scripts/database-inventory.mjs
+      - run: node frontend/tests/database-provision.integration.mjs
       - name: Restore compressed database tools archive into a separate disposable namespace
         env:
           MONGO_CONTAINER: ${{ job.services.mongo.id }}

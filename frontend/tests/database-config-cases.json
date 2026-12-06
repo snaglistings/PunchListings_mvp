@@ -204,5 +204,47 @@
       "TWILIO_MODE": "mock",
       "SMS_LIVE_APPROVED": "false"
     }
+  },
+  {
+    "label": "staging cashapp enabled",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "STRIPE_ENABLE_CASHAPP": "1"
+    }
+  },
+  {
+    "label": "staging inherited media",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "LANDING_MEDIA_BUCKET_ID": "fixture"
+    }
+  },
+  {
+    "label": "staging AI provider key",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "GROQ_API_KEY": "fixture"
+    }
   }
 ]
