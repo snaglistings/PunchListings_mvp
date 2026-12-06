@@ -79,11 +79,6 @@ try{
   console.log('PASS suspended accounts, revoked refresh/access tokens and unauthenticated me denied');
   const relogin=await api('/api/auth/login',{body:{email:client.email,password:client.password,role:'client'}});client.auth=cookie(relogin.response);
   assert.equal((await api('/api/tos',{auth:client.auth,body:{tos:true,privacy:true,guidelines:true}})).response.status,409);
-  const voluntary=await Promise.all([api('/api/legal',{auth:client.auth,body:{agreements:versions(current)}}),api('/api/legal',{auth:client.auth,body:{agreements:versions(current)}})]);
-  assert.ok(voluntary.every(r=>r.response.status===200),JSON.stringify(voluntary.map(r=>r.data)));
-  const after=await evidence(client.id);for(const field of ['acceptedTos','acceptedPrivacy']){const saved=after.policyAcceptanceHistory.filter(x=>x.field===field&&x.evidence?.version===legacy[field].version);assert.equal(saved.length,1);assert.deepEqual(saved[0].evidence,legacy[field]);}
-  assert.deepEqual(await evidence(accounts.pro.id),accounts.pro.before);
-  console.log('PASS voluntary version-bound acceptance preserves exact historical evidence under concurrency');
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:1440,height:1000}});
   let polls=0;await page.route('**/api/legal?status=1',route=>{polls++;return route.fulfill({status:503,body:'{}'});});
   for(const path of ['/signup','/pro/signup']){
@@ -96,7 +91,20 @@ try{
   await page.getByTestId('auth-submit-btn').click();await page.waitForURL(/dashboard/,{timeout:60000});
   await page.reload();assert.equal(await page.getByRole('heading',{name:'Review and accept our policies',exact:true}).count(),0);assert.equal(await page.getByTestId('policy-gate').count(),0);
   assert.equal(await page.evaluate(async()=> (await fetch('/api/auth/me',{cache:'no-store'})).status),200);
-  for(const path of ['/terms','/privacy','/guidelines']){await page.goto(base+path);assert.equal(await page.getByTestId('policy-gate').count(),0);}
+  assert.deepEqual(await evidence(client.id),client.before,'browser login and reload must not change historical consent');
+  const guest=await browser.newPage();
+  for(const policy of current){
+   const response=await guest.goto(base+'/'+policy.slug);assert.equal(response.status(),200);
+   await guest.getByRole('heading',{name:policy.title,exact:true}).first().waitFor({timeout:60000});
+   assert.equal(await guest.getByTestId('policy-gate').count(),0);
+   assert.ok((await guest.locator('.prose').innerText()).trim().length>0,'public policy body must render');
+  }
+  await guest.close();
   assert.equal(polls,0);console.log('PASS real browser: separate signup confirmations; existing login/reload and public policies without gate or polling');
+  const voluntary=await Promise.all([api('/api/legal',{auth:client.auth,body:{agreements:versions(current)}}),api('/api/legal',{auth:client.auth,body:{agreements:versions(current)}})]);
+  assert.ok(voluntary.every(r=>r.response.status===200),JSON.stringify(voluntary.map(r=>r.data)));
+  const after=await evidence(client.id);for(const field of ['acceptedTos','acceptedPrivacy']){const saved=after.policyAcceptanceHistory.filter(x=>x.field===field&&x.evidence?.version===legacy[field].version);assert.equal(saved.length,1);assert.deepEqual(saved[0].evidence,legacy[field]);}
+  assert.deepEqual(await evidence(accounts.pro.id),accounts.pro.before);
+  console.log('PASS voluntary version-bound acceptance preserves exact historical evidence under concurrency');
  }
 }finally{if(browser)await browser.close();await mongo.close();}
