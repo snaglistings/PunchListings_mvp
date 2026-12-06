@@ -82,7 +82,22 @@ try{
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:1440,height:1000}});
   let polls=0;await page.route('**/api/legal?status=1',route=>{polls++;return route.fulfill({status:503,body:'{}'});});
   for(const path of ['/signup','/pro/signup']){
-   await page.goto(base+path);const boxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');await boxes.nth(2).waitFor({timeout:60000});
+   const diagnostics=[]; const remember=(entry)=>{if(diagnostics.length<40)diagnostics.push(entry);};
+   const onError=error=>remember({type:'pageerror',message:String(error.message).slice(0,350)});
+   const onConsole=message=>{if(['error','warning'].includes(message.type()))remember({type:'console',level:message.type(),message:message.text().slice(0,350)});};
+   const onFailed=request=>{const url=new URL(request.url());if(url.origin===base)remember({type:'requestfailed',path:url.pathname,error:request.failure()?.errorText});};
+   const onResponse=response=>{const url=new URL(response.url());if(url.origin===base&&(url.pathname==='/api/legal'||response.status()>=400))remember({type:'response',path:url.pathname,status:response.status()});};
+   page.on('pageerror',onError);page.on('console',onConsole);page.on('requestfailed',onFailed);page.on('response',onResponse);
+   await page.addInitScript(()=>{window.__consentCspViolations=[];document.addEventListener('securitypolicyviolation',event=>{if(window.__consentCspViolations.length<20)window.__consentCspViolations.push({directive:event.effectiveDirective,blocked:event.blockedURI.startsWith('http')?new URL(event.blockedURI).pathname:event.blockedURI});});});
+   const boxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+   try{
+    const response=await page.goto(base+path,{waitUntil:'domcontentloaded'});assert.equal(response.status(),200);
+    await boxes.nth(2).waitFor({timeout:60000});
+   }catch(error){
+    const rendered=await page.evaluate(()=>{const nonce=document.querySelector('meta[name="csp-nonce"]')?.content;return {path:location.pathname,readyState:document.readyState,form:!!document.querySelector('[data-testid^="auth-form-"]'),policyContainer:!!document.querySelector('[data-testid="policy-checks"]'),checkboxes:document.querySelectorAll('[data-testid="policy-checks"] input[type="checkbox"]').length,policyAlert:document.querySelector('[role="alert"]')?.textContent?.slice(0,180),scriptCount:document.scripts.length,matchingNonceScripts:Array.from(document.scripts).filter(script=>nonce&&script.nonce===nonce).length,inlineWithoutNonce:Array.from(document.scripts).filter(script=>!script.src&&!script.nonce).length,cspViolations:window.__consentCspViolations??[]};}).catch(()=>({evaluation:'unavailable'}));
+    console.error('Registration browser diagnostics',JSON.stringify({path,rendered,diagnostics}));
+    throw error;
+   }finally{page.off('pageerror',onError);page.off('console',onConsole);page.off('requestfailed',onFailed);page.off('response',onResponse);}
    assert.equal(await boxes.count(),3);for(let i=0;i<3;i++)assert.equal(await boxes.nth(i).isChecked(),false);
    const submit=page.getByTestId('auth-submit-btn');assert.equal(await submit.isDisabled(),true);await boxes.nth(0).check();await boxes.nth(1).check();assert.equal(await submit.isDisabled(),true);await boxes.nth(2).check();assert.equal(await submit.isEnabled(),true);
    assert.equal(await page.getByRole('link',{name:'Read full policy'}).count(),3);
