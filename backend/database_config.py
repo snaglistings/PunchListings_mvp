@@ -1,0 +1,59 @@
+"""Environment and readiness checks; no connection on import."""
+import os
+import re
+from urllib.parse import urlsplit, parse_qsl
+PROVIDERS = ('RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY')
+
+def database_config(env=None):
+    env = os.environ if env is None else env
+    def fail():
+        raise RuntimeError('Database environment configuration refused')
+    if env.get('PUNCHLISTINGS_BUILD') == '1' or env.get('NEXT_PHASE') == 'phase-production-build':
+        fail()
+    mode = env.get('APP_ENV') or ('development' if env.get('NODE_ENV') == 'development' else '')
+    name, uri = env.get('DB_NAME'), env.get('MONGO_URL')
+    if mode not in ('development','isolated','staging','production') or (env.get('NODE_ENV') == 'production' and mode == 'development') or not name or not uri:
+        fail()
+    if mode == 'development':
+        if name not in ('punchlistings','punchlistings_dev') or uri not in ('mongodb://localhost:27017','mongodb://127.0.0.1:27017','mongodb://127.0.0.1:27017/'+name):
+            fail()
+        return dict(mode=mode,name=name,uri=uri,managed=False)
+    if mode != 'production' and (any(env.get(k) for k in PROVIDERS) or env.get('TWILIO_MODE') != 'mock' or env.get('SMS_LIVE_APPROVED') != 'false'):
+        fail()
+    if mode == 'isolated':
+        if env.get('CONFIRM_ISOLATED_STAGING') != 'true' or not re.fullmatch(r'policy_staging_[A-Za-z0-9_]+',name) or uri != 'mongodb://127.0.0.1:42491/'+name:
+            fail()
+        return dict(mode=mode,name=name,uri=uri,managed=False)
+    if name != ('punchlistings_staging' if mode == 'staging' else 'punchlistings_prod'):
+        fail()
+    host, instance = env.get('DB_EXPECTED_HOST',''), env.get('DB_INSTANCE_ID','')
+    try:
+        url = urlsplit(uri)
+        if url.scheme != 'mongodb+srv' or not re.fullmatch(r'([a-z0-9-]+\.)+mongodb\.net',host) or url.hostname != host or url.port or url.fragment or url.path != '/'+name or not url.username or not url.password or not re.fullmatch(r'pl-[a-z0-9-]{8,80}',instance):
+            fail()
+        pairs = parse_qsl(url.query,keep_blank_values=True,strict_parsing=True)
+        allowed = {'retryWrites': lambda v:v=='true','w':lambda v:v=='majority','appName':lambda v:re.fullmatch(r'[a-zA-Z0-9_-]{1,60}',v),'authSource':lambda v:v=='admin','tls':lambda v:v=='true'}
+        if len(set(k.lower() for k,v in pairs)) != len(pairs) or any(k not in allowed or not allowed[k](v) for k,v in pairs) or dict(pairs).get('retryWrites') != 'true' or dict(pairs).get('w') != 'majority':
+            fail()
+    except (ValueError, TypeError):
+        fail()
+    return dict(mode=mode,name=name,uri=uri,host=host,instance=instance,managed=True)
+
+async def verify_identity(db,c):
+    if db.name != c['name']:
+        raise RuntimeError('Database identity mismatch')
+    if c['managed']:
+        marker = await db.infrastructure_checks.find_one({'_id':'environment'},{'environment':1,'database':1,'instance':1})
+        if not marker or any(marker.get(k)!=v for k,v in {'environment':c['mode'],'database':c['name'],'instance':c['instance']}.items()):
+            raise RuntimeError('Database identity mismatch')
+
+async def verify_readiness(db,c):
+    await verify_identity(db,c)
+    await db.command('ping')
+    settings = await db.settings.find({'id':'global'},{'_id':1}).limit(2).to_list(length=2)
+    if len(settings)!=1:
+        raise RuntimeError('Approved database provisioning required')
+    for collection,key,partial in [('users','email',None),('credits_transactions','stripeSessionId',{'stripeSessionId':{'$type':'string'}})]:
+        indexes = await db[collection].list_indexes().to_list(length=None)
+        if not any(i.get('unique') is True and dict(i['key'])=={key:1} and not i.get('sparse') and i.get('partialFilterExpression')==partial for i in indexes):
+            raise RuntimeError('Required database index not qualified')

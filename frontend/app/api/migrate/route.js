@@ -683,36 +683,8 @@ const MIGRATIONS = [
  * ones are skipped. Exported so it can be invoked in-process by the cold-start
  * bootstrap (lib/migrate-bootstrap.js) as well as by the admin POST handler.
  */
-export async function runMigrations(D) {
-  const results = [];
-  for (const migration of MIGRATIONS) {
-    const already = await D.collection('migrations').findOne({ name: migration.name });
-    if (already) {
-      results.push({ name: migration.name, status: 'skipped' });
-      continue;
-    }
-    const detail = await migration.up(D);
-    await D.collection('migrations').insertOne({
-      id: uuidv4(),
-      name: migration.name,
-      appliedAt: new Date(),
-    });
-    results.push({ name: migration.name, status: 'applied', detail });
-  }
-  return results;
-}
-
-export async function POST(req) {
-  try {
-    const D = await db();
-    const user = await getUserFromRequest(req, D);
-    if (!user || user.role !== 'admin') return json({ error: 'admin only' }, 403);
-    const results = await runMigrations(D);
-    return json({ ok: true, results });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
-}
+export async function runMigrations(){throw Error('Historical migrations require a separately reviewed offline procedure');}
+export async function POST(){return json({error:'HTTP migration disabled; use reviewed offline procedure'},409);}
 
 /** GET — inspect which migrations have been applied */
 export async function GET(req) {
