@@ -19,6 +19,12 @@ export function signAccessToken(user) {
   );
 }
 
+// Preview tokens are intentionally rejected by all access and refresh guards.
+export function signPreviewToken(user,actor) {
+  return jwt.sign({sub:user.id,role:user.role,type:'preview',actorId:actor.id,tv:user.tokenVersion||0},
+    JWT_SECRET,{algorithm:JWT_ALGORITHM,expiresIn:'5m'});
+}
+
 export function signRefreshToken(user) {
   return jwt.sign(
     { sub: user.id, type: 'refresh', tv: user.tokenVersion || 0 },
@@ -46,16 +52,22 @@ export function extractToken(req) {
   return null;
 }
 
-export async function getUserFromRequest(req, db) {
+export async function getSessionUser(req, db) {
   const token = extractToken(req);
   if (!token) return null;
   const payload = verifyToken(token);
   if (!payload || payload.type !== 'access') return null;
   const user = await db.collection('users').findOne({ id: payload.sub }, { projection: { _id: 0, password: 0 } });
-  if (!user) return null;
+  if (!user || (user.status != null && user.status !== 'active')) return null;
   // Invalidate sessions when tokenVersion bumps (e.g., after password reset)
   if ((user.tokenVersion || 0) !== (payload.tv || 0)) return null;
   return user;
+}
+
+// Consent is mandatory at registration only. Session validity is independent
+// of later policy revisions; role and record ownership remain handler checks.
+export async function getUserFromRequest(req, db) {
+  return getSessionUser(req,db);
 }
 
 export function buildAuthCookies(accessToken, refreshToken) {

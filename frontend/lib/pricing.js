@@ -1,3 +1,4 @@
+import {loadCatalog,priceRule,classifyLead} from './trade-catalog.mjs';
 /**
  * lib/pricing.js — Risk-based dynamic pricing for guaranteed/standard leads.
  *
@@ -35,29 +36,14 @@ const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
  *   reason: string,
  * }>}
  */
-export async function computeServicePricing(D, serviceSlug, zip) {
-  // 1. Resolve base cost from the service definition
-  const svc = serviceSlug ? await D.collection('services').findOne({ slug: serviceSlug }) : null;
-  const settings = await D.collection('settings').findOne({ id: 'global' });
-  const baseCost = svc?.creditCost ?? settings?.leadCost ?? 5;
-
-  // 2. Admin override always wins
-  const override = await D.collection('pricing_overrides').findOne({
-    serviceSlug: serviceSlug || null,
-    zip: zip || null,
-    active: true,
-  });
-  if (override) {
-    return {
-      baseCost,
-      adjustedCost: Math.max(1, Math.round(override.creditCost)),
-      riskMultiplier: baseCost > 0 ? override.creditCost / baseCost : 1,
-      metrics: { refundRate: 0, conversionRate: 0, demand: 0, revealCount: 0, refundCount: 0, responseCount: 0 },
-      override,
-      reason: `Admin override: ${override.note || 'manual'}`,
-    };
-  }
-
+export async function computeServicePricing(D, serviceSlug, zip, requiredSkillIds=[], individualPrice=null) {
+  const catalog=await loadCatalog(D);
+  const trade=catalog.trade(serviceSlug,true);
+  const cls=classifyLead({tradeId:trade.id,requiredSkillIds},catalog);
+  const settings=await D.collection('settings').findOne({id:'global'});
+  const rules=await D.collection('pricing_overrides').find({active:true}).toArray();
+  const authoritative=priceRule(trade,individualPrice===null?cls.requiredSkillIds:[],zip,rules,settings?.leadCost??5);
+  const baseCost=authoritative.baseCost;
   // 3. Pull last-30-day market data
   const since = new Date(Date.now() - WINDOW_MS);
   const leadFilter = { createdAt: { $gte: since } };
@@ -103,7 +89,7 @@ export async function computeServicePricing(D, serviceSlug, zip) {
           ? `High demand (${demand} leads/30d) — lower price`
           : 'Below-base pricing';
 
-  return { baseCost, adjustedCost, riskMultiplier, metrics: { refundRate, conversionRate, demand, revealCount, refundCount, responseCount }, override: null, reason };
+  return {...authoritative,...(individualPrice!==null?{adjustedCost:individualPrice,reason:'Individual administrator price',ruleId:null,ruleRevision:null,override:null}:{}),riskMultiplier,recommendedCost:adjustedCost,riskReason:reason,metrics:{refundRate,conversionRate,demand,revealCount,refundCount,responseCount}};
 }
 
 /**
@@ -112,10 +98,10 @@ export async function computeServicePricing(D, serviceSlug, zip) {
  */
 export async function applyPricingToLead(D, leadId) {
   const lead = await D.collection('leads').findOne({ id: leadId });
-  if (!lead || lead.creditCost) return null;
+  if (!lead || lead.creditCost!=null || lead.pricing || (lead.revealedBy??[]).length || (lead.leadPurchaseHeldCount??0)>0) return null;
   const pricing = await computeServicePricing(D, lead.serviceSlug, lead.zip);
   await D.collection('leads').updateOne(
-    { id: leadId },
+    { _id:lead._id,id:leadId,creditCost:null,pricing:{$exists:false},revealedBy:lead.revealedBy??{$exists:false},leadPurchaseHeldCount:lead.leadPurchaseHeldCount??{$exists:false} },
     { $set: { creditCost: pricing.adjustedCost, basePrice: pricing.baseCost, priceReason: pricing.reason } }
   );
   return pricing;

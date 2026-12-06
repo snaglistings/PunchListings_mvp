@@ -1,0 +1,45 @@
+name: Trade consolidation validation
+on:
+  push:
+    branches: [feature/trades-skills-lead-consolidation]
+  pull_request:
+    branches: [main]
+    paths: ['frontend/lib/trade-*','frontend/tests/trade-*','.github/workflows/trade-consolidation.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test frontend/tests/trade-catalog.test.mjs
+  isolated-migration-and-rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 42491:27017
+    env:
+      DB_NAME: policy_staging_trade_ci
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_trade_ci
+      CONFIRM_ISOLATED_STAGING: 'true'
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated test driver
+        run: npm install --prefix "$RUNNER_TEMP/trade-test" mongodb@6.8.0 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Run actual Mongo fixture acceptance
+        run: |
+          mkdir -p frontend/node_modules
+          ln -s "$RUNNER_TEMP/trade-test/node_modules/mongodb" frontend/node_modules/mongodb
+          node frontend/tests/trade-migration-isolated.mjs

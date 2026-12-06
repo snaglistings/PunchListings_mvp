@@ -707,8 +707,7 @@ export async function POST(req) {
     const D = await db();
     const user = await getUserFromRequest(req, D);
     if (!user || user.role !== 'admin') return json({ error: 'admin only' }, 403);
-    const results = await runMigrations(D);
-    return json({ ok: true, results });
+    return json({error:'Historical destructive migrations are disabled. Use the reviewed isolated trade migration plan.'},409);
   } catch (err) {
     return json({ error: err.message }, 500);
   }
