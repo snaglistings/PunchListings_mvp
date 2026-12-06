@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {MongoClient} from 'mongodb';
+import bcrypt from 'bcryptjs';
+import {chromium} from 'playwright';
+import {writeFile} from 'node:fs/promises';
+
+const name=process.env.DB_NAME,uri=process.env.MONGO_URL,base=process.env.APP_ORIGIN;
+assert.equal(process.env.CONFIRM_ISOLATED_STAGING,'true');
+assert.match(name??'',/^policy_staging_[A-Za-z0-9_]+$/);
+assert.equal(uri,'mongodb://127.0.0.1:42491/'+name);
+assert.equal(base,'http://127.0.0.1:5000');
+assert.equal(process.env.TWILIO_MODE,'mock');
+for(const key of ['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','OPENAI_API_KEY','GOOGLE_AI_API_KEY'])assert.ok(!process.env[key],key);
+const mongo=new MongoClient(uri);await mongo.connect();const D=mongo.db(name);
+const fields=['acceptedTos','acceptedPrivacy','acceptedGuidelines','policyAcceptanceHistory'];
+const legacy={acceptedTos:{version:'legacy-terms',at:new Date('2026-01-02T00:00:00Z'),note:'retain exactly'},acceptedPrivacy:{version:'legacy-privacy',at:new Date('2026-01-03T00:00:00Z')},policyAcceptanceHistory:[{slug:'terms',version:'older',at:new Date('2025-01-01T00:00:00Z')}]};
+const evidence=async id=>{const u=await D.collection('users').findOne({id});return Object.fromEntries(fields.filter(k=>Object.hasOwn(u,k)).map(k=>[k,u[k]]))};
+const versions=policies=>Object.fromEntries(policies.map(p=>[p.slug,p.version]));
+const cookie=r=>r.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+async function api(path,opts={}){const {body,auth,method=body?'POST':'GET'}=opts;const response=await fetch(base+path,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{cookie:auth}:{})},...(body?{body:JSON.stringify(body)}:{})});return {response,data:await response.json()};}
+const signup=(role,agreements)=>({email:randomUUID()+'@example.invalid',password:randomBytes(16).toString('hex'),name:'Isolated consent test',role,agreements});
+async function reject(role,agreements){const body=signup(role,agreements),r=await api('/api/auth/signup',{body});assert.equal(r.response.status,409,JSON.stringify(r.data));assert.equal(r.data.code,'POLICY_ACCEPTANCE_REQUIRED');assert.equal(await D.collection('users').countDocuments({email:body.email}),0);}
+let browser;
+try{
+ if(process.argv.includes('--prepare')){
+  assert.equal((await D.listCollections().toArray()).length,0);
+  await D.collection('settings').insertOne({id:'global',siteName:'Isolated consent test',leadCost:5});
+  await D.collection('users').createIndex({email:1},{unique:true});
+  const accounts={};
+  for(const role of ['client','pro','admin','subAdmin','moderator']){
+   const id=randomUUID(),email=randomUUID()+'@example.invalid',password=randomBytes(16).toString('hex');
+   await D.collection('users').insertOne({id,email,name:'Existing '+role,role,password:await bcrypt.hash(password,10),status:'active',tokenVersion:0,...(role==='client'?legacy:{})});
+   if(role==='client')await D.collection('client_profiles').insertOne({id:randomUUID(),userId:id,email,favorites:[],moodboard:[],inspirationImages:[]});
+   if(role==='pro')await D.collection('pro_profiles').insertOne({id:randomUUID(),userId:id,email,businessName:'Fixture Pro',credits:20,services:[],rating:0});
+   accounts[role]={id,email,password};
+  }
+  await writeFile(process.env.CONSENT_FIXTURE,JSON.stringify(accounts),{mode:0o600});
+ }else{
+  const {readFile}=await import('node:fs/promises'),accounts=JSON.parse(await readFile(process.env.CONSENT_FIXTURE,'utf8'));
+  const initial=(await api('/api/legal')).data.policies;assert.equal(initial.length,3);
+  for(const role of ['client','pro']){
+   for(const bad of [undefined,{}, {terms:true,privacy:true,guidelines:true},versions(initial.slice(0,2)),{...versions(initial),terms:'stale'}])await reject(role,bad);
+   const good=await api('/api/auth/signup',{body:signup(role,versions(initial))});assert.equal(good.response.status,200,JSON.stringify(good.data));
+   const u=await D.collection('users').findOne({id:good.data.user.id});
+   assert.equal(u.role,role);assert.equal(u.policyAcceptanceHistory.length,3);
+   for(const [i,p] of initial.entries()){assert.equal(u[fields[i]].version,p.version);assert.ok(u[fields[i]].at instanceof Date);assert.equal((await D.collection('policy_versions').findOne({_id:p.version})).content,p.content);}
+  }
+  console.log('PASS both signup roles reject missing, boolean and stale consent and archive exact current content');
+  for(const [role,a] of Object.entries(accounts)){
+   a.before=await evidence(a.id);const login=await api('/api/auth/login',{body:{email:a.email,password:a.password,role:['client','pro'].includes(role)?role:'admin'}});
+   assert.equal(login.response.status,200,JSON.stringify(login.data));assert.equal(login.data.policyAcceptanceRequired,false);
+   a.auth=cookie(login.response);a.refresh=login.data.refreshToken;
+   assert.deepEqual((await api('/api/auth/session',{auth:a.auth})).data,{authenticated:true});
+   assert.equal((await api('/api/auth/me',{auth:a.auth})).response.status,200);
+   assert.equal((await api('/api/legal?status=1',{auth:a.auth})).data.required,false);
+   assert.deepEqual(await evidence(a.id),a.before);
+  }
+  console.log('PASS all five existing account roles sign in without new consent or evidence mutation');
+  const client=accounts.client,admin=accounts.admin,old=initial[0];
+  const body={slug:old.slug,title:old.title,content:old.content+'\n\nIsolated revision',expectedVersion:old.version};
+  for(const role of ['client','pro','moderator'])assert.equal((await api('/api/cms',{method:'PUT',body,auth:accounts[role].auth})).response.status,403);
+  assert.equal((await api('/api/cms',{method:'PUT',body})).response.status,403);
+  assert.equal((await api('/api/cms',{method:'PUT',body,auth:admin.auth})).response.status,200);
+  assert.equal((await api('/api/cms',{method:'PUT',body,auth:admin.auth})).response.status,409);
+  await reject('client',versions(initial));
+  const current=(await api('/api/legal')).data.policies;assert.notEqual(current[0].version,old.version);
+  for(const a of Object.values(accounts)){assert.equal((await api('/api/auth/me',{auth:a.auth})).response.status,200);assert.deepEqual(await evidence(a.id),a.before);}
+  assert.equal((await D.collection('policy_versions').findOne({_id:old.version})).content,old.content);
+  console.log('PASS publication preserves existing sessions and evidence, archives prior version and rejects stale signup');
+  assert.equal((await api('/api/auth/me')).response.status,401);
+  await D.collection('users').updateOne({id:client.id},{$set:{status:'suspended'}});
+  assert.deepEqual((await api('/api/auth/session',{auth:client.auth})).data,{authenticated:false});
+  assert.equal((await api('/api/auth/login',{body:{email:client.email,password:client.password,role:'client'}})).response.status,401);
+  assert.equal((await api('/api/auth/refresh',{body:{refreshToken:client.refresh}})).response.status,401);
+  await D.collection('users').updateOne({id:client.id},{$set:{status:'active'},$inc:{tokenVersion:1}});
+  assert.equal((await api('/api/auth/me',{auth:client.auth})).response.status,401);
+  assert.equal((await api('/api/auth/refresh',{body:{refreshToken:client.refresh}})).response.status,401);
+  console.log('PASS suspended accounts, revoked refresh/access tokens and unauthenticated me denied');
+  const relogin=await api('/api/auth/login',{body:{email:client.email,password:client.password,role:'client'}});client.auth=cookie(relogin.response);
+  assert.equal((await api('/api/tos',{auth:client.auth,body:{tos:true,privacy:true,guidelines:true}})).response.status,409);
+  const voluntary=await Promise.all([api('/api/legal',{auth:client.auth,body:{agreements:versions(current)}}),api('/api/legal',{auth:client.auth,body:{agreements:versions(current)}})]);
+  assert.ok(voluntary.every(r=>r.response.status===200),JSON.stringify(voluntary.map(r=>r.data)));
+  const after=await evidence(client.id);for(const field of ['acceptedTos','acceptedPrivacy']){const saved=after.policyAcceptanceHistory.filter(x=>x.field===field&&x.evidence?.version===legacy[field].version);assert.equal(saved.length,1);assert.deepEqual(saved[0].evidence,legacy[field]);}
+  assert.deepEqual(await evidence(accounts.pro.id),accounts.pro.before);
+  console.log('PASS voluntary version-bound acceptance preserves exact historical evidence under concurrency');
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  let polls=0;await page.route('**/api/legal?status=1',route=>{polls++;return route.fulfill({status:503,body:'{}'});});
+  for(const path of ['/signup','/pro/signup']){
+   await page.goto(base+path);const boxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');await boxes.nth(2).waitFor({timeout:60000});
+   assert.equal(await boxes.count(),3);for(let i=0;i<3;i++)assert.equal(await boxes.nth(i).isChecked(),false);
+   const submit=page.getByTestId('auth-submit-btn');assert.equal(await submit.isDisabled(),true);await boxes.nth(0).check();await boxes.nth(1).check();assert.equal(await submit.isDisabled(),true);await boxes.nth(2).check();assert.equal(await submit.isEnabled(),true);
+   assert.equal(await page.getByRole('link',{name:'Read full policy'}).count(),3);
+  }
+  await page.goto(base+'/login');assert.equal(await page.getByTestId('policy-checks').count(),0);await page.locator('#auth-email').fill(client.email);await page.locator('#auth-password').fill(client.password);
+  await page.getByTestId('auth-submit-btn').click();await page.waitForURL(/dashboard/,{timeout:60000});
+  await page.reload();assert.equal(await page.getByRole('heading',{name:'Review and accept our policies',exact:true}).count(),0);assert.equal(await page.getByTestId('policy-gate').count(),0);
+  assert.equal(await page.evaluate(async()=> (await fetch('/api/auth/me',{cache:'no-store'})).status),200);
+  for(const path of ['/terms','/privacy','/guidelines']){await page.goto(base+path);assert.equal(await page.getByTestId('policy-gate').count(),0);}
+  assert.equal(polls,0);console.log('PASS real browser: separate signup confirmations; existing login/reload and public policies without gate or polling');
+ }
+}finally{if(browser)await browser.close();await mongo.close();}
