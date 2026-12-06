@@ -64,7 +64,33 @@ jobs:
         with:
           node-version: '22'
       - name: Install pinned application dependencies
-        run: npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Main's lockfile contains Replit-local registry URLs that GitHub
+          # runners cannot resolve. Change only CI's working copy of public
+          # tarball URLs, preserving every pinned version and integrity hash.
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const path='frontend/package-lock.json';
+          const lock=JSON.parse(fs.readFileSync(path,'utf8'));
+          let count=0;
+          for(const entry of Object.values(lock.packages??{})){
+            const prefix='http://package-firewall.replit.local/npm/';
+            if(typeof entry.resolved==='string'&&entry.resolved.startsWith(prefix)){
+              if(typeof entry.integrity!=='string'||!entry.integrity.startsWith('sha512-'))throw Error('Cannot relocate a tarball without pinned SHA-512 integrity');
+              entry.resolved='https://registry.npmjs.org/'+entry.resolved.slice(prefix.length);
+              count++;
+            }
+          }
+          console.log('CI-only registry URL normalization:',count);
+          fs.writeFileSync(path,JSON.stringify(lock,null,2)+'\n');
+          JS
+          npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org || {
+            tail -n 100 "$(ls -t "$HOME"/.npm/_logs/*-debug-0.log | head -n 1)"
+            exit 1
+          }
+          git restore -- frontend/package-lock.json
       - name: Install isolated browser
         run: |
           npm install --prefix "$RUNNER_TEMP/consent-browser" playwright@1.58.2 --ignore-scripts --no-audit --no-fund
