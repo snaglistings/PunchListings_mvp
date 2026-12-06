@@ -35,4 +35,4 @@ try{
  const unknown=await make();await drainReceiptEmail(D,async()=>{calls++;throw Error('lost acknowledgement');});
  await drainReceiptEmail(D,deliver);assert.equal(calls,2);assert.equal((await D.collection('email_outbox').findOne({_id:unknown._id})).status,'uncertain');
  console.log('PASS receipt queue: atomic claim, duplicate suppression, verified recipient/preferences, test-mode isolation and uncertain recovery');
-}finally{await client.dropDatabase(D.databaseName);await client.close();}
+}finally{try{await D.dropDatabase();}finally{await client.close();}}
