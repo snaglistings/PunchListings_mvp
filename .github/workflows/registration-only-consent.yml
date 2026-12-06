@@ -15,6 +15,8 @@ on:
       - 'frontend/lib/legal-policies.mjs'
       - 'frontend/lib/jwt.js'
       - 'frontend/tests/registration-*.mjs'
+      - 'frontend/scripts/normalize-ci-lockfile.mjs'
+      - 'frontend/package-lock.json'
       - '.github/workflows/registration-only-consent.yml'
   workflow_dispatch:
 permissions:
@@ -30,7 +32,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --experimental-vm-modules --test frontend/tests/legal-policies.test.mjs frontend/tests/registration-session.test.mjs
+      - run: node --experimental-vm-modules --test frontend/tests/legal-policies.test.mjs frontend/tests/registration-session.test.mjs frontend/tests/registration-lockfile.test.mjs
   isolated-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -70,22 +72,7 @@ jobs:
           # Main's lockfile contains Replit-local registry URLs that GitHub
           # runners cannot resolve. Change only CI's working copy of public
           # tarball URLs, preserving every pinned version and integrity hash.
-          node --input-type=module <<'JS'
-          import fs from 'node:fs';
-          const path='frontend/package-lock.json';
-          const lock=JSON.parse(fs.readFileSync(path,'utf8'));
-          let count=0;
-          for(const entry of Object.values(lock.packages??{})){
-            const prefix='http://package-firewall.replit.local/npm/';
-            if(typeof entry.resolved==='string'&&entry.resolved.startsWith(prefix)){
-              if(typeof entry.integrity!=='string'||!entry.integrity.startsWith('sha512-'))throw Error('Cannot relocate a tarball without pinned SHA-512 integrity');
-              entry.resolved='https://registry.npmjs.org/'+entry.resolved.slice(prefix.length);
-              count++;
-            }
-          }
-          console.log('CI-only registry URL normalization:',count);
-          fs.writeFileSync(path,JSON.stringify(lock,null,2)+'\n');
-          JS
+          node frontend/scripts/normalize-ci-lockfile.mjs frontend/package-lock.json
           npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org || {
             tail -n 100 "$(ls -t "$HOME"/.npm/_logs/*-debug-0.log | head -n 1)"
             exit 1
