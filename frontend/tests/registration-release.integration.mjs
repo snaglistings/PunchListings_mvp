@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {randomUUID,randomBytes} from 'node:crypto';
+import {randomUUID,randomBytes,createHash} from 'node:crypto';
+import {Script} from 'node:vm';
 import {MongoClient} from 'mongodb';
 import bcrypt from 'bcryptjs';
 import {chromium} from 'playwright';
@@ -80,10 +81,27 @@ try{
   const relogin=await api('/api/auth/login',{body:{email:client.email,password:client.password,role:'client'}});client.auth=cookie(relogin.response);
   assert.equal((await api('/api/tos',{auth:client.auth,body:{tos:true,privacy:true,guidelines:true}})).response.status,409);
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  // Capture parser-level evidence before navigation. Do not log source text, cookies or credentials.
+  const cdp=await page.context().newCDPSession(page);
+  let failedScripts=[],browserErrors=[];
+  const pathOnly=value=>{try{const u=new URL(value,base);return u.origin===base?u.pathname:u.protocol==='http:'||u.protocol==='https:'?'[external]':u.protocol;}catch{return '[unavailable]';}};
+  cdp.on('Debugger.scriptFailedToParse',event=>{if(failedScripts.length<20)failedScripts.push({scriptId:event.scriptId,url:pathOnly(event.url||base),line:event.startLine,column:event.startColumn,endLine:event.endLine,endColumn:event.endColumn,length:event.length,hash:event.hash,isModule:event.isModule});});
+  cdp.on('Runtime.exceptionThrown',({exceptionDetails:d})=>{if(browserErrors.length<20)browserErrors.push({text:d.text,url:pathOnly(d.url||base),line:d.lineNumber,column:d.columnNumber,scriptId:d.scriptId,frames:(d.stackTrace?.callFrames??[]).slice(0,4).map(x=>({url:pathOnly(x.url||base),line:x.lineNumber,column:x.columnNumber}))});});
+  await cdp.send('Debugger.enable');await cdp.send('Runtime.enable');
+  async function parserEvidence(){
+   return await Promise.all(failedScripts.map(async event=>{
+    try{const {scriptSource}=await cdp.send('Debugger.getScriptSource',{scriptId:event.scriptId});if(typeof scriptSource!=='string')return event;
+     const result={...event,sha256:createHash('sha256').update(scriptSource).digest('hex'),sourceLength:scriptSource.length};
+     if(!event.isModule){try{new Script(scriptSource,{filename:'browser-script.js'});result.nodeParse='PASS';}catch(e){result.nodeParse=e.name;const match=String(e.stack??'').match(/browser-script\.js:(\d+)/);if(match){result.nodeLine=Number(match[1]);const line=scriptSource.split('\n')[result.nodeLine-1]??'';result.lineLength=line.length;result.controlCodes=Array.from(line).map((ch,index)=>({code:ch.charCodeAt(0),index})).filter(x=>x.code<32&&x.code!==9||[0x2028,0x2029,0xfffd].includes(x.code)).slice(0,20);}}}
+     return result;
+    }catch{return event;}
+   }));
+  }
   let polls=0;await page.route('**/api/legal?status=1',route=>{polls++;return route.fulfill({status:503,body:'{}'});});
   for(const path of ['/signup','/pro/signup']){
+   failedScripts=[];browserErrors=[];
    const diagnostics=[]; const remember=(entry)=>{if(diagnostics.length<40)diagnostics.push(entry);};
-   const onError=error=>remember({type:'pageerror',message:String(error.message).slice(0,350)});
+   const onError=error=>remember({type:'pageerror',name:error.name,message:String(error.message).slice(0,350),stack:String(error.stack??'').split('\n').slice(0,5).map(line=>line.replace(/https?:\/\/[^\s)]+/g,url=>pathOnly(url))).join('\n').slice(0,600)});
    const onConsole=message=>{if(['error','warning'].includes(message.type()))remember({type:'console',level:message.type(),message:message.text().slice(0,350)});};
    const onFailed=request=>{const url=new URL(request.url());if(url.origin===base)remember({type:'requestfailed',path:url.pathname,error:request.failure()?.errorText});};
    const onResponse=response=>{const url=new URL(response.url());if(url.origin===base&&(url.pathname==='/api/legal'||response.status()>=400))remember({type:'response',path:url.pathname,status:response.status()});};
@@ -95,13 +113,17 @@ try{
     await boxes.nth(2).waitFor({timeout:60000});
    }catch(error){
     const rendered=await page.evaluate(()=>{const nonce=document.querySelector('meta[name="csp-nonce"]')?.content;return {path:location.pathname,readyState:document.readyState,form:!!document.querySelector('[data-testid^="auth-form-"]'),policyContainer:!!document.querySelector('[data-testid="policy-checks"]'),checkboxes:document.querySelectorAll('[data-testid="policy-checks"] input[type="checkbox"]').length,policyAlert:document.querySelector('[role="alert"]')?.textContent?.slice(0,180),scriptCount:document.scripts.length,matchingNonceScripts:Array.from(document.scripts).filter(script=>nonce&&script.nonce===nonce).length,inlineWithoutNonce:Array.from(document.scripts).filter(script=>!script.src&&!script.nonce).length,cspViolations:window.__consentCspViolations??[]};}).catch(()=>({evaluation:'unavailable'}));
-    console.error('Registration browser diagnostics',JSON.stringify({path,rendered,diagnostics}));
+    const failedParse=await parserEvidence();
+    // Separate parser failure from hydration/data loading; never weaken consent assertions.
+    const scriptInventory=await page.evaluate(()=>Array.from(document.scripts).map((script,index)=>({index,src:script.src?new URL(script.src).pathname:null,type:script.type,length:script.textContent?.length??0,noncePresent:!!script.nonce}))).catch(()=>[]);
+    console.error('Registration browser diagnostics',JSON.stringify({path,rendered,diagnostics,failedParse,browserErrors,scriptInventory}));
     throw error;
    }finally{page.off('pageerror',onError);page.off('console',onConsole);page.off('requestfailed',onFailed);page.off('response',onResponse);}
    assert.equal(await boxes.count(),3);for(let i=0;i<3;i++)assert.equal(await boxes.nth(i).isChecked(),false);
    const submit=page.getByTestId('auth-submit-btn');assert.equal(await submit.isDisabled(),true);await boxes.nth(0).check();await boxes.nth(1).check();assert.equal(await submit.isDisabled(),true);await boxes.nth(2).check();assert.equal(await submit.isEnabled(),true);
    assert.equal(await page.getByRole('link',{name:'Read full policy'}).count(),3);
   }
+  await cdp.detach();
   await page.goto(base+'/login');assert.equal(await page.getByTestId('policy-checks').count(),0);await page.locator('#auth-email').fill(client.email);await page.locator('#auth-password').fill(client.password);
   await page.getByTestId('auth-submit-btn').click();await page.waitForURL(/dashboard/,{timeout:60000});
   await page.reload();assert.equal(await page.getByRole('heading',{name:'Review and accept our policies',exact:true}).count(),0);assert.equal(await page.getByTestId('policy-gate').count(),0);
