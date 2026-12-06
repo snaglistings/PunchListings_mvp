@@ -11,11 +11,13 @@ import * as core from '../lib/core-integrity.mjs';
 import * as noteOwnership from '../lib/note-ownership.mjs';
 import * as verification from '../lib/account-verification.mjs';
 
-async function route(path,actor,records={}){
+async function route(path,actor,records={},options={}){
  const writes=[];
+ const rows=Object.fromEntries(Object.entries(records).map(([name,list])=>[name,list.map((row,i)=>({_id:name+'-'+i,...row}))]));
+ const match=(row,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(row,x)):v&&typeof v==='object'&&'$ne' in v?row[k]!==v.$ne:row[k]===v);
  const D={collection:name=>({
-  findOne:async q=> (records[name]||[]).find(row=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>Object.entries(x).every(([a,b])=>row[a]===b)):row[k]===v))||null,
-  updateOne:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
+  findOne:async q=> (rows[name]||[]).find(row=>match(row,q))||null,
+  updateOne:async (...args)=>{writes.push([name,...args]);return {matchedCount:options.stale?0:1}},
   updateMany:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
   insertOne:async (...args)=>{writes.push([name,...args])},
   deleteOne:async (...args)=>{writes.push([name,...args])},
@@ -69,7 +71,7 @@ test('profile update denies another professional and strips protected fields',as
  assert.equal((await denied.api.PUT(req({credits:999}),params('p'))).status,403);assert.equal(denied.writes.length,0);
  const owner=await route('pros/[id]',{id:'u',role:'pro'},records);
  assert.equal((await owner.api.PUT(req({credits:999,hourlyRate:80,avatarUrl:'https://example.test/a'}),params('u'))).status,200);
- assert.equal(owner.writes[0][1].id,'p');assert.equal(owner.writes[0][2].$set.hourlyRate,80);assert.equal(owner.writes[0][2].$set.credits,undefined);
+ assert.deepEqual(JSON.parse(JSON.stringify(owner.writes[0][1])),{_id:'pro_profiles-0',id:'p',userId:'u'});assert.equal(owner.writes[0][2].$set.hourlyRate,80);assert.equal(owner.writes[0][2].$set.credits,undefined);
 });
 test('job detail hides private fields from guests and returns them to owner',async()=>{
  const records={jobs:[{id:'j',clientId:'c',status:'open',address:'private'}]};
@@ -195,3 +197,15 @@ test('review snapshot requires an explicit valid operation identifier',async()=>
 test('lead capacity is capped at five and preserves lower configured limits',()=>{assert.equal(leadPurchases.leadCap({maxBuyers:99}),5);assert.equal(leadPurchases.leadCap({maxBuyers:3}),3);assert.equal(leadPurchases.leadCap({maxBuyers:-1}),5);assert.deepEqual(leadPurchases.safeLead({id:'l',leadPurchaseSlots:{x:1},leadPurchaseHeldCount:1}),{id:'l'});});
 
 test('lead expiration is restricted to administrators before bulk mutation',async()=>{for(const actor of [null,{id:'p',role:'pro'},{id:'c',role:'client'},{id:'m',role:'moderator'}]){const {api,writes}=await route('leads/expire',actor);assert.equal((await api.POST(req({}))).status,403);assert.equal((await api.GET(new Request('https://example.test/api'))).status,403);assert.equal(writes.length,0);}for(const role of ['admin','subAdmin']){const {api,writes}=await route('leads/expire',{id:'a',role});assert.equal((await api.POST(req({}))).status,200);assert.equal(writes.length,1);assert.deepEqual(JSON.parse(JSON.stringify(writes[0][1].leadPurchaseHeldCount)),{$in:[null,0]});}});
+
+test('profile mutation rejects duplicate and alias collisions and reports stale exact record',async()=>{
+ const actor={id:'u',role:'pro'},profile={id:'p',userId:'u'};
+ for(const other of [{id:'p',userId:'u'},{id:'p',userId:'other'},{id:'q',userId:'u'},{id:'u',userId:'other'}]){
+  const x=await route('pros/[id]',actor,{pro_profiles:[profile,other]});
+  assert.equal((await x.api.PUT(req({businessName:'x'}),params('p'))).status,403);
+  assert.equal((await x.api.PATCH(req({skillIds:[]}),params('p'))).status,403);assert.equal(x.writes.length,0);
+ }
+ const stale=await route('pros/[id]',actor,{pro_profiles:[profile]},{stale:true});
+ assert.equal((await stale.api.PUT(req({businessName:'x'}),params('u'))).status,409);
+ assert.deepEqual(JSON.parse(JSON.stringify(stale.writes[0][1])),{_id:'pro_profiles-0',id:'p',userId:'u'});
+});

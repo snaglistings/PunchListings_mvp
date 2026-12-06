@@ -22,19 +22,25 @@ export const publicProfile=p=>({...pick(professionalVerification(p),['id','busin
 export const publicJob=j=>pick(j,['id','title','skills','zip','budget','timing','status','createdAt','leadId']);
 export const publicLead=l=>pick(l,['id','zip','serviceId','serviceSlug','budget','preferredDate','status','createdAt','expiresAt','creditCost','basePrice','priceReason','leadType','isGuaranteed']);
 export const canSeeLead=(u,l,p)=>isAdmin(u)||ownsJob(u,l)||(ownsPro(u,p)&&Array.isArray(l.revealedBy)&&l.revealedBy.includes(p.id));
-export async function ownedProfile(D,u,id){
- if(!u||u.role!=='pro'||typeof id!=='string')return null;
- return D.collection('pro_profiles').findOne({userId:u.id,$or:[{id},{userId:id}]});
+const profileIdentifier=v=>typeof v==='string'&&v.length<=255&&v.trim().length>0;
+// Profile ID and legacy user-ID aliases must resolve to one BSON document.
+export async function uniqueProfile(D,id,ownerId){
+ if(!profileIdentifier(id)||(ownerId!==undefined&&!profileIdentifier(ownerId)))return null;
+ const col=D.collection('pro_profiles');
+ const p=await col.findOne({...(ownerId===undefined?{}:{userId:ownerId}),$or:[{id},{userId:id}]});
+ if(!p||p._id==null||!profileIdentifier(p.id)||!profileIdentifier(p.userId)
+  ||(ownerId!==undefined&&p.userId!==ownerId)||(p.id!==id&&p.userId!==id))return null;
+ const other=await col.findOne({_id:{$ne:p._id},$or:[{id:p.id},{userId:p.userId},{id:p.userId},{userId:p.id}]},{projection:{_id:1}});
+ return other?null:p;
 }
-
-// Financial history records use logical profile IDs without an owner field.
-export async function ownedHistoryProfile(D, actor, requestedId) {
- const profile = await ownedProfile(D, actor, requestedId);
- if (!profile || typeof profile.id !== 'string' || !profile.id.trim()) return null;
- const other = await D.collection('pro_profiles').findOne(
-  { id: profile.id, _id: { $ne: profile._id } }, { projection: { _id: 1 } }
- );
- return other ? null : profile;
+export async function ownedProfile(D,u,id){
+ if(!u||u.role!=='pro'||!profileIdentifier(u.id))return null;
+ return uniqueProfile(D,id,u.id);
+}
+export const exactProfileFilter=p=>({_id:p._id,id:p.id,userId:p.userId});
+// Current uniqueness is necessary but cannot prove historical reassignment.
+export async function ownedHistoryProfile(D,actor,requestedId){
+ return ownedProfile(D,actor,requestedId);
 }
 
 export function settingsPatch(body,current){

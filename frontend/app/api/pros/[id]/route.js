@@ -1,6 +1,6 @@
 import {professionalVerification} from '@/lib/account-verification.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
-import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile,privateProfile} from '@/lib/core-integrity.mjs';
+import {isAdmin,ownedProfile,uniqueProfile,exactProfileFilter,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile,privateProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd, homeProScore } from '@/lib/api-helpers';
 
 export async function GET(req, { params }) {
@@ -8,7 +8,7 @@ export async function GET(req, { params }) {
     const { id } = await params;
     const D = await db();
     // Support lookup by profile id OR user id (wallet page passes user.id)
-    const pro = await D.collection('pro_profiles').findOne({ $or: [{ id }, { userId: id }] });
+    const pro = await uniqueProfile(D,id);
     if (!pro) return json({ error: 'not found' }, 404);
 
     const [reviews, appointments, industry, skills] = await Promise.all([
@@ -24,8 +24,9 @@ export async function GET(req, { params }) {
         : Promise.resolve([]),
     ]);
 
+    const actor=await actorFrom(req,D);
     return json({
-      ...(await ownedProfile(D,await actorFrom(req,D),pro.id)&& (await actorFrom(req,D))?.id===pro.userId?privateProfile(professionalVerification(pro)):publicProfile(pro)),
+      ...(actor?.role==='pro'&&actor.id===pro.userId?privateProfile(professionalVerification(pro)):publicProfile(pro)),
       industry,
       skills,
       reviews: reviews.map(r=>({id:r.id,rating:r.rating,comment:r.comment,authorName:r.authorName,createdAt:r.createdAt,source:r.source})),
@@ -65,8 +66,11 @@ export async function PUT(req, { params }) {
       update.ownerName = `${update.firstName || ''} ${update.lastName || ''}`.trim();
     }
 
-    await D.collection('pro_profiles').updateOne({ id:owner.id,userId:owner.userId }, { $set: update });
-    const pro = await D.collection('pro_profiles').findOne({ id:owner.id,userId:owner.userId });
+    const exact=exactProfileFilter(owner);
+    const saved=await D.collection('pro_profiles').updateOne(exact, { $set: update });
+    if(saved.matchedCount!==1)return json({error:'Profile changed; reload and retry'},409);
+    const pro=await D.collection('pro_profiles').findOne(exact);
+    if(!pro)return json({error:'Profile changed; reload and retry'},409);
     return json({ ok: true, pro: { ...privateProfile(professionalVerification(pro)), homeProScore: homeProScore(pro) } });
   } catch (err) {
     return json({ error: err.message }, 500);
@@ -85,11 +89,9 @@ export async function PATCH(req, { params }) {
     const body = await req.json();
     const D = await db();
 
-    const pro = await D.collection('pro_profiles').findOne({ id });
-    if (!pro) return json({ error: 'pro not found' }, 404);
-
     const actor=await actorFrom(req,D);
-    if(actor?.role!=='pro'||actor.id!==pro.userId)return json({error:'forbidden'},403);
+    const pro=await ownedProfile(D,actor,id);
+    if(!pro||pro.id!==id)return json({error:'forbidden'},403);
     const patch = {};
 
     // ── industryId ───────────────────────────────────────────────────────
@@ -135,9 +137,11 @@ export async function PATCH(req, { params }) {
     if (!Object.keys(patch).length) return json({ error: 'no valid fields to update (accepted: industryId, skillIds)' }, 422);
 
     patch.updatedAt = new Date();
-    await D.collection('pro_profiles').updateOne({ id,userId:pro.userId }, { $set: patch });
-
-    const updated = await D.collection('pro_profiles').findOne({ id,userId:pro.userId });
+    const exact=exactProfileFilter(pro);
+    const saved=await D.collection('pro_profiles').updateOne(exact, { $set: patch });
+    if(saved.matchedCount!==1)return json({error:'Profile changed; reload and retry'},409);
+    const updated=await D.collection('pro_profiles').findOne(exact);
+    if(!updated)return json({error:'Profile changed; reload and retry'},409);
     const [industry, skills] = await Promise.all([
       updated.industryId
         ? D.collection('industries').findOne({ id: updated.industryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
