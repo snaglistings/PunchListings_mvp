@@ -209,3 +209,17 @@ test('profile mutation rejects duplicate and alias collisions and reports stale 
  assert.equal((await stale.api.PUT(req({businessName:'x'}),params('u'))).status,409);
  assert.deepEqual(JSON.parse(JSON.stringify(stale.writes[0][1])),{_id:'pro_profiles-0',id:'p',userId:'u'});
 });
+
+test('disputes deny ambiguous profiles, leads and records before mutation',async()=>{
+ const body={leadId:'l',clientId:'c',proId:'p',subject:'s',description:'d'},lead={id:'l',clientId:'c',revealedBy:['p']},profile={id:'p',userId:'u'},d={id:'d',clientId:'c',proId:'p',status:'open'};
+ for(const records of [{leads:[lead,lead],pro_profiles:[profile]},{leads:[lead],pro_profiles:[profile,{id:'p',userId:'foreign'}]}]){
+  const x=await route('disputes',{id:'c',role:'client'},records);assert.equal((await x.api.POST(req(body))).status,404);assert.equal(x.writes.length,0);
+ }
+ const x=await route('disputes/[id]',{id:'u',role:'pro'},{disputes:[d],pro_profiles:[profile,{id:'q',userId:'u'}]});
+ assert.equal((await x.api.GET(req({}),params('d'))).status,404);
+ const a=await route('disputes/[id]',{id:'a',role:'admin'},{disputes:[d,d]});
+ assert.equal((await a.api.PATCH(req({status:'resolved'}),params('d'))).status,404);assert.equal(a.writes.length,0);
+ const stale=await route('disputes/[id]',{id:'a',role:'admin'},{disputes:[d]},{stale:true});
+ assert.equal((await stale.api.PATCH(req({status:'resolved'}),params('d'))).status,409);
+ assert.equal(stale.writes.length,1);assert.equal(stale.writes[0][1]._id,'disputes-0');assert.equal(stale.writes[0][1].status,'open');
+});

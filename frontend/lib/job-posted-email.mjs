@@ -38,7 +38,10 @@ export async function recoverJobPosted(D,limit=25){
 export async function resolveJobPostedRecipient(D,row){
  if(row?.name!=='job-posted'||row.jobEventVersion!==1||!valid(row.eventId)||!valid(row.userId)||row.path!=='/client/dashboard?tab=jobs'||row._id!==jobPostedKey(row.eventId,row.userId))return null;
  const j=await one(D,'jobs',{id:row.eventId});
- if(!j||!same(j._id,row.jobDocumentId)||j.jobPostedIntentVersion!==1||j.clientId!==row.userId||j.jobPostedOwnerId!==row.userId||j.jobPostedOutboxId!==row._id||!(j.jobPostedOutboxRecordedAt instanceof Date))return null;
+ if(!j||!same(j._id,row.jobDocumentId)||j.jobPostedIntentVersion!==1||j.clientId!==row.userId||j.jobPostedOwnerId!==row.userId||(j.jobPostedOutboxId!=null&&j.jobPostedOutboxId!==row._id))return null;
+ // The original job insert is the durable source intent. The subsequent
+ // acknowledgement is a recovery cursor, not authorization to send. A worker
+ // may consume an already validated outbox event before that cursor is written.
  const u=await one(D,'users',{id:row.userId});
  if(!u||u.role!=='client'||(u.status!=null&&u.status!=='active')||!contactVerified(u,'email')||u.emailPreferences?.['job-posted']!==true||typeof u.email!=='string'||!/^\S+@\S+\.\S+$/.test(u.email)||/[\r\n]/.test(u.email))return null;
  return {to:u.email};

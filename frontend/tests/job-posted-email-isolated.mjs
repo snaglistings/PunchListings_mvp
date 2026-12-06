@@ -17,10 +17,16 @@ try{
  await assert.rejects(recordJobPosted(D,legacy));assert.equal(await D.collection('email_outbox').countDocuments({}),0);
  const interrupted={collection:n=>n==='jobs'?{find:q=>D.collection(n).find(q),updateOne:async()=>{throw Error('lost acknowledgement');}}:D.collection(n)};
  await assert.rejects(recordJobPosted(interrupted,first));assert.equal(await D.collection('email_outbox').countDocuments({_id:key}),1);
- await Promise.all(Array.from({length:8},()=>recordJobPosted(D,first)));
- assert.equal(await D.collection('email_outbox').countDocuments({_id:key}),1);
+ // Deliberately consume after outbox insert but before the source ack. The
+ // source intent is already committed; the receipt cursor is not a send gate.
+ assert.equal((await D.collection('jobs').findOne({_id:first._id})).jobPostedOutboxRecordedAt,undefined);
  let calls=0;const deliver=async()=>{calls++;return {status:'sent',mock:false,msgId:'synthetic-id'};};
  await Promise.all(Array.from({length:8},()=>drainJobPosted(D,deliver)));assert.equal(calls,1);
+ assert.equal((await D.collection('email_outbox').findOne({_id:key})).status,'accepted');
+ await Promise.all(Array.from({length:8},()=>recordJobPosted(D,first)));
+ assert.equal(await D.collection('email_outbox').countDocuments({_id:key}),1);
+ assert.ok((await D.collection('jobs').findOne({_id:first._id})).jobPostedOutboxRecordedAt instanceof Date);
+ await drainJobPosted(D,deliver);assert.equal(calls,1);
  assert.equal((await D.collection('email_outbox').findOne({_id:key})).status,'accepted');
  for(const opts of [{opted:false},{verified:false}]){const j=await make(opts);await recoverJobPosted(D);await drainJobPosted(D,deliver);assert.equal((await D.collection('email_outbox').findOne({_id:jobPostedKey(j.id,j.clientId)})).status,'skipped');}
  const moved=await make();await recordJobPosted(D,moved);await D.collection('jobs').updateOne({_id:moved._id},{$set:{clientId:'different'}});
@@ -29,5 +35,7 @@ try{
  await drainJobPosted(D,deliver);assert.equal(calls,2);assert.equal((await D.collection('email_outbox').findOne({_id:jobPostedKey(uncertain.id,uncertain.clientId)})).status,'uncertain');
  assert.equal(await D.collection('email_outbox').countDocuments({eventId:legacy.id}),0);
  assert.equal(jobPostedDeliveryEnabled({APP_ENV:'staging',NODE_ENV:'production',TRANSACTIONAL_EMAIL_ENABLED:'true',JOB_POSTED_EMAIL_ENABLED:'true',RESEND_API_KEY:'fixture',RESEND_FROM_EMAIL:'test@example.invalid',APP_ORIGIN:'https://example.invalid'}),false);
- console.log('PASS job-posted intent recovery, concurrent claim, opt-in/current owner, legacy exclusion and uncertain delivery');
+ const conflict=await make();await recordJobPosted(D,conflict);await D.collection('jobs').updateOne({_id:conflict._id},{$set:{jobPostedOutboxId:'conflicting-event'}});
+ await drainJobPosted(D,deliver);assert.equal(calls,2);assert.equal((await D.collection('email_outbox').findOne({_id:jobPostedKey(conflict.id,conflict.clientId)})).status,'skipped');
+ console.log('PASS job-posted intent recovery, pre-ack consumption, concurrent claim, opt-in/current owner, legacy exclusion and uncertain delivery');
 }finally{try{await D.dropDatabase();}finally{await client.close();}}
