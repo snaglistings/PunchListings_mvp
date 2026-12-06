@@ -12,6 +12,8 @@ assert.match(name??'',/^policy_staging_[A-Za-z0-9_]+$/);
 assert.equal(uri,'mongodb://127.0.0.1:42491/'+name);
 assert.equal(base,'http://127.0.0.1:5000');
 assert.equal(process.env.TWILIO_MODE,'mock');
+assert.equal(process.env.NODE_ENV,'production','browser release gate requires compiled production runtime');
+assert.notEqual(process.env.PUNCHLISTINGS_BUILD,'1','build isolation flag must not leak into runtime');
 for(const key of ['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','OPENAI_API_KEY','GOOGLE_AI_API_KEY'])assert.ok(!process.env[key],key);
 const mongo=new MongoClient(uri);await mongo.connect();const D=mongo.db(name);
 const fields=['acceptedTos','acceptedPrivacy','acceptedGuidelines','policyAcceptanceHistory'];
@@ -88,13 +90,26 @@ try{
   cdp.on('Debugger.scriptFailedToParse',event=>{if(failedScripts.length<20)failedScripts.push({scriptId:event.scriptId,url:pathOnly(event.url||base),line:event.startLine,column:event.startColumn,endLine:event.endLine,endColumn:event.endColumn,length:event.length,hash:event.hash,isModule:event.isModule});});
   cdp.on('Runtime.exceptionThrown',({exceptionDetails:d})=>{if(browserErrors.length<20)browserErrors.push({text:d.text,url:pathOnly(d.url||base),line:d.lineNumber,column:d.columnNumber,scriptId:d.scriptId,frames:(d.stackTrace?.callFrames??[]).slice(0,4).map(x=>({url:pathOnly(x.url||base),line:x.lineNumber,column:x.columnNumber}))});});
   await cdp.send('Debugger.enable');await cdp.send('Runtime.enable');
+  // Compare the exact failed generated script with a separately fetched response.
+  // No raw script bodies or credentials are written to the CI logs.
+  async function independentAssetEvidence(event){
+   if(!event.url.startsWith('/_next/static/')||!event.url.endsWith('.js'))return {};
+   try{
+    const response=await fetch(base+event.url,{headers:{'Accept-Encoding':'identity'},cache:'no-store',signal:AbortSignal.timeout(15000)});
+    const bytes=Buffer.from(await response.arrayBuffer());
+    const source=bytes.toString('utf8');
+    const evidence={assetStatus:response.status,assetBytes:bytes.length,assetContentLength:response.headers.get('content-length'),assetEncoding:response.headers.get('content-encoding'),assetSha256:createHash('sha256').update(bytes).digest('hex')};
+    if(response.ok&&!event.isModule){try{new Script(source,{filename:'independent-asset.js'});evidence.assetNodeParse='PASS';}catch(e){evidence.assetNodeParse=e.name;}}
+    return evidence;
+   }catch(error){return {assetProbeError:error.name};}
+  }
   async function parserEvidence(){
    return await Promise.all(failedScripts.map(async event=>{
     try{const {scriptSource}=await cdp.send('Debugger.getScriptSource',{scriptId:event.scriptId});if(typeof scriptSource!=='string')return event;
      const result={...event,sha256:createHash('sha256').update(scriptSource).digest('hex'),sourceLength:scriptSource.length};
      if(!event.isModule){try{new Script(scriptSource,{filename:'browser-script.js'});result.nodeParse='PASS';}catch(e){result.nodeParse=e.name;const match=String(e.stack??'').match(/browser-script\.js:(\d+)/);if(match){result.nodeLine=Number(match[1]);const line=scriptSource.split('\n')[result.nodeLine-1]??'';result.lineLength=line.length;result.controlCodes=Array.from(line).map((ch,index)=>({code:ch.charCodeAt(0),index})).filter(x=>x.code<32&&x.code!==9||[0x2028,0x2029,0xfffd].includes(x.code)).slice(0,20);}}}
-     return result;
-    }catch{return event;}
+     return {...result,...await independentAssetEvidence(event)};
+    }catch{return {...event,...await independentAssetEvidence(event)};}
    }));
   }
   let polls=0;await page.route('**/api/legal?status=1',route=>{polls++;return route.fulfill({status:503,body:'{}'});});
@@ -110,7 +125,14 @@ try{
    const boxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
    try{
     const response=await page.goto(base+path,{waitUntil:'domcontentloaded'});assert.equal(response.status(),200);
+    const csp=await response.headerValue('content-security-policy');
+    assert.ok(csp,'registration page must enforce CSP');
+    const scriptDirective=csp.split(';').find(s=>s.trim().startsWith('script-src '))??'';
+    assert.match(scriptDirective,/'nonce-[^']+'/);
+    assert.ok(scriptDirective.includes("'strict-dynamic'"));
+    assert.ok(!scriptDirective.includes("'unsafe-inline'"),'do not permit arbitrary inline scripts');
     await boxes.nth(2).waitFor({timeout:60000});
+    assert.equal(failedScripts.length,0,'registration must not encounter failed script parsing');
    }catch(error){
     const rendered=await page.evaluate(()=>{const nonce=document.querySelector('meta[name="csp-nonce"]')?.content;return {path:location.pathname,readyState:document.readyState,form:!!document.querySelector('[data-testid^="auth-form-"]'),policyContainer:!!document.querySelector('[data-testid="policy-checks"]'),checkboxes:document.querySelectorAll('[data-testid="policy-checks"] input[type="checkbox"]').length,policyAlert:document.querySelector('[role="alert"]')?.textContent?.slice(0,180),scriptCount:document.scripts.length,matchingNonceScripts:Array.from(document.scripts).filter(script=>nonce&&script.nonce===nonce).length,inlineWithoutNonce:Array.from(document.scripts).filter(script=>!script.src&&!script.nonce).length,cspViolations:window.__consentCspViolations??[]};}).catch(()=>({evaluation:'unavailable'}));
     const failedParse=await parserEvidence();

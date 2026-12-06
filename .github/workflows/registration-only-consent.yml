@@ -78,7 +78,7 @@ jobs:
           # runners cannot resolve. Change only CI's working copy of public
           # tarball URLs, preserving every pinned version and integrity hash.
           node frontend/scripts/normalize-ci-lockfile.mjs frontend/package-lock.json
-          npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org || {
+          npm --prefix frontend ci --include=dev --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org || {
             tail -n 100 "$(ls -t "$HOME"/.npm/_logs/*-debug-0.log | head -n 1)"
             exit 1
           }
@@ -95,8 +95,17 @@ jobs:
           export JWT_SECRET="$(node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))")"
           export CONSENT_FIXTURE="$RUNNER_TEMP/consent-fixture.json"
           cd frontend
+          # Compile with no reachable database, using the same isolation as the
+          # independent compilation job. The real browser gate exercises the
+          # compiled release, not on-demand development chunks.
+          NODE_ENV=production PUNCHLISTINGS_BUILD=1 \
+            MONGO_URL='mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1000' \
+            DB_NAME=__punchlistings_build_blocked__ npm run build
+          test -s .next/BUILD_ID
+          test "${PUNCHLISTINGS_BUILD:-}" != 1
+          export NODE_ENV=production
           node tests/registration-release.integration.mjs --prepare
-          npm run dev -- --hostname 127.0.0.1 --port 5000 > "$RUNNER_TEMP/consent-app.log" 2>&1 &
+          npm run start -- --hostname 127.0.0.1 --port 5000 > "$RUNNER_TEMP/consent-app.log" 2>&1 &
           app_pid=$!
           trap 'kill "$app_pid" 2>/dev/null || true; tail -n 150 "$RUNNER_TEMP/consent-app.log"' EXIT
           for i in $(seq 1 90); do
