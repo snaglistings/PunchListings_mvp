@@ -157,3 +157,18 @@ test('accounting review reports missing retained markers and uncertain delivery 
  assert.ok(!report.findings.some(x=>x.record==='adjust'));
  assert.ok(report.findings.some(x=>x.kind==='uncertain_document_delivery'&&x.record==='delivery'));
 });
+
+test('reverse receipt review identifies orphan, wrong amount and rejected claims without replay',async()=>{
+ const rows=[
+  {_id:'refund:missing',proId:'p',amount:4},
+  {_id:'admin-adjust:rejected',proId:'p',amount:-3},
+  {_id:'referral:claim:referee',proId:'p',amount:9},
+  {_id:'lead-purchase:lead:bonus',proId:'p',amount:2}
+ ];
+ const claims={admin_credit_adjustments:{rejected:{_id:'rejected',proId:'p',amount:-3,state:'rejected'}},referral_redemptions:{claim:{_id:'claim',profileId:'p',refereeBonus:3}},lead_purchase_claims:{lead:{_id:'lead',proId:'p',bonus:2}}};
+ const db={collection:name=>({aggregate:()=>({toArray:async()=>[]}),listIndexes:()=>({toArray:async()=>[]}),find:()=>({sort(){return this},limit(){return this},toArray:async()=>name==='credits_transactions'?rows:[]}),findOne:async q=>claims[name]?.[q._id]??null})};
+ const report=await financialDiscrepancies(db);
+ assert.deepEqual(report.findings.map(x=>[x.record,x.kind]),[
+ ['refund:missing','orphan_financial_receipt'],['admin-adjust:rejected','conflicting_financial_receipt'],['referral:claim:referee','conflicting_financial_receipt']]);
+ assert.ok(report.coverage.some(x=>x.direction==='receipt_to_claim'&&x.scanned===4));
+});

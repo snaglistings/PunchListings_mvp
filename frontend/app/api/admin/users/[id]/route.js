@@ -5,17 +5,30 @@ import { v4 as uuidv4 } from 'uuid';
 import {profilePatch as safeProPatch,pick} from '@/lib/core-integrity.mjs';
 
 async function reqAdmin(req, D) { return requireAdminOrSubAdmin(req, D); }
+async function accountRecords(D,id){
+ if(typeof id!=='string'||!id.trim())return {status:404};
+ const users=D.collection('users'),user=await users.findOne({id});
+ if(!user)return {status:404};
+ if(!user._id||await users.findOne({id,_id:{$ne:user._id}},{projection:{_id:1}}))return {status:409};
+ const collection=user.role==='pro'?'pro_profiles':user.role==='client'?'client_profiles':null;
+ let profile=null;
+ if(collection){
+  const col=D.collection(collection);
+  profile=await col.findOne({userId:id});
+  if(profile&&(!profile._id||typeof profile.id!=='string'||!profile.id.trim()||
+      await col.findOne({$or:[{userId:id},{id:profile.id}],_id:{$ne:profile._id}},{projection:{_id:1}})))return {status:409};
+ }
+ return {status:200,user,profile,collection};
+}
+const profileIdentity=profile=>({_id:profile._id,id:profile.id,userId:profile.userId});
 
 export async function GET(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
     if (!await reqAdmin(req, D)) return json({ error: 'forbidden' }, 403);
-    const user = await D.collection('users').findOne({ id });
-    if (!user) return json({ error: 'not found' }, 404);
-    let profile = null;
-    if (user.role === 'pro')    profile = await D.collection('pro_profiles').findOne({ userId: id });
-    if (user.role === 'client') profile = await D.collection('client_profiles').findOne({ userId: id });
+    const {status,user,profile}=await accountRecords(D,id);
+    if(status!==200)return json({error:status===404?'not found':'Account identity requires reconciliation'},status);
     return json({
       user: stripPwd(user),
       profile: profile ? { ...stripPwd(profile), ...(user.role === 'pro' ? { homeProScore: homeProScore(profile) } : {}) } : null
@@ -37,8 +50,8 @@ export async function PUT(req, { params }) {
     if(!actor)return json({error:'forbidden'},403);
     if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request'},400);
 
-    const user = await D.collection('users').findOne({ id });
-    if (!user) return json({ error: 'not found' }, 404);
+    const {status,user,profile:originalProfile,collection}=await accountRecords(D,id);
+    if(status!==200)return json({error:status===404?'not found':'Account identity requires reconciliation'},status);
 
     // Delegated administrators may manage ordinary accounts, not staff or privilege grants.
     const staff=['admin','subAdmin','moderator'];
@@ -73,7 +86,7 @@ export async function PUT(req, { params }) {
     if(emailChanged)Object.assign(userPatch,{verifiedEmail:false,verifiedEmailAt:null,verifiedEmailDestination:null});
     if(phoneChanged)Object.assign(userPatch,{verifiedPhone:false,verifiedPhoneAt:null,verifiedPhoneDestination:null});
     const privilegeChanged=(userPatch.role!==undefined&&userPatch.role!==user.role)||(userPatch.status!==undefined&&userPatch.status!==user.status)||(userPatch.isModerator!==undefined&&userPatch.isModerator!==user.isModerator);
-    const changed=await D.collection('users').updateOne({id,role:user.role,email:user.email,tokenVersion:user.tokenVersion??null},{$set:userPatch,...(emailChanged||phoneChanged||privilegeChanged?{$inc:{tokenVersion:1}}:{})});
+    const changed=await D.collection('users').updateOne({_id:user._id,id,role:user.role,email:user.email,tokenVersion:user.tokenVersion??null},{$set:userPatch,...(emailChanged||phoneChanged||privilegeChanged?{$inc:{tokenVersion:1}}:{})});
     if(!changed.matchedCount)return json({error:'Account changed; reload'},409);
 
     // ── profile record ────────────────────────────────────────────────
@@ -99,22 +112,21 @@ export async function PUT(req, { params }) {
         if (patch[key] !== undefined && !Array.isArray(patch[key])) patch[key] = [];
       }
       if (hasProfileKeys || userPatch.name) {
-        await D.collection('pro_profiles').updateOne({ userId: id }, { $set: patch });
+        if(originalProfile){const changed=await D.collection('pro_profiles').updateOne(profileIdentity(originalProfile),{$set:patch});if(!changed.matchedCount)return json({error:'Profile changed; reload account before retrying'},409);}
       }
     } else if (user.role === 'client') {
       if (profilePatch.inspirationImages !== undefined && !Array.isArray(profilePatch.inspirationImages)) {
         profilePatch.inspirationImages = [];
       }
       if (hasProfileKeys) {
-        await D.collection('client_profiles').updateOne({ userId: id }, { $set: profilePatch });
+        if(originalProfile){const changed=await D.collection('client_profiles').updateOne(profileIdentity(originalProfile),{$set:profilePatch});if(!changed.matchedCount)return json({error:'Profile changed; reload account before retrying'},409);}
       }
     }
 
     // Return updated state
-    const updatedUser = await D.collection('users').findOne({ id });
-    let profile = null;
-    if (user.role === 'pro')    profile = await D.collection('pro_profiles').findOne({ userId: id });
-    if (user.role === 'client') profile = await D.collection('client_profiles').findOne({ userId: id });
+    const updatedUser = await D.collection('users').findOne({_id:user._id,id});
+    const profile=originalProfile?await D.collection(collection).findOne(profileIdentity(originalProfile)):null;
+    if(!updatedUser||(originalProfile&&!profile))return json({error:'Account changed; reload'},409);
 
     return json({
       ok: true,

@@ -132,3 +132,33 @@ for(const kind of ['invoices','quotes']){
   });
  }
 }
+
+for(const kind of ['invoices','quotes']){
+ test(kind+' controlled resend requires an accepted matching prior delivery and deduplicates its own request',async()=>{
+  const f=await fixture(kind,'success');
+  const initial=await f.send();assert.equal(initial.status,200);
+  const resend={resendOf:initial.body.deliveryId,resendKey:'deliberate-send-0001'};
+  assert.equal((await f.send('email',{...resend,to:'different@example.test'})).status,409);
+  assert.equal((await f.send('email',{...resend,resendKey:'short'})).status,400);
+  assert.equal(f.calls.length,1);
+  assert.equal((await f.send('email',resend)).status,200);
+  assert.equal((await f.send('email',resend)).status,200);
+  assert.equal(f.calls.length,2);assert.equal(f.document.history.length,2);
+ });
+ test(kind+' accepted receipt repairs stale history without contacting provider',async()=>{
+  const f=await fixture(kind,'success',{id:'owner',role:'pro'},'https://example.test',{stale:true});
+  assert.equal((await f.send()).status,409);
+  const id=[...f.ledger.keys()][0];f.setStale(false);
+  assert.equal((await f.send('email',{reconcileDeliveryId:id})).status,200);
+  assert.equal((await f.send('email',{reconcileDeliveryId:id})).status,200);
+  assert.equal(f.calls.length,1);assert.equal(f.document.history.length,1);
+ });
+ test(kind+' unknown receipt blocks reconciliation and controlled resend',async()=>{
+  const f=await fixture(kind,'thrown');
+  assert.equal((await f.send()).status,502);
+  const id=[...f.ledger.keys()][0];
+  assert.equal((await f.send('email',{reconcileDeliveryId:id})).status,409);
+  assert.equal((await f.send('email',{resendOf:id,resendKey:'deliberate-send-0002'})).status,409);
+  assert.equal(f.calls.length,1);assert.equal(f.document.history,undefined);
+ });
+}

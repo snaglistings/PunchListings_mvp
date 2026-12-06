@@ -103,6 +103,44 @@ export async function financialDiscrepancies(D,limit=50){
    }
   }
  }
+ // Review the opposite direction too: a durable ledger receipt without a
+ // corresponding claim is not evidence that a new debit/grant is safe.
+ const receipts=await D.collection('credits_transactions').find({_id:{$regex:/^(stripe:|refund:|referral:|admin-adjust:|lead-purchase:)/}}).sort({_id:1}).limit(bounded+1).toArray();
+ coverage.push({collection:'credits_transactions',direction:'receipt_to_claim',scanned:Math.min(receipts.length,bounded),truncated:receipts.length>bounded});
+ for(const tx of receipts.slice(0,bounded)){
+  if(typeof tx._id!=='string')continue;
+  let source,expectedPro,expectedAmount,valid=true,claim;
+  const id=tx._id;
+  if(/^stripe:[a-f0-9]{64}:(purchase|coupon)$/.test(id)){
+   source='payment_transactions';
+   const coupon=id.endsWith(':coupon'),sid=coupon?tx.paymentSessionId:tx.stripeSessionId;
+   if(typeof sid==='string'&&sid.trim()){
+    const key=createHash('sha256').update(sid).digest('hex');
+    valid=id==='stripe:'+key+(coupon?':coupon':':purchase');
+    claim=await D.collection(source).findOne({sessionId:sid});
+    if(claim&&await D.collection(source).findOne({sessionId:sid,_id:{$ne:claim._id}},{projection:{_id:1}}))valid=false;
+   }
+   expectedPro=claim?.proId;expectedAmount=coupon?(claim?.couponBonus??claim?.couponSnapshot?.bonus):claim?.credits;
+   if(claim?.paymentStatus!=='paid')valid=false;
+  }else if(id.startsWith('refund:')){
+   source='refund_claims';claim=await D.collection(source).findOne({_id:id.slice(7)});
+   expectedPro=claim?.proId;expectedAmount=claim?.amount;
+  }else if(/^referral:.+:(referee|referrer)$/.test(id)){
+   const referrer=id.endsWith(':referrer'),suffix=referrer?':referrer':':referee';
+   source='referral_redemptions';claim=await D.collection(source).findOne({_id:id.slice(9,-suffix.length)});
+   expectedPro=referrer?claim?.referrerId:claim?.profileId;expectedAmount=referrer?claim?.referrerBonus:claim?.refereeBonus;
+  }else if(id.startsWith('admin-adjust:')){
+   source='admin_credit_adjustments';claim=await D.collection(source).findOne({_id:id.slice(13)});
+   expectedPro=claim?.proId;expectedAmount=claim?.amount;if(claim?.state==='rejected')valid=false;
+  }else if(id.startsWith('lead-purchase:')){
+   const bonus=id.endsWith(':bonus');source='lead_purchase_claims';claim=await D.collection(source).findOne({_id:id.slice(14,bonus?-6:undefined)});
+   expectedPro=claim?.proId;expectedAmount=bonus?claim?.bonus: -claim?.cost;
+  }else continue;
+  const finding={collection:'credits_transactions',record:id,source,proId:tx.proId};
+  if(!claim)findings.push({...finding,kind:'orphan_financial_receipt'});
+  else if(!valid||!Number.isSafeInteger(expectedAmount)||tx.proId!==expectedPro||tx.amount!==expectedAmount)
+   findings.push({...finding,kind:'conflicting_financial_receipt'});
+ }
  const deliveries=await D.collection('document_deliveries').find({state:{$in:['calling','accepted']}}).sort({_id:1}).limit(bounded+1).toArray();
  coverage.push({collection:'document_deliveries',scanned:Math.min(deliveries.length,bounded),truncated:deliveries.length>bounded});
  for(const r of deliveries.slice(0,bounded)){

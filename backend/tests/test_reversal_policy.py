@@ -65,6 +65,20 @@ def test_reversal_policy():
         await verify(0,15,8,7)
         assert await D["credits_transactions"].count_documents({"type":"stripe_reversal"})==4
         assert await D["audit_logs"].count_documents({"action":"stripe.reversal_settlement"})==4
+        # Missing or truncated journals must never replay an already deducted receipt.
+        original=(await D["pro_profiles"].find_one({"id":t["proId"]}))["reversalSettlements"][key]
+        path="reversalSettlements."+key
+        await D["pro_profiles"].update_one({"id":t["proId"]},{"$unset":{path:1}})
+        with pytest.raises(PaymentConflict,match="missing retained receipt"):
+            await event("refund","re_2","succeeded",900,"evt_7")
+        assert (await D["pro_profiles"].find_one({"id":t["proId"]}))["credits"]==0
+        await D["pro_profiles"].update_one({"id":t["proId"]},{"$set":{path:{**original,"journal":original["journal"][:-1]}}})
+        with pytest.raises(PaymentConflict,match="journal requires"):
+            await event("refund","re_2","succeeded",900,"evt_7")
+        assert await D["credits_transactions"].count_documents({"type":"stripe_reversal"})==4
+        await D["pro_profiles"].update_one({"id":t["proId"]},{"$set":{path:original}})
+        await event("refund","re_2","succeeded",900,"evt_7")
+        await verify(0,15,8,7)
         # Each isolated transaction experiences a lost acknowledgement at a
         # separate durable write: event, balance/journal, ledger, audit.
         for stage in range(1,5):

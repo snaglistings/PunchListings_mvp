@@ -70,16 +70,28 @@ async def release_reservation(D, txn):
     fresh=await D["payment_transactions"].find_one({"_id":txn["_id"]})
     if not fresh or fresh.get("paymentStatus")!="expired" or not fresh.get("providerExpiredAt"):
         raise RuntimeError("No verified expiration")
+    sid=fresh.get("sessionId")
+    if not isinstance(sid,str) or not sid.strip():
+        raise RuntimeError("Missing verified session")
+    matches=await D["payment_transactions"].find({"sessionId":sid},{"_id":1}).limit(2).to_list(length=2)
+    if len(matches)!=1 or matches[0]["_id"]!=fresh["_id"]:
+        raise RuntimeError("Ambiguous reservation session")
     snap=fresh.get("couponSnapshot") or {}
     rid=reservation_key(fresh["id"])
     if snap.get("reservationKey")!=rid:
         raise RuntimeError("Coupon reservation identity mismatch")
     path="checkoutReservations."+rid
     coupons=D["coupons"]
-    await coupons.update_one({"_id":snap["couponId"],path+".state":"held","reservedCount":{"$gt":0}},
+    session_key=reservation_key(sid)
+    payment_path="paymentClaims."+session_key
+    await coupons.update_one({"_id":snap["couponId"],path+".state":"held",path+".bonus":snap["bonus"],
+        payment_path:{"$exists":False},"reservedCount":{"$gt":0}},
         {"$inc":{"reservedCount":-1},"$set":{path+".state":"released",path+".releasedAt":datetime.now(UTC)}})
     row=await coupons.find_one({"_id":snap["couponId"]})
-    if (row or {}).get("checkoutReservations",{}).get(rid,{}).get("state")!="released":
+    marker=(row or {}).get("checkoutReservations",{}).get(rid,{})
+    if (marker.get("state")!="released" or marker.get("bonus")!=snap["bonus"] or
+        not marker.get("releasedAt") or marker.get("sessionKey") is not None or
+        session_key in (row or {}).get("paymentClaims",{})):
         raise RuntimeError("Coupon release requires reconciliation")
     await D["payment_transactions"].update_one({"_id":fresh["_id"],"paymentStatus":"expired"},
         {"$set":{"reservationReleased":True,"updatedAt":datetime.now(UTC)},"$unset":{"reservationNextCheckAt":1,"reservationError":1}})

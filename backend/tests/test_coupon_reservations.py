@@ -61,6 +61,18 @@ def test_checkout_reservations():
                 return SimpleNamespace(**{**vars(e2),"status":"expired","payment_status":"unpaid"})
             # Persist provider expiration, then lose acknowledgement of the atomic release.
             await D["payment_transactions"].update_one({"_id":t2["_id"]},{"$set":{"paymentStatus":"expired","providerExpiredAt":datetime.now(UTC)}})
+            # A conflicting session or retained reservation bonus must not free capacity.
+            duplicate=await D["payment_transactions"].insert_one({**t2,"_id":"duplicate_"+t2["_id"]})
+            with pytest.raises(RuntimeError,match="Ambiguous reservation"):
+                await release_reservation(D,t2)
+            await D["payment_transactions"].delete_one({"_id":duplicate.inserted_id})
+            path="checkoutReservations."+t2["couponSnapshot"]["reservationKey"]
+            await D["coupons"].update_one({"_id":base["couponId"]},{"$set":{path+".bonus":999}})
+            with pytest.raises(RuntimeError,match="requires reconciliation"):
+                await release_reservation(D,t2)
+            assert (await state())["reservedCount"]==1
+            assert not (await D["payment_transactions"].find_one({"_id":t2["_id"]})).get("reservationReleased")
+            await D["coupons"].update_one({"_id":base["couponId"]},{"$set":{path+".bonus":t2["couponSnapshot"]["bonus"]}})
             class LostRelease:
                 def __getattr__(self,k): return getattr(D["coupons"],k)
                 async def update_one(self,*a,**kw):
@@ -73,6 +85,10 @@ def test_checkout_reservations():
             await asyncio.gather(reconcile_reserved_checkouts(D,expired,False),reconcile_reserved_checkouts(D,expired,False))
             assert (await state())["reservedCount"]==0 and (await state())["timesUsed"]==1
             assert (await D["payment_transactions"].find_one({"_id":t2["_id"]}))["reservationReleased"]
+            retained=(await state())["checkoutReservations"][t2["couponSnapshot"]["reservationKey"]]
+            assert retained["state"]=="released" and retained["bonus"]==5 and retained["releasedAt"]
+            await release_reservation(D,t2)
+            assert (await state())["reservedCount"]==0
             assert (await D["pro_profiles"].find_one({"id":t2["proId"]}))["credits"]==20
             await D["coupons"].update_one({"_id":base["couponId"]},{"$set":{"disabled":False},"$unset":{"expiresAt":1}})
             i=uuid4().hex

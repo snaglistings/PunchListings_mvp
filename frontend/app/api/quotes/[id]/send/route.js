@@ -4,7 +4,7 @@
 import { documentLinkOrigin } from '@/lib/password-reset-origin.mjs';
 import { getUserFromRequest } from '@/lib/jwt';
 import { uniqueDocument, documentOwner, revisionFilter } from '@/lib/document-workflow.mjs';
-import {claimDocumentDelivery,acknowledgeDocumentDelivery,releaseUnsentDelivery,recordDeliveryHistory} from '@/lib/document-delivery-ledger.mjs';
+import {claimDocumentDelivery,acknowledgeDocumentDelivery,releaseUnsentDelivery,recordDeliveryHistory,reconcileAcceptedDelivery} from '@/lib/document-delivery-ledger.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { sendEmail } from '@/lib/email';
 import { sendSms } from '@/lib/sms';
@@ -24,6 +24,7 @@ export async function POST(req, { params }) {
   try {
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
+    if(!body||typeof body!=='object'||Array.isArray(body)||(body.to!=null&&typeof body.to!=='string'))return json({error:'Invalid delivery request'},400);
     const channel = body.channel || 'email';
     const to = (body.to || '').trim();
 
@@ -34,6 +35,10 @@ export async function POST(req, { params }) {
     const actor = await getUserFromRequest(req,D);
     const pro = await documentOwner(D,actor,q);
     if (!pro) return json({error:'Only the document owner can send it'},403);
+    if(Object.hasOwn(body,'reconcileDeliveryId')){
+      const {status,...result}=await reconcileAcceptedDelivery(D,'quotes',q,actor,body.reconcileDeliveryId);
+      return json(result,status);
+    }
     const idShort = String(q.id).slice(0, 8).toUpperCase();
     const shareUrl = shareUrlFor('estimate', q.id, req);
     if (!shareUrl) return json({error:'Document link origin is not configured'},503);
@@ -44,7 +49,9 @@ export async function POST(req, { params }) {
     if(channel==='email'&&!to)return json({error:'recipient email required'},400);
     if(channel==='sms'&&!to)return json({error:'recipient phone required'},400);
     if((body.subject!=null&&typeof body.subject!=='string')||(body.message!=null&&typeof body.message!=='string'))return json({error:'Invalid delivery text'},400);
-    const claim=channel==='link'?null:await claimDocumentDelivery(D,'quotes',q,actor,{channel,to,subject:body.subject,message:body.message});
+    if(channel==='link'&&(body.resendOf!=null||body.resendKey!=null))return json({error:'Controlled resend requires email or SMS'},400);
+    const claim=channel==='link'?null:await claimDocumentDelivery(D,'quotes',q,actor,{channel,to,subject:body.subject,message:body.message,resendOf:body.resendOf,resendKey:body.resendKey});
+    if(claim?.error)return json({error:claim.error},claim.status);
     let record=claim?.record;
     if(claim&&!claim.invoke&&record?.state!=='accepted')return json({error:'Delivery outcome requires reconciliation; do not resend blindly'},409);
     let result;
@@ -101,7 +108,7 @@ export async function POST(req, { params }) {
       revisionFilter(q),{ $set:{lastSentAt:new Date(),lastSentChannel:channel},$push:{history:historyEntry}}
     )).matchedCount===1;
     if (!recorded) return json({error:'Document changed; delivery may have been accepted. Check delivery history before retrying.'},409);
-    return json({ ok: true, simulated: !!result?.mock, channel, shareUrl, result });
+    return json({ ok: true, simulated: !!result?.mock, channel, shareUrl, result, ...(record?{deliveryId:record._id}:{}) });
   } catch (err) {
     return json({error:'Delivery could not be confirmed; reconcile before retrying'},500);
   }

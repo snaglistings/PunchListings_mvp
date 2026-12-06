@@ -1,4 +1,5 @@
 import { assertRuntime } from './build-safety.mjs';
+import { claimEmptyDemoDatabase } from './seed-safety.mjs';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { ZIPS } from './zips.js';
@@ -37,9 +38,9 @@ function proAvatar(seed) {
 
 export async function seedDatabase(db) {
   assertRuntime('Database seeding');
-  // Settings
-  await db.collection('settings').deleteMany({});
-  await db.collection('settings').insertOne({
+  await claimEmptyDemoDatabase(db);
+  // Publish settings only after all demo records are initialized.
+  const initialSettings = {
     id: 'global',
     siteName: 'Punchlistings',
     tagline: 'Hire trusted local pros',
@@ -50,19 +51,17 @@ export async function seedDatabase(db) {
     creditsPerMonth: 20,
     leadCost: 5,
     updatedAt: new Date()
-  });
+  };
 
   // ── Taxonomy: Industry → Service → Skill ──────────────────────────────
   const now = new Date();
 
   // Industries (top level)
-  await db.collection('industries').deleteMany({});
   const industries = INDUSTRIES.map((c) => ({ id: uuidv4(), ...c, createdAt: now, updatedAt: now }));
   await db.collection('industries').insertMany(industries);
   const catBySlug = Object.fromEntries(industries.map((c) => [c.slug, c]));
 
   // Services (each belongs to exactly one industry)
-  await db.collection('services').deleteMany({});
   const services = SERVICES.map((s) => ({
     id: uuidv4(),
     ...s,
@@ -74,7 +73,6 @@ export async function seedDatabase(db) {
   const serviceBySlug = Object.fromEntries(services.map((s) => [s.slug, s]));
 
   // Skills (each belongs to exactly one service)
-  await db.collection('skills').deleteMany({});
   const skills = SKILLS.map((s) => ({
     id: uuidv4(),
     ...s,
@@ -94,9 +92,6 @@ export async function seedDatabase(db) {
   await ensureTaxonomyIndexes(db);
 
   // Users + Pro profiles
-  await db.collection('users').deleteMany({});
-  await db.collection('pro_profiles').deleteMany({});
-  await db.collection('client_profiles').deleteMany({});
 
   const hash = (p) => bcrypt.hashSync(p, 8);
 
@@ -224,7 +219,6 @@ export async function seedDatabase(db) {
   await db.collection('pro_profiles').insertMany(proProfiles);
 
   // Pro skills join collection
-  await db.collection('pro_skills').deleteMany({});
   const proSkillDocs = proProfiles.flatMap((pro) =>
     (pro.skillIds || []).map((skillId) => ({ id: uuidv4(), proId: pro.id, skillId, createdAt: new Date() }))
   );
@@ -248,7 +242,6 @@ export async function seedDatabase(db) {
   });
 
   // Sample leads
-  await db.collection('leads').deleteMany({});
   const sampleZips = ['30308', '30309', '30324', '30342', '30032', '30144'];
   const leads = sampleZips.map((zip, i) => {
     const z = ZIPS[zip];
@@ -280,8 +273,6 @@ export async function seedDatabase(db) {
   await db.collection('leads').insertMany(leads);
 
   // Sample quotes
-  await db.collection('quotes').deleteMany({});
-  await db.collection('invoices').deleteMany({});
   const q1 = {
     id: uuidv4(), leadId: leads[0].id, proId: proProfiles[0].id, clientName: leads[0].name,
     lineItems: [
@@ -304,7 +295,6 @@ export async function seedDatabase(db) {
   // on pro_profiles matches actual review documents. This way the rating $group
   // aggregation in /api/reviews POST won't cause counts to suddenly drop on first
   // organic review.
-  await db.collection('reviews').deleteMany({});
   const featuredReviews = [
     { proId: proProfiles[0].id, author: 'Megan T.', rating: 5, comment: 'Marcus was on time, friendly, and did a perfect job fixing our pipes. Highly recommend Atlas Plumbing!' },
     { proId: proProfiles[0].id, author: 'Carlos V.', rating: 5, comment: 'Fair price and excellent communication throughout the whole project.' },
@@ -375,7 +365,6 @@ export async function seedDatabase(db) {
   }
 
   // Credits transactions
-  await db.collection('credits_transactions').deleteMany({});
   await db.collection('credits_transactions').insertMany([
     { id: uuidv4(), proId: proProfiles[0].id, amount: 20, type: 'monthly_grant', cost: 0, status: 'paid', createdAt: new Date(Date.now() - 30 * 86400000) },
     { id: uuidv4(), proId: proProfiles[0].id, amount: -5, type: 'reveal', cost: 5, status: 'paid', createdAt: new Date(Date.now() - 5 * 86400000) },
@@ -383,7 +372,6 @@ export async function seedDatabase(db) {
   ]);
 
   // Schedule slots for pro1
-  await db.collection('schedule_slots').deleteMany({});
   const pro1Id = proProfiles[0].id;
   const slotDays = [1, 2, 3, 5, 7];
   const slotTimes = [
@@ -403,7 +391,6 @@ export async function seedDatabase(db) {
   if (schedSlots.length > 0) await db.collection('schedule_slots').insertMany(schedSlots);
 
   // Appointments
-  await db.collection('appointments').deleteMany({});
   await db.collection('appointments').insertOne({
     id: uuidv4(), proId: pro1Id, clientId: clientUser.id, clientName: 'Demo Client',
     slotId: schedSlots[0]?.id || null, leadId: leads[0].id,
@@ -414,8 +401,6 @@ export async function seedDatabase(db) {
   });
 
   // Chat rooms + messages
-  await db.collection('chat_rooms').deleteMany({});
-  await db.collection('chat_messages').deleteMany({});
   const room1 = {
     id: uuidv4(), participants: [clientUser.id, proUsers[0].id],
     leadId: leads[0].id, lastMessage: 'See you then! I will bring all the parts.', lastMessageAt: new Date(Date.now() - 3600000),
@@ -437,8 +422,6 @@ export async function seedDatabase(db) {
   await db.collection('chat_messages').insertMany(msgDocs);
 
   // Forum posts
-  await db.collection('forum_posts').deleteMany({});
-  await db.collection('forum_comments').deleteMany({});
   const forumPosts = [
     { authorId: proUsers[0].id, authorName: 'Marcus Atlas', authorRole: 'pro', industry: 'tips', title: 'How to extend the life of your water heater', body: 'Most homeowners don\'t realize that flushing your water heater annually can double its lifespan. Here\'s how to do it safely...\n\n1. Turn off the power/gas supply\n2. Connect a garden hose to the drain valve\n3. Flush until water runs clear\n4. Close valve, refill, restore power\n\nThis simple 30-minute task can save you $800-$1,500 in premature replacement.', likes: [clientUser.id], commentCount: 1, isPinned: true },
     { authorId: proUsers[1].id, authorName: 'Lena Park', authorRole: 'pro', industry: 'tips', title: 'Signs your electrical panel needs upgrading', body: 'An outdated electrical panel is a fire hazard. Watch for these warning signs:\n\n- Breakers that trip frequently\n- Flickering lights\n- Burning smell from panel\n- Using many extension cords\n- Panel is older than 25 years\n\nA modern 200-amp panel typically costs $1,500-$3,000 installed. Worth every penny for safety.' , likes: [], commentCount: 0, isPinned: false },
@@ -459,7 +442,6 @@ export async function seedDatabase(db) {
   ]);
 
   // Notifications for client
-  await db.collection('notifications').deleteMany({});
   await db.collection('notifications').insertMany([
     { id: uuidv4(), userId: clientUser.id, type: 'message', title: 'New message from Marcus Atlas', body: 'See you then! I will bring all the parts.', link: `/chat?room=${room1.id}`, read: false, createdAt: new Date(Date.now() - 3600000) },
     { id: uuidv4(), userId: clientUser.id, type: 'appointment', title: 'Appointment confirmed', body: 'Your plumbing appointment on Saturday 8AM is confirmed with Atlas Plumbing Co.', link: '/client/dashboard?tab=appointments', read: false, createdAt: new Date(Date.now() - 7200000) },
@@ -468,7 +450,6 @@ export async function seedDatabase(db) {
   ]);
 
   // Disputes sample
-  await db.collection('disputes').deleteMany({});
   await db.collection('disputes').insertOne({
     id: uuidv4(), clientId: clientUser.id, proId: null, leadId: null,
     subject: 'Contractor abandoned mid-project',
@@ -476,5 +457,7 @@ export async function seedDatabase(db) {
     status: 'open', resolution: '', createdAt: new Date(Date.now() - 3 * 86400000)
   });
 
+  await db.collection('settings').insertOne(initialSettings);
+  await db.collection('demo_initialization').updateOne({_id:'initial-demo-seed',state:'initializing'},{$set:{state:'completed',completedAt:new Date()}});
   return { ok: true };
 }

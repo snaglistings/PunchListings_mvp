@@ -109,6 +109,22 @@ async def settle_reversal(D,txn):
             raise PaymentConflict("Original grant not verified")
         old=p.get("reversalSettlements",{}).get(key)
         state=old or {"version":0,"target":0,"deducted":0,"liability":0,"journal":[]}
+        journal=state.get("journal")
+        if (not isinstance(journal,list) or type(state.get("version"))!=int or state["version"]!=len(journal)
+            or any(not isinstance(entry,dict) or entry.get("version")!=n for n,entry in enumerate(journal,1))
+            or (journal and (journal[-1].get("target")!=state.get("target") or journal[-1].get("liability")!=state.get("liability")))
+            or (not journal and any(state.get(k)!=0 for k in ("target","deducted","liability")))):
+            raise PaymentConflict("Reversal journal requires reconciliation")
+        # Durable receipts from a version beyond the retained journal indicate
+        # lost accounting evidence, not permission to deduct a second time.
+        allowed=["reversal:"+key+":"+str(entry["version"]) for entry in journal]
+        receipt=await D["credits_transactions"].find_one({"sessionId":sid,"type":"stripe_reversal","_id":{"$nin":allowed}},{"_id":1})
+        if receipt:
+            # Another worker may have advanced the journal since our read.
+            latest=await profiles.find_one(q,{path:1})
+            if latest and latest.get("reversalSettlements",{}).get(key)!=old:
+                continue
+            raise PaymentConflict("Reversal journal missing retained receipt evidence")
         # Complete every journal record before advancing; deterministic IDs
         # make lost acknowledgements and multiple workers harmless.
         for entry in state["journal"]:

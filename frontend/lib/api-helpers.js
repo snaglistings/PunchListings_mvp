@@ -13,7 +13,8 @@ export async function db() {
   assertRuntime('Database initialization');
   const d = await getDb();
   const count = await d.collection('settings').countDocuments();
-  if (count === 0) {
+  if (seedPromise) await seedPromise;
+  else if (count === 0) {
     if (!seedPromise) seedPromise = seedDatabase(d).finally(() => { seedPromise = null; });
     await seedPromise;
   }
