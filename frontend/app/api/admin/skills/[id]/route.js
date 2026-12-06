@@ -39,15 +39,8 @@ export async function PATCH(req, { params }) {
       $set.slug = slug;
     }
 
-    // move-between: change the parent service
-    if (body.serviceSlug !== undefined && body.serviceSlug !== current.serviceSlug) {
-      const svc = await D.collection('services').findOne({ slug: body.serviceSlug });
-      if (!svc) return json({ error: `service '${body.serviceSlug}' not found` }, 422);
-      $set.serviceSlug = svc.slug;
-      $set.serviceId = svc.id;
-      $set.industrySlug = svc.industrySlug;
-      $set.industryId = svc.industryId ?? null;
-    }
+    // Do not move an established skill to a different trade; preserve historical identity.
+    if(body.serviceSlug!==undefined&&body.serviceSlug!==current.serviceSlug)return json({error:'Create a new skill under the new trade; preserve existing associations'},409);
 
     if (Object.keys($set).length === 1) return json({ error: 'no changes' }, 400);
     await D.collection('skills').updateOne({ id }, { $set });
@@ -67,15 +60,8 @@ export async function DELETE(req, { params }) {
     if (!actor) return json({ error: 'forbidden' }, 403);
     const hard = new URL(req.url).searchParams.get('hard') === '1';
 
-    if (hard) {
-      await D.collection('skills').deleteOne({ id });
-      await D.collection('pro_skills').deleteMany({ skillId: id }).catch(() => {});
-      // scrub the id from every pro's denormalised skillIds array so no profile
-      // keeps a dangling reference to a skill that no longer exists
-      await D.collection('pro_profiles').updateMany({ skillIds: id }, { $pull: { skillIds: id } }).catch(() => {});
-    } else {
-      await D.collection('skills').updateOne({ id }, { $set: { active: false, deletedAt: new Date(), updatedAt: new Date() } });
-    }
+    if(hard)return json({error:'Historical skill references must be retained; deactivate instead'},409);
+    await D.collection('skills').updateOne({id},{$set:{active:false,deletedAt:new Date(),updatedAt:new Date()}});
     invalidateTaxonomyCache();
     await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: hard ? 'skills.delete.hard' : 'skills.delete',
       target: { type: 'skill', id }, ip: ipFromReq(req), ua: req.headers.get('user-agent') });

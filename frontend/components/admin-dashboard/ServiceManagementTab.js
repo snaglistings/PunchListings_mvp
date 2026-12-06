@@ -216,7 +216,7 @@ export default function ServiceManagementTab({ adminId }) {
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />Refresh
           </Button>
           <Button size="sm" className="btn-primary" onClick={openSvcCreate} data-testid="services-add-btn">
-            <Plus className="h-3.5 w-3.5 mr-1.5" />Add service
+            <Plus className="h-3.5 w-3.5 mr-1.5" />Add Trade
           </Button>
         </div>
       </div>
@@ -227,7 +227,7 @@ export default function ServiceManagementTab({ adminId }) {
           {Array(6).fill(0).map((_, i) => <Card key={i} className="p-4 h-28 animate-pulse bg-muted/40" />)}
         </div>
       ) : Object.keys(grouped).length === 0 ? (
-        <div className="text-center py-12 text-muted-foreground text-sm">No services found</div>
+        <div className="text-center py-12 text-muted-foreground text-sm">No Trades found</div>
       ) : (
         <div className="space-y-4">
           {Object.entries(grouped).map(([catSlug, list]) => {
@@ -279,7 +279,7 @@ export default function ServiceManagementTab({ adminId }) {
       {/* ── SERVICE DIALOG ────────────────────────────────────────────── */}
       <Dialog open={svcOpen} onOpenChange={v => !v && setSvcOpen(false)}>
         <DialogContent data-testid="service-dialog">
-          <DialogHeader><DialogTitle>{svcEditing ? 'Edit service' : 'Add service'}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{svcEditing ? 'Edit Trade' : 'Add Trade'}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -318,7 +318,7 @@ export default function ServiceManagementTab({ adminId }) {
           <DialogFooter>
             <Button variant="outline" onClick={() => setSvcOpen(false)}>Cancel</Button>
             <Button className="btn-primary" onClick={saveSvc} disabled={svcSaving} data-testid="service-save-btn">
-              {svcSaving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}{svcEditing ? 'Save changes' : 'Create service'}
+              {svcSaving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}{svcEditing ? 'Save changes' : 'Create Trade'}
             </Button>
           </DialogFooter>
         </DialogContent>

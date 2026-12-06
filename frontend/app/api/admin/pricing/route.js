@@ -1,3 +1,4 @@
+import {loadCatalog,validCost,CatalogError} from '@/lib/trade-catalog.mjs';
 /**
  * GET  /api/admin/pricing            — risk-pricing matrix across services × top ZIPs
  * POST /api/admin/pricing/override   — set/clear a manual price override
@@ -59,7 +60,7 @@ export async function GET(req) {
       overrides: overrides.map(({ _id, ...o }) => o),
       generatedAt: new Date().toISOString(),
     });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({error:err instanceof CatalogError?err.message:'Pricing unavailable'},err instanceof CatalogError?422:503); }
 }
 
 export async function POST(req) {
@@ -69,12 +70,16 @@ export async function POST(req) {
     if (!actor) return json({ error: 'forbidden' }, 403);
 
     const body = await req.json();
-    const { serviceSlug = null, zip = null, creditCost, note = '', remove = false } = body;
-    if (!remove && (typeof creditCost !== 'number' || creditCost < 1)) {
+    const { serviceSlug = null, skillId = null, zip = null, creditCost, note = '', remove = false } = body;
+    const catalog=await loadCatalog(D),trade=catalog.trade(body.tradeId??serviceSlug,true);
+    if(serviceSlug&&serviceSlug!==trade.slug)return json({error:'Conflicting trade identifier'},422);
+    if(skillId&&catalog.skill(skillId).tradeId!==trade.id)return json({error:'Skill does not belong to trade'},422);
+    if(zip!==null&&!/^\d{5}$/.test(zip))return json({error:'Invalid ZIP'},422);
+    if (!remove && !validCost(creditCost)) {
       return json({ error: 'creditCost must be a positive number' }, 400);
     }
 
-    const filter = { serviceSlug: serviceSlug || null, zip: zip || null };
+    const filter = { $or:[{tradeId:trade.id},{tradeId:null,serviceSlug:trade.slug}],skillId,zip:zip||null };
 
     if (remove) {
       await D.collection('pricing_overrides').updateMany(filter, { $set: { active: false, removedAt: new Date(), removedBy: actor.id } });
@@ -82,11 +87,13 @@ export async function POST(req) {
       return json({ ok: true, removed: true });
     }
 
-    const existing = await D.collection('pricing_overrides').findOne({ ...filter, active: true });
+    const matches=await D.collection('pricing_overrides').find({...filter,active:true}).limit(2).toArray();
+    if(matches.length>1)return json({error:'Duplicate pricing rules require reconciliation'},409);
+    const existing=matches[0];
     if (existing) {
       await D.collection('pricing_overrides').updateOne(
-        { id: existing.id },
-        { $set: { creditCost, note, updatedAt: new Date(), adminId: actor.id } }
+        { _id:existing._id,id:existing.id,revision:existing.revision??null },
+        { $set: { creditCost, note, tradeId:trade.id,serviceSlug:trade.slug,skillId,updatedAt: new Date(), adminId: actor.id },$inc:{revision:1} }
       );
       await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: 'pricing.override.update', target: { type: 'pricing', id: existing.id }, before: { creditCost: existing.creditCost }, after: { creditCost }, ip: ipFromReq(req) });
       return json({ ok: true, updated: true, id: existing.id });
@@ -94,7 +101,7 @@ export async function POST(req) {
 
     const doc = {
       id: uuidv4(),
-      serviceSlug: serviceSlug || null,
+      tradeId:trade.id,skillId,revision:1,serviceSlug:trade.slug,
       zip:         zip || null,
       creditCost,
       note,
@@ -105,5 +112,5 @@ export async function POST(req) {
     await D.collection('pricing_overrides').insertOne(doc);
     await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: 'pricing.override.create', target: { type: 'pricing', id: doc.id }, after: doc, ip: ipFromReq(req) });
     return json({ ok: true, created: true, id: doc.id });
-  } catch (err) { return json({ error: err.message }, 500); }
+  } catch (err) { return json({error:err instanceof CatalogError?err.message:'Pricing unavailable'},err instanceof CatalogError?422:503); }
 }

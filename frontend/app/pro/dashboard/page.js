@@ -1,4 +1,6 @@
 'use client';
+import {matchesLeadFilter} from '@/lib/trade-catalog.mjs';
+
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -97,8 +99,7 @@ export default function ProDashboard() {
       bio: p.bio || '',
       hourlyRate: p.hourlyRate || 75,
       avatarUrl: p.avatarUrl || '',
-      industryId: p.industryId || null,
-      skillIds: Array.isArray(p.skillIds) ? p.skillIds : [],
+      qualifications:p.qualifications??[],
     });
     refresh(p, u);
     fetch('/api/services').then(r => r.json()).then(setServices);
@@ -201,39 +202,9 @@ export default function ProDashboard() {
   };
 
   const saveProfile = async () => {
-    const { industryId, skillIds, ...basics } = profileForm;
-
-    // 1) Save basic profile fields (bio, hourlyRate, avatarUrl, ...)
-    const res = await fetch('/api/pros/' + profile.id, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(basics),
-    });
-    if (!res.ok) { toast.error('Failed to save'); return; }
-    let data = await res.json();
-    let nextPro = data.pro;
-
-    // 2) Save industry + skills via PATCH (validates IDs server-side, syncs pro_skills)
-    const currentCatId   = profile.industryId || null;
-    const currentSkillIds = Array.isArray(profile.skillIds) ? profile.skillIds : [];
-    const skillsChanged =
-      currentSkillIds.length !== skillIds.length ||
-      currentSkillIds.some(id => !skillIds.includes(id));
-    if (industryId !== currentCatId || skillsChanged) {
-      const r2 = await fetch('/api/pros/' + profile.id, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ industryId, skillIds }),
-      });
-      if (!r2.ok) {
-        const err = await r2.json().catch(() => ({}));
-        toast.error(err.error || 'Failed to save industry/skills');
-        return;
-      }
-      const patchData = await r2.json();
-      nextPro = patchData.pro;
-    }
-
+    const res=await fetch('/api/pros/'+profile.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(profileForm)});
+    const data=await res.json();if(!res.ok){toast.error(data.error||'Failed to save');return}
+    const nextPro=data.pro;
     setProfile(nextPro);
     localStorage.setItem('pl_profile', JSON.stringify(nextPro));
     setProfileEdit(false);
@@ -450,7 +421,7 @@ export default function ProDashboard() {
               leads={leads}
             />
 
-            {leads.length === 0 ? (
+            {leads.filter(l=>matchesLeadFilter(l,profile.leadFilters)||(l.revealedBy??[]).includes(profile.id)).length === 0 ? (
               <Card className="p-12 text-center">
                 <Sparkles className="h-10 w-10 mx-auto mb-3 text-muted-foreground opacity-40" />
                 <p className="font-medium">No leads yet</p>
@@ -458,7 +429,7 @@ export default function ProDashboard() {
               </Card>
             ) : (
               <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {leads.map(l => {
+                {leads.filter(l=>matchesLeadFilter(l,profile.leadFilters)||(l.revealedBy??[]).includes(profile.id)).map(l => {
                   const revealed = (l.revealedBy || []).includes(profile.id);
                   const ageHrs = (Date.now() - new Date(l.createdAt).getTime()) / 3600000;
                   const isHot = ageHrs < 2;
@@ -941,8 +912,7 @@ export default function ProDashboard() {
                         bio: profile.bio || '',
                         hourlyRate: profile.hourlyRate || 75,
                         avatarUrl: profile.avatarUrl || '',
-                        industryId: profile.industryId || null,
-                        skillIds: Array.isArray(profile.skillIds) ? profile.skillIds : [],
+                        qualifications:profile.qualifications??[],
                         firstName: profile.firstName || '',
                         lastName: profile.lastName || '',
                         businessName: profile.businessName || '',
@@ -1062,12 +1032,12 @@ export default function ProDashboard() {
                   <div className="pt-2" data-testid="profile-industry-skills-section">
                     {profileEdit ? (
                       <IndustrySkillsEditor
-                        value={{ industryId: profileForm.industryId, skillIds: profileForm.skillIds }}
+                        value={{qualifications:profileForm.qualifications??[]}}
                         onChange={(next) => setProfileForm(f => ({ ...f, ...next }))}
                       />
                     ) : (
                       <IndustrySkillsEditor
-                        value={{ industryId: profile.industryId, skillIds: profile.skillIds || [] }}
+                        value={{qualifications:profile.qualifications??[]}}
                         readOnly
                       />
                     )}

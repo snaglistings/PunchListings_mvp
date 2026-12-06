@@ -1,19 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { seedDatabase } from '@/lib/seed';
+
 
 // Single-process guard against concurrent seed (Next.js dev server can
 // fire many parallel API requests on cold start; without this the seed
 // would race and insert duplicate industries/skills).
-let seedPromise = null;
-
 export async function db() {
-  const d = await getDb();
-  const count = await d.collection('settings').countDocuments();
-  if (count === 0) {
-    if (!seedPromise) seedPromise = seedDatabase(d).finally(() => { seedPromise = null; });
-    await seedPromise;
-  }
+  const d=await getDb();
+  if(!await d.collection('settings').findOne({id:'global'},{projection:{_id:1}}))throw Error('Database requires approved initialization');
   return d;
 }
 

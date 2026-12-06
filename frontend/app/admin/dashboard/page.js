@@ -21,6 +21,7 @@ import ModerationTab from '@/components/admin-dashboard/ModerationTab';
 import UsersTab from '@/components/admin-dashboard/UsersTab';
 import ServiceManagementTab from '@/components/admin-dashboard/ServiceManagementTab';
 import SkillManagementTab from '@/components/admin-dashboard/SkillManagementTab';
+import CreateLead from '@/components/admin-dashboard/CreateLead';
 import CreditAdminTab from '@/components/admin-dashboard/CreditAdminTab';
 import BroadcastTab from '@/components/admin-dashboard/BroadcastTab';
 import CmsTab from '@/components/admin-dashboard/CmsTab';
@@ -157,9 +158,9 @@ export default function AdminDashboard() {
             <TabsTrigger value="analytics">Analytics</TabsTrigger>
             <TabsTrigger value="branding">Branding</TabsTrigger>
             <TabsTrigger value="theme">Theme</TabsTrigger>
-            <TabsTrigger value="services" data-testid="admin-tab-services">Services</TabsTrigger>
-            <TabsTrigger value="skills" data-testid="admin-tab-skills">Skills</TabsTrigger>
-            <TabsTrigger value="leads">All Leads</TabsTrigger>
+            <TabsTrigger value="services" data-testid="admin-tab-services">Trades &amp; Skills</TabsTrigger>
+            
+            <TabsTrigger value="leads">Lead Management</TabsTrigger>
             <TabsTrigger value="users">Users</TabsTrigger>
             <TabsTrigger value="credits" data-testid="admin-tab-credits">Credits</TabsTrigger>
             <TabsTrigger value="guarantees" data-testid="admin-tab-guarantees">Guarantees</TabsTrigger>
@@ -361,6 +362,7 @@ export default function AdminDashboard() {
 
           {/* ALL LEADS */}
           <TabsContent value="leads" className="mt-4">
+            <CreateLead onCreated={lead=>setAllLeads(old=>[lead,...old])}/>
             <Card className="p-5 card-soft">
               <h3 className="font-semibold mb-3">All leads ({allLeads.length})</h3>
               <div className="space-y-2 max-h-[500px] overflow-auto">
@@ -409,11 +411,11 @@ export default function AdminDashboard() {
 
           {/* SERVICES */}
           <TabsContent value="services" className="mt-4" data-testid="admin-services">
-            <ServiceManagementTab adminId={user?.id} />
+            <ServiceManagementTab adminId={user?.id} /><div className="mt-6"><SkillManagementTab adminId={user?.id}/></div>
           </TabsContent>
 
           <TabsContent value="skills" className="mt-4" data-testid="admin-skills">
-            <SkillManagementTab adminId={user?.id} />
+            
           </TabsContent>
 
           {/* CREDITS ADMIN */}

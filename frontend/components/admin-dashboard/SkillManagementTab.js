@@ -66,7 +66,7 @@ export default function SkillManagementTab({ adminId }) {
 
   const save = async () => {
     if (!form.name.trim() || !form.slug.trim()) { toast.error('Name and slug are required'); return; }
-    if (!form.serviceSlug) { toast.error('Each skill must belong to a service'); return; }
+    if (!form.serviceSlug) { toast.error('Each Skill must belong to a Trade'); return; }
     setSaving(true);
     try {
       const url = editing ? `/api/admin/skills/${editing.id}` : '/api/admin/skills';
@@ -162,7 +162,7 @@ export default function SkillManagementTab({ adminId }) {
           <Select value={serviceFilter} onValueChange={setServiceFilter}>
             <SelectTrigger className="h-8 w-56 text-sm" data-testid="skills-service-filter"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All services</SelectItem>
+              <SelectItem value="all">All Trades</SelectItem>
               {services.map(s => <SelectItem key={s.id} value={s.slug}>{s.name}</SelectItem>)}
             </SelectContent>
           </Select>
