@@ -1,8 +1,15 @@
-import {ownsPro} from './core-integrity.mjs';
+import {ownedNoteProfile} from './note-ownership.mjs';
 import {clientOwnsDocument,visibleDocument} from './client-documents.mjs';
 export async function documentOwner(D,actor,doc){
  if(!doc||!actor||actor.role!=='pro')return null;
- return await D.collection('pro_profiles').findOne({id:doc.proId,userId:actor.id});
+ const ownership=await ownedNoteProfile(D,actor,doc.proId);
+ return ownership?.profile.id===doc.proId ? ownership.profile : null;
+}
+export async function uniqueDocument(D,kind,id){
+ if(!['quotes','invoices'].includes(kind)||typeof id!=='string'||!id.trim())return null;
+ const col=D.collection(kind),doc=await col.findOne({id});
+ if(!doc?._id||await col.findOne({id,_id:{$ne:doc._id}}))return null;
+ return doc;
 }
 export async function recipientFor(D,doc){
  if(doc.leadId){
@@ -39,7 +46,10 @@ export async function notifyDocument(D,userId,event){
  if(!userId)return false;
  try{await D.collection('notifications').updateOne({id:event.id},{$setOnInsert:{...event,userId,read:false,createdAt:new Date()}},{upsert:true});return true;}catch{return false;}
 }
-export const revisionFilter=doc=>({id:doc.id,proId:doc.proId,updatedAt:doc.updatedAt??null,status:doc.status??null,acceptedAt:doc.acceptedAt??null});
+export function revisionFilter(doc){
+ if(!doc?._id)throw Error('Missing document identity');
+ return {_id:doc._id,id:doc.id,proId:doc.proId,clientId:doc.clientId??null,leadId:doc.leadId??null,updatedAt:doc.updatedAt??null,status:doc.status??null,acceptedAt:doc.acceptedAt??null};
+}
 
 export function notificationEvent(userId,event){return userId?{...event,userId,read:false,createdAt:event.createdAt||new Date()}:null;}
 export async function flushDocumentNotifications(D,userId){

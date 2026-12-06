@@ -21,6 +21,7 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
         secret="whsec_isolated_"+uuid4().hex
         monkeypatch.setenv("STRIPE_API_KEY","sk_test_isolated")
         monkeypatch.setenv("STRIPE_WEBHOOK_SECRET",secret)
+        monkeypatch.setenv("APP_ORIGIN","https://fixture.test")
         monkeypatch.setattr(server,"get_mongo",lambda:D)
         async def policy(headers): return None
         monkeypatch.setattr(server,"policy_session",policy)
@@ -48,16 +49,39 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
             legacy_profile = await D["pro_profiles"].insert_one(
                 {"id": t["proId"], "userId": "legacy-other-owner", "credits": 87}
             )
-            await D["pro_profiles"].insert_one({"id":t["proId"],"userId":t["userId"],"credits":20})
+            owner_profile = await D["pro_profiles"].insert_one({"id":t["proId"],"userId":t["userId"],"credits":20})
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url="http://test") as h:
                 poll="/api/credits/checkout/status/"+t["sessionId"]
                 webhook="/api/webhook/stripe"
                 assert (await h.get(poll,headers=auth("other"))).status_code==404
                 assert not calls
+                created=[]
+                async def create(self, request):
+                    created.append(request)
+                    return SimpleNamespace(session_id="cs_test_new_"+i,url="https://fixture.test/checkout")
+                monkeypatch.setattr(StripeCheckout,"create_checkout_session",create)
+                checkout_body={"proId":t["proId"],"packageId":"starter","originUrl":"https://fixture.test"}
+                assert (await h.post("/api/credits/checkout",json=checkout_body,headers=auth(t["userId"]))).status_code==503
+                assert not created
                 owner_status = await h.get(poll, headers=auth(t["userId"]))
                 assert owner_status.status_code == 200
                 assert owner_status.json()["balance"] == 20
                 await D["pro_profiles"].delete_one({"_id": legacy_profile.inserted_id})
+                new_checkout=await h.post("/api/credits/checkout",json=checkout_body,headers=auth(t["userId"]))
+                assert new_checkout.status_code==200
+                assert len(created)==1
+                intent=await D["payment_transactions"].find_one({"sessionId":"cs_test_new_"+i})
+                assert intent["grantProfileDocumentId"]==owner_profile.inserted_id
+                await D["payment_transactions"].delete_one({"_id":intent["_id"]})
+                duplicate_session=await D["payment_transactions"].insert_one({**t,"_id":"duplicate_"+i})
+                before=len(calls)
+                assert (await h.get(poll,headers=auth(t["userId"]))).status_code==503
+                assert len(calls)==before
+                await D["payment_transactions"].delete_one({"_id":duplicate_session.inserted_id})
+                await D["payment_transactions"].update_one({"_id":i},{"$set":{"grantProfileDocumentId":legacy_profile.inserted_id}})
+                assert (await h.get(poll,headers=auth(t["userId"]))).status_code==404
+                assert len(calls)==before
+                await D["payment_transactions"].update_one({"_id":i},{"$unset":{"grantProfileDocumentId":""}})
                 assert (await h.post(webhook,content=b"{}")).status_code==400
                 assert (await h.post(webhook,content=b"{}",headers={"Stripe-Signature":"t=1,v1=bad"})).status_code==400
                 assert (await h.post(webhook,**signed("checkout.session.completed","unpaid",live=True))).status_code==400
@@ -78,7 +102,9 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                 duplicate = await D["pro_profiles"].insert_one(
                     {"id": t["proId"], "userId": t["userId"], "credits": 9}
                 )
+                before=len(calls)
                 ambiguous = await h.get(poll, headers=auth(t["userId"]))
+                assert len(calls)==before
                 assert ambiguous.status_code == 503
                 assert await D["credits_transactions"].count_documents({"proId": t["proId"]}) == 0
                 assert sorted(await D["pro_profiles"].distinct("credits", {"id": t["proId"]})) == [9, 20]

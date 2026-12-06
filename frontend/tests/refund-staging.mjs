@@ -132,7 +132,32 @@ try{
    assert.equal(await B.collection('credits_transactions').countDocuments({proId:p.id,type:'boost'}),1);
    assert.equal(await B.collection('notifications').countDocuments({userId:p.userId,type:'boost'}),1);
   }
-  console.log('PASS: isolated boost concurrency and four interrupted accounting stages');
+  // Duplicate identities must block debit and retain interrupted accounting evidence.
+  const guarded={id:'boost-guarded',userId:'boost-guarded-owner',credits:20};
+  await B.collection('pro_profiles').insertOne(guarded);
+  const dup=await B.collection('pro_profiles').insertOne({id:guarded.id,userId:'other-boost-owner',credits:40});
+  assert.equal((await purchaseBoost(B,guarded)).status,409);
+  assert.equal((await B.collection('pro_profiles').findOne({_id:guarded._id})).credits,20);
+  await B.collection('pro_profiles').deleteOne({_id:dup.insertedId});
+  const interrupted={collection(name){const c=B.collection(name);return new Proxy(c,{get(target,k){const v=target[k];if(typeof v!=='function')return v;if(name==='pro_profiles'&&k==='updateOne')return async(...args)=>{await v.apply(target,args);throw Error('lost debit acknowledgement');};return v.bind(target);}});}};
+  await assert.rejects(purchaseBoost(interrupted,guarded));
+  const held=await B.collection('pro_profiles').findOne({_id:guarded._id});
+  assert.equal(held.credits,10);assert.equal(held.boostAccountingPending.version,2);
+  assert.equal(String(held.boostAccountingPending.profileDocumentId),String(guarded._id));
+  const replacement=await B.collection('pro_profiles').insertOne({id:guarded.id,userId:guarded.userId,credits:99});
+  await reconcileBoosts(B);
+  assert.ok((await B.collection('pro_profiles').findOne({_id:guarded._id})).boostAccountingPending);
+  assert.equal((await B.collection('pro_profiles').findOne({_id:replacement.insertedId})).credits,99);
+  assert.equal(await B.collection('credits_transactions').countDocuments({proId:guarded.id,type:'boost'}),0);
+  await B.collection('pro_profiles').deleteOne({_id:replacement.insertedId});
+  await B.collection('pro_profiles').updateOne({_id:guarded._id},{$unset:{'boostAccountingPending.nextAttemptAt':1}});
+  await reconcileBoosts(B);await reconcileBoosts(B);
+  const finished=await B.collection('pro_profiles').findOne({_id:guarded._id});
+  const receipt=await B.collection('credits_transactions').findOne({proId:guarded.id,type:'boost'});
+  assert.equal(finished.credits,10);assert.equal(finished.boostAccountingPending,undefined);
+  assert.equal(String(receipt.profileDocumentId),String(guarded._id));assert.equal(receipt.userId,guarded.userId);
+  assert.equal(await B.collection('credits_transactions').countDocuments({proId:guarded.id,type:'boost'}),1);
+  console.log('PASS: isolated boost concurrency, four interrupted accounting stages, exact recipient and retained marker');
  }finally{await B.dropDatabase();}
  const L=client.db(dbName+'_lead_purchase_test');
  try{

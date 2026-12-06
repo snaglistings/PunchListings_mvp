@@ -1,6 +1,6 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
-import {documentOwner,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {uniqueDocument,documentOwner,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import {v4 as uuid} from 'uuid';
 export async function POST(req){
  try{
@@ -8,7 +8,7 @@ export async function POST(req){
  if(!actor)return json({error:'unauthorized'},401);
  const {kind,id,recipientEmail}=await req.json();
  if(!['quotes','invoices'].includes(kind)||typeof id!=='string')return json({error:'Invalid document'},400);
- const col=D.collection(kind),doc=await col.findOne({id});
+ const col=D.collection(kind),doc=await uniqueDocument(D,kind,id);
  const pro=await documentOwner(D,actor,doc);
  if(!pro)return json({error:'Document not found'},404);
  let recipient=await recipientFor(D,doc);

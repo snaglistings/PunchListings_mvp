@@ -1,7 +1,7 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {clientOwnsDocument,visibleDocument,canReview,clientDocument} from '@/lib/client-documents.mjs';
-import {notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {uniqueDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import {v4 as uuid} from 'uuid';
 export async function GET(req) {
   try {
@@ -32,7 +32,7 @@ export async function POST(req){
     if(!['quotes','invoices'].includes(kind)||typeof id!=='string'||!id||!['approve','modify'].includes(action))return json({error:'Invalid review action'},400);
     const note=typeof body.note==='string'?body.note.trim():'';
     if(action==='modify'&&(!note||note.length>2000))return json({error:'Enter a modification request (1–2000 characters)'},400);
-    const col=D.collection(kind),doc=await col.findOne({id});
+    const col=D.collection(kind),doc=await uniqueDocument(D,kind,id);
     const lead=doc?.leadId?await D.collection('leads').findOne({id:doc.leadId}):null;
     if(!clientOwnsDocument(actor,doc,lead)||!visibleDocument(doc,kind))return json({error:'Document not found'},404);
     if(!canReview(doc,kind))return json({error:'Document cannot be reviewed in its current state'},409);
@@ -43,7 +43,7 @@ export async function POST(req){
     if(action==='approve'){Object.assign(patch,{acceptedAt:now,acceptedBy:actor.id,acceptedByRole:'client'});if(kind==='quotes')patch.status='accepted';}
     const pro=await D.collection('pro_profiles').findOne({id:doc.proId});
     const notification=notificationEvent(pro?.userId,{id:event.id,type:kind==='quotes'?'quote':'invoice',title:action==='approve'?'Document accepted':'Document modification requested',body:(kind==='quotes'?'Estimate ':'Invoice ')+id.slice(0,8),link:'/pro/dashboard?tab='+kind});
-    const changed=await col.updateOne({id,proId:doc.proId,clientId:doc.clientId??null,leadId:doc.leadId??null,status:doc.status??null,updatedAt:doc.updatedAt??null,acceptedAt:null},{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
+    const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
     if(!changed.matchedCount)return json({error:'Document changed; refresh and review again'},409);
     let notified=false;
     if(notification){try{await flushDocumentNotifications(D,notification.userId);notified=true;}catch{}}

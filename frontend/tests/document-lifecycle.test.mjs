@@ -9,9 +9,9 @@ import * as integrity from '../lib/core-integrity.mjs';
 import * as share from '../lib/document-share.mjs';
 import * as amounts from '../lib/document-amounts.mjs';
 function database(){
- const data={users:[{id:'c',role:'client',email:'c@example.test',verifiedEmail:true},{id:'other',role:'client'}],pro_profiles:[{id:'p',userId:'u',businessName:'Test Pro'}],quotes:[],invoices:[],leads:[],notifications:[]};
+ const data={users:[{id:'c',role:'client',email:'c@example.test',verifiedEmail:true},{id:'other',role:'client'}],pro_profiles:[{_id:'profile-document',id:'p',userId:'u',businessName:'Test Pro'}],quotes:[],invoices:[],leads:[],notifications:[]};
  const eq=(a,b)=>a==null&&b==null||a instanceof Date&&b instanceof Date&&+a===+b||a===b;
- const match=(d,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(d,x)):k==='notificationOutbox.userId'?(d.notificationOutbox||[]).some(e=>e.userId===v):v&&typeof v==='object'&&'$in'in v?v.$in.includes(d[k]):eq(d[k],v));
+ const match=(d,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(d,x)):k==='notificationOutbox.userId'?(d.notificationOutbox||[]).some(e=>e.userId===v):v&&typeof v==='object'&&'$in'in v?v.$in.includes(d[k]):v&&typeof v==='object'&&'$ne'in v?!eq(d[k],v.$ne):eq(d[k],v));
  const clone=x=>structuredClone(x);
  let failNotifications=false;
  const db={collection(name){const rows=data[name]??(data[name]=[]);return {
@@ -102,4 +102,28 @@ test('homeowner detail excludes internal document metadata',async()=>{
  assert.equal(result.status,200);assert.equal(result.body.total,100);
  for(const key of ['shareTokenHash','notificationOutbox','clientEmail','proId','acceptedBy'])assert.equal(Object.hasOwn(result.body,key),false);
  assert.equal((await call('quotes/[id]','GET','other',undefined,id)).status,404);
+});
+
+test('duplicate document or professional identity denies private detail, review and sharing',async()=>{
+ const {call,data}=await setup();
+ const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]});
+ assert.equal(created.status,200);
+ const id=created.body.quote.id;
+ await call('pro/documents/deliver','POST','u',{kind:'quotes',id});
+ data.quotes.push({...structuredClone(data.quotes[0]),_id:'duplicate-doc'});
+ const before=structuredClone(data.quotes);
+ assert.equal((await call('quotes/[id]','GET','u',undefined,id)).status,404);
+ assert.equal((await call('quotes/[id]','PATCH','u',{notes:'edited'},id)).status,404);
+ assert.equal((await call('client/documents','POST','c',{kind:'quotes',id,action:'approve'})).status,404);
+ assert.equal((await call('pro/documents/share','POST','u',{kind:'quotes',id})).status,404);
+ assert.deepEqual(data.quotes,before);
+ data.quotes.pop();
+ data.pro_profiles.push({_id:'other-profile',id:'p',userId:'other'});
+ assert.equal((await call('quotes/[id]','GET','u',undefined,id)).status,404);
+ assert.equal((await call('quotes/[id]','PATCH','u',{notes:'edited'},id)).status,404);
+});
+test('revision predicate binds exact document, participant fields and revision',()=>{
+ const doc={_id:'doc',id:'logical',proId:'p',clientId:'c',leadId:'l',status:'sent',updatedAt:new Date(),acceptedAt:null};
+ assert.deepEqual(workflow.revisionFilter(doc),{_id:doc._id,id:doc.id,proId:'p',clientId:'c',leadId:'l',status:'sent',updatedAt:doc.updatedAt,acceptedAt:null});
+ assert.throws(()=>workflow.revisionFilter({...doc,_id:null}));
 });

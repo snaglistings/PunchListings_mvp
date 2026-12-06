@@ -191,6 +191,32 @@ async def list_packages():
     )
 
 
+async def owned_payment_profile(D, pro_id, user_id, *, new_checkout=False):
+    """Reject ambiguous recipients; preserve account-scoped legacy status access."""
+    if not isinstance(pro_id, str) or not pro_id.strip() or not isinstance(user_id, str) or not user_id.strip():
+        return None
+    query = {"id": pro_id}
+    if not new_checkout:
+        query["userId"] = user_id
+    rows = await D["pro_profiles"].find(query).limit(2).to_list(length=2)
+    if len(rows) > 1:
+        raise PaymentConflict("Ambiguous payment recipient")
+    return rows[0] if rows and rows[0].get("userId") == user_id else None
+
+
+async def owned_status_transaction(D, session_id, user_id):
+    rows = await D["payment_transactions"].find({"sessionId": session_id}).limit(2).to_list(length=2)
+    if len(rows) > 1:
+        raise PaymentConflict("Ambiguous payment session")
+    if not rows or rows[0].get("userId") != user_id:
+        return None, None
+    txn = rows[0]
+    profile = await owned_payment_profile(D, txn.get("proId"), user_id)
+    if not profile or ("grantProfileDocumentId" in txn and txn["grantProfileDocumentId"] != profile["_id"]):
+        return None, None
+    return txn, profile
+
+
 # ── Stripe: create checkout session ─────────────────────────────────────────
 @app.post("/api/credits/checkout")
 async def create_checkout(request: Request):
@@ -207,7 +233,8 @@ async def create_checkout(request: Request):
             return Response(content='{"error":"Invalid checkout request"}',status_code=400,media_type="application/json")
         coupon_code = raw_coupon.strip().upper()
 
-        profile = await get_mongo()["pro_profiles"].find_one({"id": pro_id, "userId": actor["sub"]})
+        D = get_mongo()
+        profile = await owned_payment_profile(D, pro_id, actor["sub"], new_checkout=True)
         if not profile:
             return Response(content='{"error":"profile not owned by account"}', status_code=403, media_type="application/json")
 
@@ -258,6 +285,7 @@ async def create_checkout(request: Request):
             "credits":pkg["credits"],"amount":pkg["amount"],"currency":"usd",
             "status":"preparing","paymentStatus":"unpaid","couponCode":coupon_code or None,
             "couponSnapshot":coupon_snapshot,"userId":actor["sub"],
+            "grantProfileDocumentId":profile["_id"],
             "amountCents":round(pkg["amount"]*100),"liveMode":stripe_key.startswith("sk_live_"),
             "fulfillmentVersion":1,"reversalPolicyVersion":1,"fulfillmentState":"unverified","couponApplied":False,
             "createdAt":datetime.now(UTC),"updatedAt":datetime.now(UTC),
@@ -312,8 +340,8 @@ async def checkout_status(request: Request, session_id: str):
         if not actor or actor.get("role") != "pro":
             return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
         D = get_mongo()
-        txn = await D["payment_transactions"].find_one({"sessionId": session_id})
-        if not txn or txn.get("userId")!=actor["sub"] or not await D["pro_profiles"].find_one({"id": txn["proId"], "userId": actor["sub"]}):
+        txn, profile = await owned_status_transaction(D, session_id, actor["sub"])
+        if not txn:
             return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         sc = StripeCheckout(api_key=stripe_key, webhook_url="")
@@ -321,14 +349,26 @@ async def checkout_status(request: Request, session_id: str):
         validate_session_binding(txn,status)
 
         D = get_mongo()
-        txn = await D["payment_transactions"].find_one({"sessionId": session_id})
-        if not txn or txn.get("userId")!=actor["sub"] or not await D["pro_profiles"].find_one({"id":txn["proId"],"userId":actor["sub"]}):
+        fresh, current_profile = await owned_status_transaction(D, session_id, actor["sub"])
+        if not fresh or fresh["_id"] != txn["_id"] or current_profile["_id"] != profile["_id"]:
             return Response(content=_json.dumps({"error": "transaction not found"}), status_code=404, media_type="application/json")
+        txn = fresh
+        validate_session_binding(txn, status)
 
         if status.payment_status == "paid":
-            await fulfill_payment(D, txn, status)
+            # Bind legacy intents only after provider evidence validation, before settlement.
+            await D["payment_transactions"].update_one(
+                {"_id":txn["_id"],"sessionId":session_id,"proId":txn["proId"],"userId":actor["sub"],"grantProfileDocumentId":{"$exists":False}},
+                {"$set":{"grantProfileDocumentId":profile["_id"]}},
+            )
+            bound = await D["payment_transactions"].find_one({"_id":txn["_id"],"sessionId":session_id,"proId":txn["proId"],"userId":actor["sub"],"grantProfileDocumentId":profile["_id"]})
+            if not bound:
+                raise PaymentConflict("Payment recipient changed")
+            txn = await fulfill_payment(D, bound, status)
 
-        owner = {"id": txn["proId"], "userId": actor["sub"]}
+        owner = {"_id": profile["_id"], "id": txn["proId"], "userId": actor["sub"]}
+        if "grantProfileDocumentId" in txn and txn["grantProfileDocumentId"] != owner["_id"]:
+            raise PaymentConflict("Payment recipient changed")
         txn = await D["payment_transactions"].find_one(
             {"_id": txn["_id"], "sessionId": session_id, "proId": owner["id"], "userId": owner["userId"]},
             {"_id": 0, "grantProfileDocumentId": 0},

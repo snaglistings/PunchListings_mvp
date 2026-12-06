@@ -8,7 +8,7 @@ import {clientDocument} from '@/lib/client-documents.mjs';
  * Paid invoices are read-only — PATCH/DELETE 409.
  */
 import {getUserFromRequest} from '@/lib/jwt';
-import {documentOwner,canReadDocument,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {uniqueDocument,documentOwner,canReadDocument,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
 import { db, json, stripPwd, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -16,7 +16,7 @@ export async function GET(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
-    const inv = await D.collection('invoices').findOne({ id });
+    const inv = await uniqueDocument(D,'invoices',id);
     if (!inv) return json({ error: 'not found' }, 404);
     const actor=await getUserFromRequest(req,D);
     if(!await canReadDocument(D,actor,inv,'invoices'))return json({error:'not found'},404);
@@ -37,7 +37,7 @@ export async function PATCH(req, { params }) {
     const { id } = await params;
     const body = await req.json();
     const D = await db();
-    const existing = await D.collection('invoices').findOne({ id });
+    const existing = await uniqueDocument(D,'invoices',id);
     if (!existing) return json({ error: 'not found' }, 404);
     const actor=await getUserFromRequest(req,D);
     if(!await documentOwner(D,actor,existing))return json({error:'not found'},404);
@@ -72,7 +72,8 @@ export async function PATCH(req, { params }) {
       { $set: patch, $push: { history: historyEntry,...(notification?{notificationOutbox:notification}:{}) } }
     );
     if(!changed.matchedCount)return json({error:'Document changed; reload'},409);
-    const updated = await D.collection('invoices').findOne({ id });
+    const updated = await D.collection('invoices').findOne({_id:existing._id,id,proId:existing.proId});
+    if(!updated)return json({error:'Document changed; reload'},409);
     if(notification){try{await flushDocumentNotifications(D,notification.userId);}catch{}}
     return json({ ok: true, invoice: stripPwd(updated) });
   } catch (err) {
@@ -84,7 +85,7 @@ export async function DELETE(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
-    const inv = await D.collection('invoices').findOne({ id });
+    const inv = await uniqueDocument(D,'invoices',id);
     if (!inv) return json({ error: 'not found' }, 404);
     if(!await documentOwner(D,await getUserFromRequest(req,D),inv))return json({error:'not found'},404);
     if(inv.lastSentAt || inv.acceptedAt)return json({error:'Delivered documents cannot be deleted'},409);
