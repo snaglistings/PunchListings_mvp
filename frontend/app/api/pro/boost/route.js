@@ -1,6 +1,6 @@
 import { db, json } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
-import { ownedProfile } from '@/lib/core-integrity.mjs';
+import { ownedNoteProfile as ownedPrivateProfile } from '@/lib/note-ownership.mjs';
 import {BOOST_COST,BOOST_DAYS,purchaseBoost} from '@/lib/boost-ledger.mjs';
 
 // GET /api/pro/boost?proId=xxx
@@ -10,7 +10,8 @@ export async function GET(req) {
     const proId = searchParams.get('proId');
     if (typeof proId!=='string'||!proId||proId.length>128) return json({ error: 'Invalid proId' }, 400);
     const D = await db();
-    const pro = await ownedProfile(D,await getUserFromRequest(req,D),proId);
+    const ownership = await ownedPrivateProfile(D,await getUserFromRequest(req,D),proId);
+    const pro = ownership?.profile;
     if (!pro) return json({ error: 'pro not found' }, 404);
     const boost = pro.boostOrder || null;
     const active = !!(boost && new Date(boost.expiresAt) > new Date());
@@ -28,7 +29,8 @@ export async function POST(req) {
     const { proId } = body;
     if (typeof proId!=='string'||!proId||proId.length>128) return json({ error: 'Invalid proId' }, 400);
     const D = await db();
-    const pro = await ownedProfile(D,await getUserFromRequest(req,D),proId);
+    const ownership = await ownedPrivateProfile(D,await getUserFromRequest(req,D),proId);
+    const pro = ownership?.profile;
     if (!pro) return json({ error: 'pro not found' }, 404);
 
     const r=await purchaseBoost(D,pro);
