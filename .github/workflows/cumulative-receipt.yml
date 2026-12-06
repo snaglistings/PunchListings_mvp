@@ -1,0 +1,38 @@
+name: Cumulative verified receipt outbox
+on:
+  push:
+    branches: [release/coordinated-production-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['42491:27017']
+    env:
+      DB_NAME: policy_staging_receipt_integration
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_receipt_integration
+      CONFIRM_ISOLATED_STAGING: 'true'
+      TRANSACTIONAL_EMAIL_ENABLED: 'false'
+      PAYMENT_RECEIPT_EMAIL_ENABLED: 'false'
+      RESEND_API_KEY: ''
+      STRIPE_API_KEY: ''
+      STRIPE_SECRET_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install pytest==8.3.5 motor==3.7.1 pymongo==4.13.2
+      - run: npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - run: python -m pytest backend/tests/test_payment_receipt_outbox.py backend/tests/test_payment_ledger.py -v
+      - run: node frontend/tests/payment-receipt-email-isolated.mjs

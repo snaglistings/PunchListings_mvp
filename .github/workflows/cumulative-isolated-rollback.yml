@@ -1,0 +1,41 @@
+name: Cumulative isolated rollback and outage recovery
+on:
+  push:
+    branches: [release/coordinated-production-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: isolated-rollback-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build candidate and pinned rollback revision
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/rollback-baseline" 7beb66370af6b8362474116fbf606d688b918a2f
+          python -m pip install -r backend/requirements.txt apscheduler httpx
+          for root in "$PWD" "$RUNNER_TEMP/rollback-baseline"; do
+            npm --prefix "$root/frontend" ci --legacy-peer-deps --no-audit --no-fund
+            JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(48))')" BACKEND_URL=http://127.0.0.1:8001 npm --prefix "$root/frontend" run build
+          done
+          docker pull mongo:7.0
+      - name: Exercise isolated rollback and outage recovery
+        env:
+          CONFIRM_ISOLATED_STAGING: 'true'
+        run: bash scripts/run-isolated-rollback.sh "$RUNNER_TEMP/rollback-baseline"
+      - name: Remove isolated Mongo container
+        if: always()
+        run: docker rm -f punchlistings-rollback-ci || true

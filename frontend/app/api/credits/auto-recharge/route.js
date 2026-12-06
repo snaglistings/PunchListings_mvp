@@ -1,4 +1,5 @@
 import {getUserFromRequest} from '@/lib/jwt';
+import {ownedProfile,exactProfileFilter} from '@/lib/core-integrity.mjs';
 /**
  * Stored recharge preferences. Automatic charging is disabled.
  *
@@ -15,11 +16,8 @@ const DEFAULTS = { enabled: false, threshold: 5, amount: 20, paymentMethodId: 'm
 
 async function ownedRechargeProfile(req, D, proId) {
   const actor = await getUserFromRequest(req, D);
-  if (actor?.role !== 'pro' || typeof actor.id !== 'string' || typeof proId !== 'string') return null;
-  return D.collection('pro_profiles').findOne(
-    { id: proId, userId: actor.id },
-    { projection: { _id: 1, id: 1, userId: 1, autoRecharge: 1 } }
-  );
+  const profile=await ownedProfile(D,actor,proId);
+  return profile?.id===proId?profile:null;
 }
 
 export async function GET(req) {
@@ -54,7 +52,7 @@ export async function POST(req) {
       updatedAt: new Date(),
     };
     const result = await D.collection('pro_profiles').updateOne(
-      { _id: pro._id, id: pro.id, userId: pro.userId },
+      exactProfileFilter(pro),
       { $set: { autoRecharge: next } }
     );
     if (!result.matchedCount) return json({ error: 'not found' }, 404);

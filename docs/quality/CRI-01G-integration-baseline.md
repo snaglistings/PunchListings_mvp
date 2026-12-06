@@ -19,3 +19,6 @@ PR #5 c01cf3dd is a verified descendant of pinned main (362 commits ahead, zero 
 
 ## Schema and marketplace increment
 Source PR #7 catalog/migration helpers and their focused regression tests imported without running migrations or replacing purchase/refund ledgers. PR #9 schema definition imported and extended for nine collections needed by corrective accounting/verification and receipt outbox. Correct session-index treatment of unassigned pre-provider intents; include skill in pricing override uniqueness. Static source coverage tests added. This is not a completed provisioner or actual staging write. Readiness and fixture integration, all dynamic references, browser/financial qualification remain open.
+
+## Qualified payment/notification source increment
+Calendar schema correction 29eb94e passed 47718119052. Import PR #11 qualified source f504923 and evidence-only efd85cf; preserve cumulative schema/catalog files, merge NCR evidence append-only. Do not import newer unqualified bff5a5c. New dedicated cumulative acceptance/rollback/receipt CI workflows only for this candidate branch, existing workflows unchanged. Results remain pending and cannot qualify missing packages.
