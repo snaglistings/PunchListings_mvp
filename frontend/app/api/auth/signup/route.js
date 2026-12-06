@@ -1,3 +1,4 @@
+import {currentPolicies,acceptancePatch,archivePolicies} from '@/lib/legal-policies.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
@@ -12,11 +13,16 @@ export async function POST(req) {
             firstName, lastName, phone } = body || {};
     // Only allow user-facing roles; never accept admin/subAdmin/moderator from the request body
     const ALLOWED_SIGNUP_ROLES = new Set(['pro', 'client']);
-    const requestedRole = (body?.role || '').toLowerCase();
+    const requestedRole = typeof body?.role==='string'?body.role.toLowerCase():'';
     const role = ALLOWED_SIGNUP_ROLES.has(requestedRole) ? requestedRole : 'client';
-    if (!email || !password) return NextResponse.json({ error: 'email and password required' }, { status: 400 });
+    if (typeof email!=='string'||!email.trim()||typeof password!=='string'||!password) return NextResponse.json({ error: 'email and password required' }, { status: 400 });
     if (password.length < 6) return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
     const D = await db();
+    const policies=await currentPolicies(D);
+    const now=new Date();
+    const acceptance=acceptancePatch(body.agreements,policies,now);
+    if(!acceptance)return NextResponse.json({error:'Review and accept all three current policies before signing up',code:'POLICY_ACCEPTANCE_REQUIRED'},{status:409});
+    await archivePolicies(D,policies);
     const exists = await D.collection('users').findOne({ email: email.toLowerCase() });
     if (exists) return NextResponse.json({ error: 'email already registered' }, { status: 409 });
 
@@ -26,8 +32,6 @@ export async function POST(req) {
       : (firstName || lastName || name || email);
 
     const id = uuidv4();
-    const { acceptedTos, acceptedPrivacy } = body;
-    const now = new Date();
     const user = {
       id, name: displayName, email: email.toLowerCase(),
       password: bcrypt.hashSync(password, 10), role,
@@ -35,9 +39,8 @@ export async function POST(req) {
       ...(lastName  ? { lastName  } : {}),
       ...(phone     ? { phone     } : {}),
       isModerator: false,
-      acceptedTos:        acceptedTos        ? { at: now, version: '2026-01-01' } : null,
-      acceptedPrivacy:    acceptedPrivacy    ? { at: now, version: '2026-01-01' } : null,
-      acceptedGuidelines: null,
+      ...acceptance,
+      policyAcceptanceHistory:policies.map(p=>({slug:p.slug,version:p.version,at:now})),
       createdAt: now
     };
     await D.collection('users').insertOne(user);

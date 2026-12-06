@@ -16,6 +16,7 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const { email, password, role } = body || {};
+    if(typeof email!=='string'||!email.trim()||typeof password!=='string'||!password)return NextResponse.json({error:'Email and password required'},{status:400});
     const D = await db();
     await ensureAuthIndexes(D);
 
@@ -39,7 +40,7 @@ export async function POST(req) {
     const hash = user?.password || DUMMY_HASH;
     const passwordOk = bcrypt.compareSync(password || '', hash);
 
-    const credentialsOk = !!user && passwordOk;
+    const credentialsOk = !!user && passwordOk && (user.status==null||user.status==='active');
     // Allow subAdmin and moderator users to login via the admin login page
     const ADMIN_ROLES = ['admin', 'subAdmin', 'moderator'];
     const roleOk = !role || (user && (user.role === role || (role === 'admin' && ADMIN_ROLES.includes(user.role))));
@@ -76,7 +77,7 @@ export async function POST(req) {
     const cleanUser = stripPwd(user);
     const cleanProfile = stripPwd(profile);
 
-    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken });
+    const res = NextResponse.json({ user: cleanUser, profile: cleanProfile, token: accessToken, refreshToken, policyAcceptanceRequired:false });
     const cookies = buildAuthCookies(accessToken, refreshToken);
     cookies.forEach((c) => res.headers.append('Set-Cookie', c));
     return res;

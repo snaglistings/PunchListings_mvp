@@ -1,0 +1,157 @@
+name: Registration-only consent release
+on:
+  push:
+    branches: [feature/registration-only-consent]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/app/api/auth/**'
+      - 'frontend/app/api/legal/**'
+      - 'frontend/app/api/tos/**'
+      - 'frontend/app/api/cms/**'
+      - 'frontend/components/AuthForm.js'
+      - 'frontend/components/PolicyGate.js'
+      - 'frontend/components/admin-dashboard/CmsTab.js'
+      - 'frontend/lib/legal-policies.mjs'
+      - 'frontend/lib/jwt.js'
+      - 'frontend/tests/registration-*.mjs'
+      - 'frontend/scripts/normalize-ci-lockfile.mjs'
+      - 'frontend/package-lock.json'
+      - 'frontend/package.json'
+      - 'frontend/next.config.js'
+      - 'frontend/app/layout.js'
+      - 'frontend/middleware.js'
+      - 'frontend/tests/legal-policies.test.mjs'
+      - '.github/workflows/registration-only-consent.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-vm-modules --test frontend/tests/legal-policies.test.mjs frontend/tests/registration-session.test.mjs frontend/tests/registration-lockfile.test.mjs
+  isolated-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 42491:27017
+    env:
+      DB_NAME: policy_staging_consent_release
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_consent_release
+      APP_ORIGIN: http://127.0.0.1:5000
+      BACKEND_URL: http://127.0.0.1:8001
+      NEXT_PUBLIC_BACKEND_URL: ''
+      CONFIRM_ISOLATED_STAGING: 'true'
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+      RESEND_API_KEY: ''
+      STRIPE_API_KEY: ''
+      STRIPE_SECRET_KEY: ''
+      STRIPE_WEBHOOK_SECRET: ''
+      TWILIO_AUTH_TOKEN: ''
+      OPENAI_API_KEY: ''
+      GOOGLE_AI_API_KEY: ''
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned application dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Main's lockfile contains Replit-local registry URLs that GitHub
+          # runners cannot resolve. Change only CI's working copy of public
+          # tarball URLs, preserving every pinned version and integrity hash.
+          node frontend/scripts/normalize-ci-lockfile.mjs frontend/package-lock.json
+          npm --prefix frontend ci --include=dev --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org || {
+            tail -n 100 "$(ls -t "$HOME"/.npm/_logs/*-debug-0.log | head -n 1)"
+            exit 1
+          }
+          git restore -- frontend/package-lock.json
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/consent-browser" playwright@1.58.2 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          ln -s "$RUNNER_TEMP/consent-browser/node_modules/playwright" frontend/node_modules/playwright
+          "$RUNNER_TEMP/consent-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run actual application integration and browser tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JWT_SECRET="$(node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))")"
+          export CONSENT_FIXTURE="$RUNNER_TEMP/consent-fixture.json"
+          cd frontend
+          # Compile with no reachable database, using the same isolation as the
+          # independent compilation job. The real browser gate exercises the
+          # compiled release, not on-demand development chunks.
+          NODE_ENV=production PUNCHLISTINGS_BUILD=1 \
+            MONGO_URL='mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1000' \
+            DB_NAME=__punchlistings_build_blocked__ npm run build
+          test -s .next/BUILD_ID
+          test "${PUNCHLISTINGS_BUILD:-}" != 1
+          export NODE_ENV=production
+          node tests/registration-release.integration.mjs --prepare
+          npm run start -- --hostname 127.0.0.1 --port 5000 > "$RUNNER_TEMP/consent-app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; tail -n 150 "$RUNNER_TEMP/consent-app.log"' EXIT
+          for i in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 "$APP_ORIGIN/api/legal" >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent --max-time 30 "$APP_ORIGIN/api/legal" >/dev/null
+          echo "PASS isolated application startup and legal endpoint readiness"
+          node tests/registration-release.integration.mjs
+  production-compilation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_ENV: production
+      PUNCHLISTINGS_BUILD: '1'
+      MONGO_URL: mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1000
+      DB_NAME: __punchlistings_build_blocked__
+      BACKEND_URL: http://127.0.0.1:8001
+      NEXT_PUBLIC_BACKEND_URL: ''
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+      RESEND_API_KEY: ''
+      STRIPE_API_KEY: ''
+      STRIPE_SECRET_KEY: ''
+      STRIPE_WEBHOOK_SECRET: ''
+      TWILIO_AUTH_TOKEN: ''
+      OPENAI_API_KEY: ''
+      GOOGLE_AI_API_KEY: ''
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned build dependencies
+        run: |
+          node frontend/scripts/normalize-ci-lockfile.mjs frontend/package-lock.json
+          npm --prefix frontend ci --include=dev --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org
+          git restore -- frontend/package-lock.json
+      - name: Compile actual production frontend with no database or live providers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JWT_SECRET="$(node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))")"
+          npm --prefix frontend run build
+          test -s frontend/.next/BUILD_ID
+          echo "PASS production compilation"
