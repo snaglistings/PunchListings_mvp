@@ -7,6 +7,16 @@ from coupon_ledger import fulfill_coupon, release_reservation
 class PaymentConflict(Exception):
     pass
 
+async def unique_payment_session(D, session_id):
+    """Resolve provider session identity without choosing an arbitrary historical duplicate."""
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise PaymentConflict("Invalid payment session")
+    rows = await D["payment_transactions"].find({"sessionId": session_id}).limit(2).to_list(length=2)
+    if len(rows) > 1:
+        raise PaymentConflict("Ambiguous payment session")
+    return rows[0] if rows else None
+
+
 def validate_session_binding(txn, evidence):
     expected = {"internalId":txn["id"], "proId":txn["proId"], "packageId":txn["packageId"], "credits":str(txn["credits"]), "userId":txn["userId"]}
     snap=txn.get("couponSnapshot") or {}

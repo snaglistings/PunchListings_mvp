@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateSchedule,generateOccurrence} from '../lib/recurring-invoice.mjs';
 const totals=({lineItems,markup,tax})=>{const subtotal=lineItems.reduce((s,i)=>s+i.qty*i.unitPrice,0),markupAmt=subtotal*markup/100,taxAmt=(subtotal+markupAmt)*tax/100;return {subtotal,markupAmt,taxAmt,total:subtotal+markupAmt+taxAmt};};
-const original={id:'schedule',proId:'pro',clientName:'Test',frequency:'monthly',active:true,nextDueDate:'2026-12-01T00:00:00.000Z',lineItems:[{qty:2,unitPrice:100}],markup:10,tax:5};
+const original={_id:'schedule-db',id:'schedule',proId:'pro',clientName:'Test',frequency:'monthly',active:true,nextDueDate:'2026-12-01T00:00:00.000Z',lineItems:[{qty:2,unitPrice:100}],markup:10,tax:5};
 function fixture(){
  let s=structuredClone(original),fail=false;const invoices=new Map();
  const get=(o,k)=>k.split('.').reduce((v,x)=>v?.[x],o);
@@ -32,4 +32,11 @@ test('interrupted generation resumes durable occurrence without duplicate',async
 });
 test('inactive schedule does not generate',async()=>{
  const f=fixture();await assert.rejects(generateOccurrence(f.D,{...original,active:false},totals));assert.equal(f.invoices.size,0);
+});
+
+test('stale or missing schedule document identity cannot claim a recurring invoice',async()=>{
+ const f=fixture();
+ assert.equal(await generateOccurrence(f.D,{...f.schedule(),_id:'other-document'},totals),null);
+ await assert.rejects(generateOccurrence(f.D,{...f.schedule(),_id:null},totals),/Missing schedule/);
+ assert.equal(f.invoices.size,0);assert.equal(f.schedule().pendingGeneration,undefined);
 });

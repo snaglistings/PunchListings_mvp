@@ -15,7 +15,8 @@ export async function financialDiscrepancies(D,limit=50){
  const groups=[
  ['payment_transactions','sessionId'],['payment_transactions','id'],['credits_transactions','id'],
  ['pro_profiles','id'],['pro_profiles','userId'],['coupons','code'],['refund_decisions','id'],
- ['admin_credit_adjustments','operationId'],['leads','id']
+ ['admin_credit_adjustments','operationId'],['leads','id'],
+ ['quotes','id'],['invoices','id'],['estimate_templates','id'],['recurring_invoices','id']
  ];
  const indexReview=[];
  for(const [collection,field] of groups){
@@ -50,7 +51,9 @@ export async function financialDiscrepancies(D,limit=50){
    }
    if(kind==='payment'){
     const k=createHash('sha256').update(r.sessionId).digest('hex');
-    if (r.grantProfileDocumentId != null) {
+    if (r.grantProfileDocumentId == null) {
+     findings.push({kind:'unbound_payment_recipient',collection,record:String(r._id),proId:r.proId});
+    } else {
      const owner = {_id:r.grantProfileDocumentId, id:r.proId, userId:r.userId};
      const projection = {[`paymentGrants.${k}`]:1, [`couponGrants.${k}`]:1};
      const profile = await D.collection('pro_profiles').findOne(owner, {projection});

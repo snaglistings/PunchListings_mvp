@@ -5,8 +5,14 @@ export async function documentOwner(D,actor,doc){
  const ownership=await ownedNoteProfile(D,actor,doc.proId);
  return ownership?.profile.id===doc.proId ? ownership.profile : null;
 }
+// Resolve the authenticated professional from an explicit canonical or legacy key.
+export async function documentProfile(D,actor,requested){
+ if(actor?.role!=='pro'||typeof actor.id!=='string'||!actor.id.trim()||typeof requested!=='string'||!requested.trim())return null;
+ const ownership=await ownedNoteProfile(D,actor,requested);
+ return ownership?.profile??null;
+}
 export async function uniqueDocument(D,kind,id){
- if(!['quotes','invoices'].includes(kind)||typeof id!=='string'||!id.trim())return null;
+ if(!['quotes','invoices','estimate_templates','recurring_invoices'].includes(kind)||typeof id!=='string'||!id.trim())return null;
  const col=D.collection(kind),doc=await col.findOne({id});
  if(!doc?._id||await col.findOne({id,_id:{$ne:doc._id}}))return null;
  return doc;

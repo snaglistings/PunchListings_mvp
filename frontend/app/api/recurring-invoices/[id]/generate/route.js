@@ -1,11 +1,11 @@
 import {getUserFromRequest} from '@/lib/jwt';
-import {documentOwner} from '@/lib/document-workflow.mjs';
+import {uniqueDocument,documentOwner} from '@/lib/document-workflow.mjs';
 import {db,json,quoteTotals} from '@/lib/api-helpers';
 import {generateOccurrence,validateSchedule} from '@/lib/recurring-invoice.mjs';
 export async function POST(req,{params}){
  try{
   const {id}=await params,D=await db();
-  const s=await D.collection('recurring_invoices').findOne({id});
+  const s=await uniqueDocument(D,'recurring_invoices',id);
   if(!await documentOwner(D,await getUserFromRequest(req,D),s))return json({error:'not found'},404);
   const body=await req.json().catch(()=>({}));
   // The caller must specify the occurrence it intends to generate.

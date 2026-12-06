@@ -1,6 +1,6 @@
 import {documentAmounts} from '@/lib/document-amounts.mjs';
 import {getUserFromRequest} from '@/lib/jwt';
-import {ownedProfile} from '@/lib/core-integrity.mjs';
+import {documentProfile,uniqueDocument} from '@/lib/document-workflow.mjs';
 import { db, json, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -14,7 +14,7 @@ export async function POST(req) {
       return json({ error: 'proId and clients[] required' }, 400);
     }
     const D = await db();
-    const actor=await getUserFromRequest(req,D),pro=await ownedProfile(D,actor,proId);
+    const actor=await getUserFromRequest(req,D),pro=await documentProfile(D,actor,proId);
     if(!pro)return json({error:'forbidden'},403);
 
     let lineItems = body.lineItems || [];
@@ -24,8 +24,8 @@ export async function POST(req) {
 
     if (templateId) {
       if(typeof templateId !== 'string')return json({error:'Invalid template'},400);
-      const tpl = await D.collection('estimate_templates').findOne({ id: templateId,proId:pro.id });
-      if (!tpl) return json({ error: 'template not found' }, 404);
+      const tpl = await uniqueDocument(D,'estimate_templates',templateId);
+      if (!tpl || tpl.proId!==pro.id) return json({ error: 'template not found' }, 404);
       lineItems = tpl.lineItems || lineItems;
       markup = tpl.markup ?? markup;
       tax = tpl.tax ?? tax;

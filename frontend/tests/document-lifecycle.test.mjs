@@ -127,3 +127,23 @@ test('revision predicate binds exact document, participant fields and revision',
  assert.deepEqual(workflow.revisionFilter(doc),{_id:doc._id,id:doc.id,proId:'p',clientId:'c',leadId:'l',status:'sent',updatedAt:doc.updatedAt,acceptedAt:null});
  assert.throws(()=>workflow.revisionFilter({...doc,_id:null}));
 });
+
+test('alternate document mutations reject duplicated IDs and ambiguous professional listings or creation',async()=>{
+ const {call,data}=await setup();
+ for(const kind of ['quotes','invoices']){
+  const valid={proId:'p',lineItems:[{qty:1,unitPrice:100}]};
+  const created=await call(kind,'POST','u',valid);assert.equal(created.status,200);
+  const id=created.body[kind==='quotes'?'quote':'invoice'].id;
+  data[kind].push({...structuredClone(data[kind][0]),_id:'duplicate-'+kind});
+  const before=structuredClone(data[kind]);
+  for(const action of kind==='quotes'?['accept','convert']:['accept','pay','unpay']){
+   assert.equal((await call(kind+'/[id]/'+action,'POST','u',{},id)).status,404);
+  }
+  assert.deepEqual(data[kind],before);data[kind].pop();
+  data.pro_profiles.push({_id:'ambiguous-profile',id:'p',userId:'other'});
+  assert.equal((await call(kind,'GET','u')).status,403);
+  assert.equal((await call(kind,'POST','u',valid)).status,403);
+  data.pro_profiles.pop();
+  assert.equal((await call(kind,'GET','u')).status,200);
+ }
+});

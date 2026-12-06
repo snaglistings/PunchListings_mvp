@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {documentLinkOrigin} from '../lib/password-reset-origin.mjs';
-import {ownsPro} from '../lib/core-integrity.mjs';
+import * as workflow from '../lib/document-workflow.mjs';
 
 async function load(path, deps, env = {}) {
  const context = vm.createContext({process:{env},console:{log(){},error(){},warn(){}},Buffer,Date,URL,Request});
@@ -14,7 +14,7 @@ async function load(path, deps, env = {}) {
  });
  await module.evaluate(); return module.namespace;
 }
-async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https://example.test'){
+async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https://example.test', options={}){
  const logs=[],writes=[],calls=[];
  const configured=mode!=='missing';
  const email=await load('lib/email.js',{
@@ -27,12 +27,17 @@ async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https:
    return {data:{id:'fixture-message'}};
   }}}},
  },configured?{RESEND_API_KEY:'fixture-only',RESEND_FROM_EMAIL:'sender@example.test'}:{});
- const document={id:'doc',proId:'pro',clientName:'Test',total:100};
- const D={collection:name=>({findOne:async()=>name==='pro_profiles'?{id:'pro',userId:'owner',businessName:'Fixture'}:document,updateOne:async(...args)=>writes.push(args)})};
+ const document={_id:'doc-db',id:'doc',proId:'pro',clientName:'Test',total:100};
+ const profile={_id:'pro-db',id:'pro',userId:'owner',businessName:'Fixture'};
+ const D={collection:name=>({findOne:async q=>{
+  if(q._id?.$ne)return name==='pro_profiles'?(options.duplicateProfile?{...profile,_id:'other-pro'}:null):(options.duplicateDocument?{...document,_id:'other-doc'}:null);
+  if(name==='pro_profiles')return q.userId&&q.userId!==profile.userId?null:profile;
+  return document;
+ },updateOne:async(...args)=>{writes.push(args);return {matchedCount:options.stale?0:1};}})};
  const api=await load('app/api/'+kind+'/[id]/send/route.js',{
   '@/lib/password-reset-origin.mjs':{documentLinkOrigin},
   '@/lib/jwt':{getUserFromRequest:async()=>actor},
-  '@/lib/core-integrity.mjs':{ownsPro},
+  '@/lib/document-workflow.mjs':workflow,
   '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status})},
   '@/lib/email':{sendEmail:mode==='utility-throws'?async()=>{throw Error('utility failure')}:email.sendEmail},
   '@/lib/sms':{sendSms:async()=>({sid:'fixture-sms',status:'queued',mock:true})},
@@ -61,4 +66,19 @@ for(const kind of ['invoices','quotes']){
 for(const kind of ['invoices','quotes']){
  test(kind+' ignores untrusted host and protocol headers',async()=>{const f=await fixture(kind,'success');const res=await f.send('link');assert.equal(res.status,200);assert.match(res.body.shareUrl,/^https:\/\/example\.test\/share\//);});
  test(kind+' fails closed without configured origin',async()=>{const f=await fixture(kind,'success',{id:'owner',role:'pro'},'');assert.equal((await f.send()).status,503);assert.equal(f.calls.length,0);assert.equal(f.writes.length,0);});
+}
+
+for(const kind of ['invoices','quotes']){
+ test(kind+' ambiguous record or profile blocks delivery before provider invocation',async()=>{
+  for(const options of [{duplicateDocument:true},{duplicateProfile:true}]){
+   const f=await fixture(kind,'success',{id:'owner',role:'pro'},'https://example.test',options);
+   assert.ok([403,404].includes((await f.send()).status));
+   assert.equal(f.calls.length,0);assert.equal(f.writes.length,0);
+  }
+ });
+ test(kind+' stale delivery history is not reported as success',async()=>{
+  const f=await fixture(kind,'success',{id:'owner',role:'pro'},'https://example.test',{stale:true});
+  assert.equal((await f.send()).status,409);assert.equal(f.calls.length,1);
+  assert.equal(f.writes[0][0]._id,'doc-db');assert.equal(f.writes[0][0].proId,'pro');
+ });
 }

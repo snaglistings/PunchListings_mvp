@@ -2,13 +2,13 @@
 from datetime import datetime, UTC, timedelta
 from hashlib import sha256
 from pymongo.errors import DuplicateKeyError
-from payment_ledger import PaymentConflict
+from payment_ledger import PaymentConflict, unique_payment_session
 
 async def record_reversal(D,event,evidence):
     # Historical purchases are review-only. New policy-versioned purchases can settle.
     if not event.event_id or evidence["objectId"]!=event.object_id or evidence["liveMode"] is not event.livemode:
         raise PaymentConflict("Reversal event mismatch")
-    txn=await D["payment_transactions"].find_one({"sessionId":evidence["sessionId"]})
+    txn=await unique_payment_session(D,evidence["sessionId"])
     if not txn or txn.get("fulfillmentVersion")!=1:
         raise PaymentConflict("Reversal requires payment reconciliation")
     expected={"internalId":txn["id"],"userId":txn["userId"],"proId":txn["proId"],"packageId":txn["packageId"],"credits":str(txn["credits"])}
@@ -151,7 +151,7 @@ async def reconcile_reversals(D):
     rows=await D["payment_reversal_events"].find({"settlementPolicyVersion":1,"settlementCheckedAt":{"$exists":False},"$or":[{"settlementNextAt":{"$exists":False}},{"settlementNextAt":{"$lte":now}}]}).sort("createdAt",1).limit(25).to_list(length=25)
     for row in rows:
         try:
-            txn=await D["payment_transactions"].find_one({"sessionId":row["sessionId"]})
+            txn=await unique_payment_session(D,row["sessionId"])
             if not txn or txn.get("fulfillmentState")!="completed":
                 await D["payment_reversal_events"].update_one({"_id":row["_id"],"settlementCheckedAt":{"$exists":False}},{"$set":{"settlementNextAt":now+timedelta(minutes=5),"settlementError":"payment_not_ready"}})
                 continue

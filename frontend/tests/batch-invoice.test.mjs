@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {documentAmounts} from '../lib/document-amounts.mjs';
-async function fixture(role='pro',template=null){
+import {uniqueDocument} from '../lib/document-workflow.mjs';
+async function fixture(role='pro',template=null,duplicate=false){
  const writes=[],queries=[];
  const context=vm.createContext({Date,Response});
  const totals=({lineItems,markup,tax})=>{const subtotal=lineItems.reduce((a,i)=>a+i.qty*i.unitPrice,0),markupAmt=subtotal*markup/100,taxAmt=(subtotal+markupAmt)*tax/100;return {subtotal,markupAmt,taxAmt,total:subtotal+markupAmt+taxAmt};};
- const D={collection:name=>({findOne:async q=>{queries.push(q);return template?.proId===q.proId&&template?.id===q.id?template:null;},insertOne:async d=>writes.push(d)})};
- const deps={'@/lib/document-amounts.mjs':{documentAmounts},'@/lib/jwt':{getUserFromRequest:async()=>({id:'owner',role})},'@/lib/core-integrity.mjs':{ownedProfile:async(D,a,id)=>a.role==='pro'&&id==='p'?{id:'p'}:null},'@/lib/api-helpers':{db:async()=>D,json:(b,s=200)=>Response.json(b,{status:s}),quoteTotals:totals},uuid:{v4:()=>String(writes.length+1)}};
+ const D={collection:name=>({findOne:async q=>{queries.push(q);if(q._id?.$ne)return duplicate?{...template,_id:'other-template'}:null;return template?.id===q.id?{_id:'template-db',...template}:null;},insertOne:async d=>writes.push(d)})};
+ const deps={'@/lib/document-amounts.mjs':{documentAmounts},'@/lib/jwt':{getUserFromRequest:async()=>({id:'owner',role})},'@/lib/document-workflow.mjs':{uniqueDocument,documentProfile:async(D,a,id)=>a.role==='pro'&&id==='p'?{id:'p'}:null},'@/lib/api-helpers':{db:async()=>D,json:(b,s=200)=>Response.json(b,{status:s}),quoteTotals:totals},uuid:{v4:()=>String(writes.length+1)}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/invoices/batch/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v)},{context}));await m.evaluate();
  return {writes,queries,call:async body=>m.namespace.POST({json:async()=>body})};
@@ -26,4 +27,9 @@ test('batch rejects other owners and foreign templates',async()=>{
 });
 test('batch creates validated totals for every recipient',async()=>{
  const f=await fixture();const res=await f.call({...valid,total:1});assert.equal(res.status,201);assert.equal(f.writes.length,2);assert.ok(f.writes.every(d=>d.total===231&&d.proId==='p'));
+});
+
+test('batch refuses an ambiguous template before creating invoices',async()=>{
+ const f=await fixture('pro',{id:'t',proId:'p',lineItems:valid.lineItems},true);
+ assert.equal((await f.call({...valid,templateId:'t'})).status,404);assert.equal(f.writes.length,0);
 });

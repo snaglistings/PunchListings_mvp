@@ -3,7 +3,7 @@
  */
 import { documentLinkOrigin } from '@/lib/password-reset-origin.mjs';
 import { getUserFromRequest } from '@/lib/jwt';
-import { ownsPro } from '@/lib/core-integrity.mjs';
+import { uniqueDocument, documentOwner, revisionFilter } from '@/lib/document-workflow.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { sendEmail } from '@/lib/email';
 import { sendSms } from '@/lib/sms';
@@ -27,12 +27,12 @@ export async function POST(req, { params }) {
     const to = (body.to || '').trim();
 
     const D = await db();
-    const q = await D.collection('quotes').findOne({ id });
+    const q = await uniqueDocument(D,'quotes',id);
     if (!q) return json({ error: 'not found' }, 404);
 
-    const pro = await D.collection('pro_profiles').findOne({ id: q.proId });
     const actor = await getUserFromRequest(req,D);
-    if (!ownsPro(actor,pro)) return json({error:'Only the document owner can send it'},403);
+    const pro = await documentOwner(D,actor,q);
+    if (!pro) return json({error:'Only the document owner can send it'},403);
     const idShort = String(q.id).slice(0, 8).toUpperCase();
     const shareUrl = shareUrlFor('estimate', q.id, req);
     if (!shareUrl) return json({error:'Document link origin is not configured'},503);
@@ -89,11 +89,12 @@ export async function POST(req, { params }) {
       provider: result?.mock ? 'mock' : (channel === 'sms' ? 'twilio' : channel === 'email' ? 'resend' : 'link'),
       messageId: result?.msgId || result?.sid || null,
     };
-    await D.collection('quotes').updateOne(
-      { id },
+    const changed = await D.collection('quotes').updateOne(
+      revisionFilter(q),
       { ...(result?.mock ? {} : { $set: { lastSentAt: new Date(), lastSentChannel: channel } }), $push: { history: historyEntry } }
     );
 
+    if (!changed.matchedCount) return json({error:'Document changed; delivery may have been accepted. Check delivery history before retrying.'},409);
     return json({ ok: true, simulated: !!result?.mock, channel, shareUrl, result });
   } catch (err) {
     return json({ error: err.message }, 500);

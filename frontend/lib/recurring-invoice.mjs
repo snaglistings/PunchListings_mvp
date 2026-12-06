@@ -12,13 +12,14 @@ export function validateSchedule(s,quoteTotals){
  return {...documentAmounts(s,quoteTotals),clientName:s.clientName.trim().slice(0,120),clientEmail:(s.clientEmail||'').slice(0,200),notes:String(s.notes||'').slice(0,1000),frequency:s.frequency,nextDueDate:date.toISOString(),active:s.active??true};
 }
 export async function generateOccurrence(D,s,quoteTotals,now=new Date()){
+ if(!s?._id)throw Error('Missing schedule document identity');
  const valid=validateSchedule(s,quoteTotals);
  if(!valid.active)throw Error('Schedule is inactive');
  const due=valid.nextDueDate;
  const key='recurring:'+createHash('sha256').update(JSON.stringify([s.proId,s.id,due])).digest('hex');
  const schedules=D.collection('recurring_invoices'),invoices=D.collection('invoices');
  const next=new Date(+new Date(due)+FREQ_DAYS[valid.frequency]*86400000).toISOString();
- const filter={id:s.id,proId:s.proId,nextDueDate:s.nextDueDate,active:true,updatedAt:s.updatedAt??null};
+ const filter={_id:s._id,id:s.id,proId:s.proId,nextDueDate:s.nextDueDate,active:true,updatedAt:s.updatedAt??null};
  // Claim the occurrence by recording a durable snapshot on the schedule.
  // Schedule edits/deletion must reject pending generation.
  const snapshot={_id:key,id:key,proId:s.proId,recurringId:s.id,occurrenceDueAt:due,clientName:valid.clientName,clientEmail:valid.clientEmail,lineItems:valid.lineItems,markup:valid.markup,tax:valid.tax,notes:valid.notes,subtotal:valid.subtotal,markupAmt:valid.markupAmt,taxAmt:valid.taxAmt,total:valid.total,status:'unpaid',createdAt:now,updatedAt:now};

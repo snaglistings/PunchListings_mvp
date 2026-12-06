@@ -77,6 +77,8 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                 before=len(calls)
                 assert (await h.get(poll,headers=auth(t["userId"]))).status_code==503
                 assert len(calls)==before
+                assert (await h.post(webhook,**signed("checkout.session.async_payment_succeeded"))).status_code==503
+                assert len(calls)==before
                 await D["payment_transactions"].delete_one({"_id":duplicate_session.inserted_id})
                 await D["payment_transactions"].update_one({"_id":i},{"$set":{"grantProfileDocumentId":legacy_profile.inserted_id}})
                 assert (await h.get(poll,headers=auth(t["userId"]))).status_code==404

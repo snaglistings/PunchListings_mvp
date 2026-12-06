@@ -27,7 +27,7 @@ test('completed payment review checks recipient and grant evidence independently
  profile = null;
  assert.deepEqual(await findings(), ['missing_payment_recipient']);
  delete payment.grantProfileDocumentId;
- assert.deepEqual(await findings(), []);
+ assert.deepEqual(await findings(), ['unbound_payment_recipient']);
  delete payment.sessionId;
  assert.deepEqual(await findings(), ['missing_payment_session']);
 });
@@ -117,6 +117,7 @@ test('financial index review distinguishes restricted and unrestricted uniquenes
  const scope = (collection,field) => indexReview.find(row => row.collection === collection && row.field === field).uniqueIndexScope;
  assert.equal(scope('payment_transactions','sessionId'),'restricted');
  assert.equal(scope('payment_transactions','id'),'none');
+ for(const collection of ['quotes','invoices','estimate_templates','recurring_invoices'])assert.equal(scope(collection,'id'),'none');
  assert.equal(scope('pro_profiles','id'),'all_documents');
  assert.equal(scope('payment_reversal_events','liveMode,eventId'),'restricted');
 });

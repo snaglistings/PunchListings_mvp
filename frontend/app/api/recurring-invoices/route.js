@@ -1,5 +1,5 @@
 import {getUserFromRequest} from '@/lib/jwt';
-import {ownedProfile} from '@/lib/core-integrity.mjs';
+import {documentProfile,uniqueDocument} from '@/lib/document-workflow.mjs';
 import { db, json, quoteTotals } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -11,10 +11,12 @@ async function generateDueForPro(D,proId){
  const now=new Date(),col=D.collection('recurring_invoices');
  const schedules=await col.find({proId,active:true}).toArray();
  for(let s of schedules){
+  const unique=await uniqueDocument(D,'recurring_invoices',s.id);
+  if(!unique||unique.proId!==proId||String(unique._id)!==String(s._id))continue;
   for(let i=0;i<12&&s?.active&&(s.pendingGeneration||new Date(s.nextDueDate)<=now);i++){
    try{
     if(!await generateOccurrence(D,s,quoteTotals,now))break;
-    s=await col.findOne({id:s.id,proId});
+    s=await col.findOne({_id:s._id,id:s.id,proId});
    }catch{console.warn('[recurring] schedule generation deferred');break;}
   }
  }
@@ -26,7 +28,7 @@ export async function GET(req) {
     const proId = searchParams.get('proId');
     if (!proId) return json([]);
     const D = await db();
-    const pro=await ownedProfile(D,await getUserFromRequest(req,D),proId);
+    const pro=await documentProfile(D,await getUserFromRequest(req,D),proId);
     if(!pro)return json({error:'forbidden'},403);
     await generateDueForPro(D, pro.id);
     const items = await D.collection('recurring_invoices').find({ proId:pro.id }).sort({ createdAt: -1 }).toArray();
@@ -42,7 +44,7 @@ export async function POST(req) {
     const { proId, clientName, clientEmail, lineItems, markup, tax, notes, frequency, startDate } = body;
     if (!proId || !clientName) return json({ error: 'proId and clientName required' }, 400);
     const D = await db();
-    const pro=await ownedProfile(D,await getUserFromRequest(req,D),proId);
+    const pro=await documentProfile(D,await getUserFromRequest(req,D),proId);
     if(!pro)return json({error:'forbidden'},403);
     const start = startDate ?? new Date();
     let valid;try{valid=validateSchedule({clientName,clientEmail,lineItems,markup,tax,notes,frequency,nextDueDate:start,active:true},quoteTotals);}catch(e){return json({error:e.message},400);}
