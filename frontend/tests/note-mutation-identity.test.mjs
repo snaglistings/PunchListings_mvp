@@ -9,13 +9,13 @@ test('note mutations bind the authorized document and report a stale match', asy
  let matches=1;
  const check=query=>assert.deepEqual({...query},{_id:note._id,id:note.id,proId:note.proId});
  const D={collection:()=>({
-  findOne:async()=>note,
+  findOne:async query=>query._id?.$ne===note._id ? null : note,
   updateOne:async query=>{check(query);return {matchedCount:matches}},
   deleteOne:async query=>{check(query);return {deletedCount:matches}}
  })};
  const bindings={
-  '@/lib/jwt':{getUserFromRequest:async()=>({id:'owner'})},
-  '@/lib/core-integrity.mjs':{ownedProfile:async()=>({id:note.proId}),isAdmin(){},ownsJob(){},publicLead(){},canSeeLead(){}},
+  '@/lib/jwt':{getUserFromRequest:async()=>({id:'owner',role:'pro'})},
+  '@/lib/note-ownership.mjs':{ownedNoteProfile:async()=>({profile:{id:note.proId},identifiers:[note.proId]})},
   '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:row=>row}
  };
  const route=new vm.SourceTextModule(await readFile(new URL('../app/api/pro/notes/[id]/route.js',import.meta.url),'utf8'),{context});

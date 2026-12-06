@@ -8,6 +8,7 @@ import * as boost from '../lib/boost-ledger.mjs';
 import * as refund from '../lib/refund-ledger.mjs';
 import * as referral from '../lib/referral-ledger.mjs';
 import * as core from '../lib/core-integrity.mjs';
+import * as noteOwnership from '../lib/note-ownership.mjs';
 import * as verification from '../lib/account-verification.mjs';
 
 async function route(path,actor,records={}){
@@ -24,6 +25,7 @@ async function route(path,actor,records={}){
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/note-ownership.mjs':noteOwnership,
  '@/lib/lead-purchase-ledger.mjs':leadPurchases,
  '@/lib/referral-ledger.mjs':referral,
  '@/lib/refund-ledger.mjs':refund,
