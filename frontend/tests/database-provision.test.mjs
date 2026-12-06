@@ -102,15 +102,15 @@ test('Replit and CI workflows inherit guarded environment without storing a Mong
   const repl=readFileSync(new URL('.replit',root),'utf8');
   const start=readFileSync(new URL('start.sh',root),'utf8');
   const workflow=readFileSync(new URL('.github/workflows/mongodb-infrastructure.yml',root),'utf8');
-  assert.match(repl,/args = "bash \\/home\\/runner\\/workspace\\/start\\.sh"/);
-  assert.doesNotMatch(repl,/\\b(?:MONGO_URL|JWT_SECRET|DB_NAME)\\s*=/);
-  assert.match(start,/: "\\$\\{APP_ENV:\\?Set APP_ENV explicitly/);
-  assert.match(start,/: "\\$\\{MONGO_URL:\\?Explicit MongoDB URI required/);
-  assert.match(start,/: "\\$\\{DB_NAME:\\?Explicit database name required/);
-  assert.match(workflow,/APP_ENV:\\s*isolated/);
-  assert.match(workflow,/CONFIRM_ISOLATED_STAGING:\\s*'true'/);
-  assert.match(workflow,/DB_NAME:\\s*policy_staging_mdb_ci/);
-  assert.match(workflow,/MONGO_URL:\\s*mongodb:\\/\\/127\\.0\\.0\\.1:42491\\/policy_staging_mdb_ci/);
+  assert.ok(repl.includes('args = "bash /home/runner/workspace/start.sh"'));
+  assert.doesNotMatch(repl,/\b(?:MONGO_URL|JWT_SECRET|DB_NAME)\s*=/);
+  assert.ok(start.includes(': "${APP_ENV:?Set APP_ENV explicitly'));
+  assert.ok(start.includes(': "${MONGO_URL:?Explicit MongoDB URI required'));
+  assert.ok(start.includes(': "${DB_NAME:?Explicit database name required'));
+  assert.ok(workflow.includes('APP_ENV: isolated'));
+  assert.ok(workflow.includes("CONFIRM_ISOLATED_STAGING: 'true'"));
+  assert.ok(workflow.includes('DB_NAME: policy_staging_mdb_ci'));
+  assert.ok(workflow.includes('MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_mdb_ci'));
 });
 
 test('every application collection reference is provisioned or explicitly excluded',()=>{

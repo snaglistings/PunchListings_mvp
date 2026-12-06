@@ -25,9 +25,11 @@ function stagingReadinessDb(c,{legacy=false,settingsFixture=true}={}){
    findOne:async query=>name==='infrastructure_checks'?(query._id==='environment'?marker:
     query._id===STAGING_READINESS_CLAIM_ID?claim:null):null,
    find:()=>({limit:()=>({toArray:async()=>settingsFixture?[{_id:'settings-global',id:'global',synthetic:true,provisioningId:STAGING_PROVISIONING_ID}]:[]})}),
-   listIndexes:()=>({toArray:async()=>name==='users'?
-    [{unique:true,key:{email:1}}]:
-    [{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}]}),
+   listIndexes:()=>({
+    toArray:async()=>name==='users'
+     ? [{unique:true,key:{email:1}}]
+     : [{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}}],
+   }),
   }),
  };
 }

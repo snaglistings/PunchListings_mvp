@@ -64,9 +64,9 @@ class ConfigParity(unittest.TestCase):
 
     def test_frontend_and_backend_readiness_versions_match(self):
         source=(Path(__file__).resolve().parents[2]/'frontend/lib/staging-schema.mjs').read_text()
-        self.assertEqual(re.search(r\"STAGING_READINESS_CLAIM_ID\\s*=\\s*'([^']+)'\",source).group(1),STAGING_READINESS_CLAIM_ID)
+        self.assertEqual(re.search(r"STAGING_READINESS_CLAIM_ID\s*=\s*'([^']+)'",source).group(1),STAGING_READINESS_CLAIM_ID)
         self.assertEqual(int(re.search(r'STAGING_READINESS_VERSION\\s*=\\s*(\\d+)',source).group(1)),STAGING_READINESS_VERSION)
-        self.assertEqual(re.search(r\"STAGING_PROVISIONING_ID\\s*=\\s*'([^']+)'\",source).group(1),STAGING_PROVISIONING_ID)
+        self.assertEqual(re.search(r"STAGING_PROVISIONING_ID\s*=\s*'([^']+)'",source).group(1),STAGING_PROVISIONING_ID)
 
     def test_backend_readiness_accepts_only_completed_current_claim_and_fixtures(self):
         case=json.loads((Path(__file__).resolve().parents[2]/'frontend/tests/database-config-cases.json').read_text())[0]
