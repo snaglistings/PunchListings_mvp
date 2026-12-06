@@ -134,3 +134,41 @@ def test_checkout_reservations():
             await client.drop_database(D.name)
             client.close()
     asyncio.run(run())
+
+
+def test_coupon_retained_history_capacity():
+    from coupon_ledger import MAX_COUPON_HISTORY_UNITS,MAX_COUPON_HISTORY_BYTES
+    async def run():
+        name=os.environ["DB_NAME"]
+        assert name.startswith("policy_staging_") and os.environ["CONFIRM_ISOLATED_STAGING"]=="true"
+        assert os.environ["MONGO_URL"]==f"mongodb://127.0.0.1:42491/{name}"
+        client=AsyncIOMotorClient(os.environ["MONGO_URL"])
+        D=client[name+"_coupon_history_test"]
+        try:
+            now=datetime.now(UTC)
+            history={reservation_key(str(i)):{"state":"released","bonus":5,"createdAt":now,"releasedAt":now} for i in range(MAX_COUPON_HISTORY_UNITS//2-1)}
+            cid=(await D["coupons"].insert_one({"code":"HISTORY","percentOff":50,"maxUses":0,"timesUsed":0,"reservedCount":0,"checkoutReservations":history})).inserted_id
+            snap=await snapshot_coupon(D,"HISTORY",10)
+            results=await asyncio.gather(*(reserve_coupon(D,snap,"boundary-"+str(i)) for i in range(8)),return_exceptions=True)
+            assert sum(isinstance(x,str) for x in results)==1
+            winner=next("boundary-"+str(i) for i,x in enumerate(results) if isinstance(x,str))
+            await reserve_coupon(D,snap,winner)
+            row=await D["coupons"].find_one({"_id":cid})
+            assert row["reservedCount"]==1 and len(row["checkoutReservations"])==len(history)+1
+            for k,entry in history.items():
+                assert row["checkoutReservations"][k]["state"]==entry["state"]
+            # Existing holds can release even at the new-claim limit.
+            t={"_id":winner,"id":winner,"sessionId":"cs_test_"+winner,"couponSnapshot":{**snap,"reservationKey":reservation_key(winner)},"paymentStatus":"expired","providerExpiredAt":now}
+            await D["payment_transactions"].insert_one(t)
+            await release_reservation(D,t);await release_reservation(D,t)
+            row=await D["coupons"].find_one({"_id":cid})
+            assert row["reservedCount"]==0 and len(row["checkoutReservations"])==len(history)+1
+            with pytest.raises(ValueError):await reserve_coupon(D,snap,"new-after-release")
+            # Byte guard is independent of number of markers.
+            cid2=(await D["coupons"].insert_one({"code":"BYTES","percentOff":50,"maxUses":0,"timesUsed":0,"padding":"x"*MAX_COUPON_HISTORY_BYTES})).inserted_id
+            snap2=await snapshot_coupon(D,"BYTES",10)
+            with pytest.raises(ValueError):await reserve_coupon(D,snap2,"new-byte-claim")
+            assert not (await D["coupons"].find_one({"_id":cid2},{"reservedCount":1})).get("reservedCount")
+        finally:
+            await client.drop_database(D.name);client.close()
+    asyncio.run(run())

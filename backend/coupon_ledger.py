@@ -3,6 +3,17 @@ from datetime import datetime, UTC
 from decimal import Decimal, ROUND_HALF_UP
 from pymongo.errors import DuplicateKeyError
 
+# Operational storage headroom, not a redemption policy. Retain existing claims.
+MAX_COUPON_HISTORY_BYTES=12*1024*1024
+MAX_COUPON_HISTORY_UNITS=10000
+
+def history_capacity_filter():
+    # Count reservations twice to reserve space for their eventual payment claim.
+    # The count is intentionally conservative (consumed markers remain retained).
+    return {"$expr":{"$and":[{"$lt":[{"$bsonSize":"$"*2+"ROOT"},MAX_COUPON_HISTORY_BYTES]},
+        {"$lt":[{"$add":[{"$multiply":[2,{"$size":{"$objectToArray":{"$ifNull":["$checkoutReservations",{}]}}}]},{"$size":{"$objectToArray":{"$ifNull":["$paymentClaims",{}]}}}]},MAX_COUPON_HISTORY_UNITS-1]}]}}
+
+
 async def snapshot_coupon(D, code, credits):
     rows=await D["coupons"].find({"code":code}).limit(2).to_list(length=2)
     if len(rows)!=1:
@@ -39,7 +50,7 @@ async def reserve_coupon(D, snap, intent_id):
     now=datetime.now(UTC)
     coupons=D["coupons"]
     await coupons.update_one({"_id":snap["couponId"],path:{"$exists":False},
-      "disabled":{"$ne":True},"$and":[{"$or":[{"expiresAt":None},{"expiresAt":{"$gt":now}}]},capacity_filter()]},
+      "disabled":{"$ne":True},"$and":[{"$or":[{"expiresAt":None},{"expiresAt":{"$gt":now}}]},capacity_filter(),history_capacity_filter()]},
       {"$inc":{"reservedCount":1},"$set":{path:{"state":"held","bonus":snap["bonus"],"createdAt":now}}})
     row=await coupons.find_one({"_id":snap["couponId"]})
     claim=(row or {}).get("checkoutReservations",{}).get(key)
@@ -101,6 +112,35 @@ async def fulfill_coupon(D, txn, key):
     if not snap:
         return 0
     coupons=D["coupons"]
+    profiles=D["pro_profiles"]
+    q={"id":txn["proId"],"userId":txn["userId"]}
+    candidates=await profiles.find(q,{"_id":1}).limit(2).to_list(length=2)
+    if len(candidates)!=1 or txn.get("grantProfileDocumentId")!=candidates[0]["_id"]:
+        raise RuntimeError("Coupon recipient requires reconciliation")
+    q["_id"]=candidates[0]["_id"]
+    mark="couponGrants."+key
+    ident="stripe:"+key+":coupon"
+    receipts=await D["credits_transactions"].find({"$or":[{"_id":ident},{"paymentSessionId":txn["sessionId"],"type":"promo"}]}).limit(2).to_list(length=2)
+    retained=await profiles.find_one(q)
+    if not retained:
+        raise RuntimeError("Coupon recipient requires reconciliation")
+    marker=retained.get("couponGrants",{}).get(key)
+    if receipts and (len(receipts)!=1 or receipts[0]["_id"]!=ident
+        or receipts[0].get("proId")!=txn["proId"] or receipts[0].get("amount")!=snap["bonus"]
+        or receipts[0].get("paymentSessionId")!=txn["sessionId"] or marker!=snap["bonus"]):
+        raise RuntimeError("Coupon grant marker or receipt conflict; reconciliation required")
+    # The capacity claim precedes the profile grant. An existing grant cannot
+    # justify creating a replacement capacity claim if its evidence disappeared.
+    if marker is not None:
+        if marker!=snap["bonus"]:
+            raise RuntimeError("Coupon grant marker or receipt conflict; reconciliation required")
+        coupon=await coupons.find_one({"_id":snap["couponId"]})
+        if (coupon or {}).get("paymentClaims",{}).get(key)!=snap["bonus"]:
+            raise RuntimeError("Coupon capacity claim missing; reconciliation required")
+        if snap.get("reservationKey"):
+            reservation=(coupon or {}).get("checkoutReservations",{}).get(snap["reservationKey"],{})
+            if reservation.get("state")!="consumed" or reservation.get("sessionKey")!=key or reservation.get("bonus")!=snap["bonus"]:
+                raise RuntimeError("Coupon reservation evidence missing; reconciliation required")
     path="paymentClaims."+key
     if snap.get("reservationKey"):
         bonus=await consume_reservation(D,txn,key)
@@ -108,20 +148,18 @@ async def fulfill_coupon(D, txn, key):
         # Legacy checkouts still share capacity with outstanding reservations.
         await coupons.update_one({"_id":snap["couponId"],path:{"$exists":False},
           "disabled":{"$ne":True},
-          "$and":[{"$or":[{"expiresAt":None},{"expiresAt":{"$gt":txn["verifiedAt"]}}]},capacity_filter()]},
+          "$and":[{"$or":[{"expiresAt":None},{"expiresAt":{"$gt":txn["verifiedAt"]}}]},capacity_filter(),history_capacity_filter()]},
           {"$inc":{"timesUsed":1},"$set":{path:snap["bonus"]}})
         c=await coupons.find_one({"_id":snap["couponId"]})
         bonus=(c or {}).get("paymentClaims",{}).get(key,0)
         if not bonus:
+            if c and not await coupons.find_one({"_id":snap["couponId"],**history_capacity_filter()},{"_id":1}):
+                raise RuntimeError("Coupon history capacity requires reconciliation")
             return 0
     if bonus!=snap["bonus"]:
         raise RuntimeError("Coupon claim conflict")
-    profiles=D["pro_profiles"]
-    q={"id":txn["proId"],"userId":txn["userId"]}
-    if "grantProfileDocumentId" in txn:
-        q["_id"] = txn["grantProfileDocumentId"]
-    mark="couponGrants."+key
-    await profiles.update_one({**q,mark:{"$exists":False}},{"$inc":{"credits":bonus},"$set":{mark:bonus}})
+    if marker is None:
+        await profiles.update_one({**q,mark:{"$exists":False}},{"$inc":{"credits":bonus},"$set":{mark:bonus}})
     row=await profiles.find_one(q)
     if not row or row.get("couponGrants",{}).get(key)!=bonus:
         raise RuntimeError("Coupon grant incomplete")

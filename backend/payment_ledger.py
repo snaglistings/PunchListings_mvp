@@ -104,7 +104,17 @@ async def fulfill_payment(D, txn, evidence=None):
     if len(candidates)!=1 or candidates[0]["_id"]!=txn["grantProfileDocumentId"]:
         raise PaymentConflict("Payment recipient requires reconciliation")
     q["_id"] = txn["grantProfileDocumentId"]
-    await profiles.update_one({**q,path:{"$exists":False}},{"$inc":{"credits":txn["credits"]},"$set":{path:txn["credits"]}})
+    # A durable receipt is evidence of an earlier grant, not permission to replay
+    # an erased marker. Read receipt first, then current marker.
+    receipts=await D["credits_transactions"].find({"$or":[{"_id":"stripe:"+key+":purchase"},{"stripeSessionId":sid}]}).limit(2).to_list(length=2)
+    if receipts:
+        retained=await profiles.find_one(q)
+        if (len(receipts)!=1 or receipts[0]["_id"]!="stripe:"+key+":purchase"
+            or receipts[0].get("proId")!=txn["proId"] or receipts[0].get("amount")!=txn["credits"]
+            or receipts[0].get("stripeSessionId")!=sid or not retained or retained.get("paymentGrants",{}).get(key)!=txn["credits"]):
+            raise PaymentConflict("Payment grant marker or receipt conflict; reconciliation required")
+    else:
+        await profiles.update_one({**q,path:{"$exists":False}},{"$inc":{"credits":txn["credits"]},"$set":{path:txn["credits"]}})
     row=await profiles.find_one(q)
     if not row or row.get("paymentGrants",{}).get(key)!=txn["credits"]:
         raise PaymentConflict("Grant requires reconciliation")

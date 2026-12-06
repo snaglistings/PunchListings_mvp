@@ -114,3 +114,51 @@ def test_reversal_policy():
     finally:
         await client.drop_database(D.name);client.close()
  asyncio.run(run())
+
+
+def test_reversal_retention_boundaries():
+ from datetime import datetime,UTC
+ from reversal_ledger import settle_reversal,MAX_REVERSAL_PROFILE_BYTES
+ async def run():
+    name=os.environ["DB_NAME"]
+    assert name.startswith("policy_staging_") and os.environ["CONFIRM_ISOLATED_STAGING"]=="true"
+    assert os.environ["MONGO_URL"]==f"mongodb://127.0.0.1:42491/{name}"
+    client=AsyncIOMotorClient(os.environ["MONGO_URL"])
+    D=client[name+"_reversal_capacity_test"]
+    try:
+        sid="cs_test_boundary";key=sha256(sid.encode()).hexdigest();now=datetime.now(UTC)
+        p={"id":"p","userId":"u","credits":20,"paymentGrants":{key:10}}
+        pid=(await D["pro_profiles"].insert_one(p)).inserted_id
+        t={"_id":"t","id":"t","sessionId":sid,"proId":"p","userId":"u","grantProfileDocumentId":pid,"credits":10,"amountCents":1000,"couponBonus":0,"paymentStatus":"paid","fulfillmentState":"completed","reversalPolicyVersion":1}
+        await D["payment_transactions"].insert_one(t)
+        path="reversalSettlements."+key
+        # A valid alternating debit/restore journal ends with original balance.
+        journal=[{"version":n,"target":n%2,"liability":0,"delta":-1 if n%2 else 1,"before":20 if n%2 else 19,"after":19 if n%2 else 20,"at":now} for n in range(1,101)]
+        state={"version":100,"target":0,"deducted":0,"liability":0,"journal":journal}
+        await D["pro_profiles"].update_one({"_id":pid},{"$set":{path:state}})
+        event={"sessionId":sid,"settlementPolicyVersion":1,"kind":"refund","objectId":"r","providerStatus":"succeeded","amountCents":100}
+        await D["payment_reversal_events"].insert_one({"_id":"e",**event})
+        with pytest.raises(PaymentConflict,match="journal limit"):
+            await settle_reversal(D,t)
+        saved=await D["pro_profiles"].find_one({"_id":pid})
+        assert saved["credits"]==20 and len(saved["reversalSettlements"][key]["journal"])==100
+        assert await D["credits_transactions"].count_documents({"sessionId":sid})==100
+        # 501 retained event records block advancement, even if duplicate object IDs.
+        await D["payment_reversal_events"].insert_many([{"_id":"duplicate-"+str(i),**event} for i in range(500)])
+        with pytest.raises(PaymentConflict,match="evidence limit"):
+            await settle_reversal(D,t)
+        assert (await D["pro_profiles"].find_one({"_id":pid}))["credits"]==20
+        assert await D["payment_reversal_events"].count_documents({"sessionId":sid})==501
+        # A separate oversized profile must not receive a new reversal debit.
+        sid2="cs_test_large";key2=sha256(sid2.encode()).hexdigest()
+        pid2=(await D["pro_profiles"].insert_one({"id":"p2","userId":"u2","credits":20,"paymentGrants":{key2:10},"padding":"x"*MAX_REVERSAL_PROFILE_BYTES})).inserted_id
+        t2={**t,"_id":"t2","id":"t2","sessionId":sid2,"proId":"p2","userId":"u2","grantProfileDocumentId":pid2}
+        await D["payment_transactions"].insert_one(t2)
+        await D["payment_reversal_events"].insert_one({**event,"_id":"e2","sessionId":sid2})
+        with pytest.raises(PaymentConflict,match="profile storage limit"):
+            await settle_reversal(D,t2)
+        assert (await D["pro_profiles"].find_one({"_id":pid2},{"credits":1,"reversalSettlements":1}))["credits"]==20
+        assert await D["credits_transactions"].count_documents({"sessionId":sid2})==0
+    finally:
+        await client.drop_database(D.name);client.close()
+ asyncio.run(run())

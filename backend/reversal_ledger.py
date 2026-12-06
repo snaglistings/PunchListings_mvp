@@ -2,6 +2,9 @@
 from datetime import datetime, UTC, timedelta
 from hashlib import sha256
 from pymongo.errors import DuplicateKeyError
+from bson import BSON
+
+MAX_REVERSAL_PROFILE_BYTES=12*1024*1024
 from payment_ledger import PaymentConflict, unique_payment_session
 
 async def record_reversal(D,event,evidence):
@@ -148,6 +151,10 @@ async def settle_reversal(D,txn):
             await profiles.update_one(guard,{"$set":{path:{**state,**metadata}}})
             continue
         if len(state["journal"])>=100: raise PaymentConflict("Settlement journal limit requires review")
+        # Keep headroom for other retained accounting fields; never prune a journal.
+        if len(BSON.encode(p))>=MAX_REVERSAL_PROFILE_BYTES:
+            raise PaymentConflict("Settlement profile storage limit requires review")
+        guard["$expr"]={"$lt":[{"$bsonSize":"$"*2+"ROOT"},MAX_REVERSAL_PROFILE_BYTES]}
         # Liability is not automatically collected from unrelated future grants.
         # On restoration cancel outstanding liability before returning actually deducted credits.
         change=target-state["target"]

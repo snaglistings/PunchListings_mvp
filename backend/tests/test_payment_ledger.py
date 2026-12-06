@@ -42,6 +42,18 @@ def test_payment_concurrency_and_interruption():
             await D["payment_transactions"].delete_one({"_id":dup.inserted_id})
             await asyncio.gather(*(fulfill_payment(D,t,e) for _ in range(12)),return_exceptions=True)
             await fulfill_payment(D,t,e);await verify(t)
+            # A lost marker plus an existing durable receipt is not a new grant.
+            from hashlib import sha256
+            key=sha256(t["sessionId"].encode()).hexdigest()
+            profile=await D["pro_profiles"].find_one({"id":t["proId"]})
+            await D["payment_transactions"].update_one({"_id":t["_id"]},{"$set":{"fulfillmentState":"pending"}})
+            await D["pro_profiles"].update_one({"_id":profile["_id"]},{"$unset":{"paymentGrants."+key:1}})
+            with pytest.raises(PaymentConflict,match="marker or receipt conflict"):
+                await fulfill_payment(D,t)
+            assert (await D["pro_profiles"].find_one({"_id":profile["_id"]}))["credits"]==30
+            assert await D["credits_transactions"].count_documents({"stripeSessionId":t["sessionId"]})==1
+            await D["pro_profiles"].update_one({"_id":profile["_id"]},{"$set":{"paymentGrants."+key:10}})
+            await fulfill_payment(D,t);await verify(t)
             for stage in range(1,6):
                 t,e=await make()
                 counter=[0]
@@ -100,6 +112,30 @@ def test_coupon_capacity_and_interruption():
                 await verify(t,row["couponBonus"])
             assert sorted(bonuses)==[0]*6+[5]*2
             assert (await D["coupons"].find_one({"_id":snap["couponId"]}))["timesUsed"]==2
+            from hashlib import sha256
+            # Choose an actual coupon winner.
+            for candidate,ev in pairs:
+                if (await D["payment_transactions"].find_one({"_id":candidate["_id"]}))["couponBonus"]==5:
+                    t,e=candidate,ev;break
+            key=sha256(t["sessionId"].encode()).hexdigest()
+            profile=await D["pro_profiles"].find_one({"id":t["proId"]})
+            await D["payment_transactions"].update_one({"_id":t["_id"]},{"$set":{"fulfillmentState":"pending"}})
+            await D["pro_profiles"].update_one({"_id":profile["_id"]},{"$unset":{"couponGrants."+key:1}})
+            with pytest.raises(RuntimeError,match="marker or receipt conflict"):
+                await fulfill_payment(D,t)
+            assert (await D["pro_profiles"].find_one({"_id":profile["_id"]}))["credits"]==35
+            assert await D["credits_transactions"].count_documents({"paymentSessionId":t["sessionId"]})==1
+            await D["pro_profiles"].update_one({"_id":profile["_id"]},{"$set":{"couponGrants."+key:5}})
+            await fulfill_payment(D,t);await verify(t,5)
+            # Loss of coupon capacity evidence must not increment usage again.
+            await D["payment_transactions"].update_one({"_id":t["_id"]},{"$set":{"fulfillmentState":"pending"}})
+            await D["coupons"].update_one({"_id":snap["couponId"]},{"$unset":{"paymentClaims."+key:1}})
+            with pytest.raises(RuntimeError,match="capacity claim missing"):
+                await fulfill_payment(D,t)
+            assert (await D["coupons"].find_one({"_id":snap["couponId"]}))["timesUsed"]==2
+            assert (await D["pro_profiles"].find_one({"_id":profile["_id"]}))["credits"]==35
+            await D["coupons"].update_one({"_id":snap["couponId"]},{"$set":{"paymentClaims."+key:5}})
+            await fulfill_payment(D,t);await verify(t,5)
             for stage in range(1,9):
                 snap=await coupon(1)
                 t,e=await make(snap)
