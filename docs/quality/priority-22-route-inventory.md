@@ -1,0 +1,170 @@
+# Priority 22 — private-record route inventory and evidence plan
+
+Inventory baseline: `605f4e0fbb305a0e368735b213a83fe43f8a52d0` (complete recursive Git tree, not truncated). All 147 Next.js API route modules are enumerated, including public and administrative routes so alternate paths cannot silently disappear from the audit. This is **route-file discovery**, not completion of method-level ownership review. No production records were read.
+
+## Evidence requirements
+For each applicable method, record actor role, owner/participant identifier, exact read/mutation predicate, historical identifier provenance, denied and legitimate regression cases, tested SHA and actual job evidence. Mark explicitly public and service-authenticated routes separately. Verify duplicate, stale and interrupted-write cases wherever relevant. Never infer historical ownership from current uniqueness alone. No remediation of historical records or production balances is authorized.
+
+## Next.js module inventory
+| API suffix (under /api) | Current evidence state |
+|---|---|
+| `/[[...path]]` | Source reviewed; follow-up or classification required |
+| `/admin/audit-log` | Enumerated; method-level audit not yet reconciled |
+| `/admin/broadcast` | Enumerated; method-level audit not yet reconciled |
+| `/admin/coupons` | Enumerated; method-level audit not yet reconciled |
+| `/admin/credits` | Enumerated; method-level audit not yet reconciled |
+| `/admin/guarantees` | Enumerated; method-level audit not yet reconciled |
+| `/admin/impersonate` | Enumerated; method-level audit not yet reconciled |
+| `/admin/import-industries` | Enumerated; method-level audit not yet reconciled |
+| `/admin/import-services` | Enumerated; method-level audit not yet reconciled |
+| `/admin/import-skills` | Enumerated; method-level audit not yet reconciled |
+| `/admin/industries` | Enumerated; method-level audit not yet reconciled |
+| `/admin/landing-media/[id]/replace` | Enumerated; method-level audit not yet reconciled |
+| `/admin/landing-media/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/admin/landing-media/reorder` | Enumerated; method-level audit not yet reconciled |
+| `/admin/landing-media` | Enumerated; method-level audit not yet reconciled |
+| `/admin/landing-media/settings` | Enumerated; method-level audit not yet reconciled |
+| `/admin/landing-media/upload` | Enumerated; method-level audit not yet reconciled |
+| `/admin/pricing` | Enumerated; method-level audit not yet reconciled |
+| `/admin/referral-reconciliation` | Enumerated; method-level audit not yet reconciled |
+| `/admin/services/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/admin/services` | Enumerated; method-level audit not yet reconciled |
+| `/admin/skills/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/admin/skills` | Enumerated; method-level audit not yet reconciled |
+| `/admin/system-status` | Enumerated; method-level audit not yet reconciled |
+| `/admin/users/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/admin/users/export` | Enumerated; method-level audit not yet reconciled |
+| `/admin/users/import` | Enumerated; method-level audit not yet reconciled |
+| `/admin/users` | Enumerated; method-level audit not yet reconciled |
+| `/analytics/admin` | Enumerated; method-level audit not yet reconciled |
+| `/analytics/pro` | Source reviewed; follow-up or classification required |
+| `/auth/forgot-password` | Enumerated; method-level audit not yet reconciled |
+| `/auth/login` | Enumerated; method-level audit not yet reconciled |
+| `/auth/logout` | Enumerated; method-level audit not yet reconciled |
+| `/auth/me` | Enumerated; method-level audit not yet reconciled |
+| `/auth/refresh` | Enumerated; method-level audit not yet reconciled |
+| `/auth/reset-password` | Enumerated; method-level audit not yet reconciled |
+| `/auth/signup` | Enumerated; method-level audit not yet reconciled |
+| `/auth/verification` | Enumerated; method-level audit not yet reconciled |
+| `/chat/messages` | Enumerated; method-level audit not yet reconciled |
+| `/chat/rooms/[roomId]/archive` | Enumerated; method-level audit not yet reconciled |
+| `/chat/rooms/[roomId]/messages` | Enumerated; method-level audit not yet reconciled |
+| `/chat/rooms/[roomId]/stream` | Enumerated; method-level audit not yet reconciled |
+| `/chat/rooms/[roomId]/typing` | Enumerated; method-level audit not yet reconciled |
+| `/chat/rooms` | Enumerated; method-level audit not yet reconciled |
+| `/client/documents` | Enumerated; method-level audit not yet reconciled |
+| `/client/profile` | Source reviewed; follow-up or classification required |
+| `/clients/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/cms` | Enumerated; method-level audit not yet reconciled |
+| `/credits/auto-recharge` | Enumerated; method-level audit not yet reconciled |
+| `/credits/checkout/status/[sessionId]` | Enumerated; method-level audit not yet reconciled |
+| `/credits/coupon-apply` | Enumerated; method-level audit not yet reconciled |
+| `/credits/history` | Enumerated; method-level audit not yet reconciled |
+| `/credits/purchase` | Enumerated; method-level audit not yet reconciled |
+| `/credits/referral` | Enumerated; method-level audit not yet reconciled |
+| `/disputes/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/disputes` | Enumerated; method-level audit not yet reconciled |
+| `/estimate-templates/[id]` | Source reviewed; follow-up or classification required |
+| `/estimate-templates` | Source reviewed; follow-up or classification required |
+| `/favorites/[proId]` | Correction candidate; validation pending |
+| `/favorites` | Correction candidate; validation pending |
+| `/forum/posts/[id]/comments` | Enumerated; method-level audit not yet reconciled |
+| `/forum/posts/[id]/like` | Enumerated; method-level audit not yet reconciled |
+| `/forum/posts/[id]/report` | Enumerated; method-level audit not yet reconciled |
+| `/forum/posts/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/forum/posts` | Enumerated; method-level audit not yet reconciled |
+| `/health` | Enumerated; method-level audit not yet reconciled |
+| `/industries` | Enumerated; method-level audit not yet reconciled |
+| `/invoices/[id]/accept` | Enumerated; method-level audit not yet reconciled |
+| `/invoices/[id]/pay` | Enumerated; method-level audit not yet reconciled |
+| `/invoices/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/invoices/[id]/send` | Enumerated; method-level audit not yet reconciled |
+| `/invoices/[id]/unpay` | Enumerated; method-level audit not yet reconciled |
+| `/invoices/batch` | Enumerated; method-level audit not yet reconciled |
+| `/invoices` | Enumerated; method-level audit not yet reconciled |
+| `/jobs/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/jobs` | Enumerated; method-level audit not yet reconciled |
+| `/landing-media/assets/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/landing-media` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/contact` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/guarantee` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/read` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/refund/evaluate` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/refund/process` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/request-photos` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/respond` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/reveal` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/score` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/verify-email` | Enumerated; method-level audit not yet reconciled |
+| `/leads/[id]/verify-phone` | Enumerated; method-level audit not yet reconciled |
+| `/leads/expire` | Enumerated; method-level audit not yet reconciled |
+| `/leads` | Enumerated; method-level audit not yet reconciled |
+| `/leads/stream` | Enumerated; method-level audit not yet reconciled |
+| `/legal` | Enumerated; method-level audit not yet reconciled |
+| `/map/jobs` | Enumerated; method-level audit not yet reconciled |
+| `/migrate` | Enumerated; method-level audit not yet reconciled |
+| `/moodboard/[itemId]` | Correction candidate; validation pending |
+| `/moodboard` | Correction candidate; validation pending |
+| `/notifications/[id]/read` | Enumerated; method-level audit not yet reconciled |
+| `/notifications/mark-all-read` | Enumerated; method-level audit not yet reconciled |
+| `/notifications` | Enumerated; method-level audit not yet reconciled |
+| `/og/pro/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/pro/activity` | Enumerated; method-level audit not yet reconciled |
+| `/pro/boost` | Targeted owner/duplicate/stale tests verified at 605f4e0 |
+| `/pro/documents/deliver` | Enumerated; method-level audit not yet reconciled |
+| `/pro/documents/share` | Enumerated; method-level audit not yet reconciled |
+| `/pro/guarantees` | Enumerated; method-level audit not yet reconciled |
+| `/pro/notes/[id]` | Targeted owner/duplicate/stale tests verified at 605f4e0 |
+| `/pro/notes` | Targeted owner/duplicate/stale tests verified at 605f4e0 |
+| `/pro/projects/[id]/public` | Enumerated; method-level audit not yet reconciled |
+| `/pro/projects/[id]` | Targeted owner/duplicate/stale tests verified at 605f4e0 |
+| `/pro/projects` | Targeted owner/duplicate/stale tests verified at 605f4e0 |
+| `/pro/spotlight` | Enumerated; method-level audit not yet reconciled |
+| `/pro/templates/[id]` | Targeted owner/duplicate/stale tests verified at 605f4e0 |
+| `/pro/templates` | Targeted owner/duplicate/stale tests verified at 605f4e0 |
+| `/pros/[id]/google-reviews-import` | Enumerated; method-level audit not yet reconciled |
+| `/pros/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/pros` | Enumerated; method-level audit not yet reconciled |
+| `/push/subscribe` | Enumerated; method-level audit not yet reconciled |
+| `/push/test` | Enumerated; method-level audit not yet reconciled |
+| `/quotes/[id]/accept` | Enumerated; method-level audit not yet reconciled |
+| `/quotes/[id]/convert` | Enumerated; method-level audit not yet reconciled |
+| `/quotes/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/quotes/[id]/send` | Enumerated; method-level audit not yet reconciled |
+| `/quotes` | Enumerated; method-level audit not yet reconciled |
+| `/ready` | Enumerated; method-level audit not yet reconciled |
+| `/recurring-invoices/[id]/generate` | Enumerated; method-level audit not yet reconciled |
+| `/recurring-invoices/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/recurring-invoices` | Enumerated; method-level audit not yet reconciled |
+| `/reviews` | Enumerated; method-level audit not yet reconciled |
+| `/schedule/appointments/[id]` | Enumerated; method-level audit not yet reconciled |
+| `/schedule/appointments` | Enumerated; method-level audit not yet reconciled |
+| `/schedule/slots/[slotId]` | Enumerated; method-level audit not yet reconciled |
+| `/schedule/slots` | Enumerated; method-level audit not yet reconciled |
+| `/search` | Enumerated; method-level audit not yet reconciled |
+| `/seed` | Enumerated; method-level audit not yet reconciled |
+| `/services/[industryId]` | Enumerated; method-level audit not yet reconciled |
+| `/services` | Enumerated; method-level audit not yet reconciled |
+| `/settings` | Enumerated; method-level audit not yet reconciled |
+| `/shared-documents` | Enumerated; method-level audit not yet reconciled |
+| `/skills/[serviceId]` | Enumerated; method-level audit not yet reconciled |
+| `/skills` | Enumerated; method-level audit not yet reconciled |
+| `/sms-logs` | Enumerated; method-level audit not yet reconciled |
+| `/stats` | Enumerated; method-level audit not yet reconciled |
+| `/tos` | Enumerated; method-level audit not yet reconciled |
+| `/zips/lookup` | Enumerated; method-level audit not yet reconciled |
+| `/zips/suggest` | Enumerated; method-level audit not yet reconciled |
+
+## Native FastAPI and alternate paths
+
+Reviewed backend/server.py and frontend/next.config.js: native routes are POST /api/classify-job, GET /api/credits/packages, POST /api/credits/checkout, GET /api/credits/checkout/status/{session_id}, POST /api/webhook/stripe and the /api/{path:path} proxy (GET/POST/PUT/DELETE/PATCH/OPTIONS). Next rewrites classify-job, credit packages, checkout and Stripe webhook; the Next checkout status module is a separate route. Next catch-all returns 404; FastAPI catch-all forwards to Next. Native policy middleware covers classify-job, checkout and checkout status, not the public package list or signed webhook. Payment endpoints check professional actor and transaction account; webhook validates signature and mode. Follow-up: native checkout profile selection and status balance read still select a logical profile/account pair and need duplicate/exact-document ownership assertions, including provider-call prevention. Check both native and Next status paths and internal service callers. No provider calls were performed in this review.
+
+## Historical ownership provenance (read-only)
+- Professional notes, templates, projects: current resolver rejects competing profile/user aliases and binds mutations to the selected document. Historical identifier assignment, deletion/reuse and reassignment history must be independently confirmed; current uniqueness is not historical proof.
+- Homeowner favorites and moodboard: authenticated account binding, duplicate profile denial and exact document filters. Legacy URL-only moodboard entries derive stable snapshot-local identifiers; edits/deletes compare the complete previous array. Actual historical account provenance remains unknown.
+- Financial records: inspect payment/refund/referral recipient document bindings and reconciliation flags, preserve immutable grant and recovery evidence. Independent historical records and provider exports are required for unresolved identities; do not guess ownership.
+- Required external evidence: sanitized, authorized historical account-to-profile mapping and creation/reassignment history, duplicate inventory, and provider transaction records where applicable. Run on disposable copies; report ambiguous/orphan records without assigning or mutating them. If unavailable, mark this sub-scope blocked and retain open NCR status.
+
+## Closure state
+Priority 22 PARTIAL. Inventory is enumerated, not fully audited; source corrections and candidate tests are pending on the new revision. Record the final exact SHA, CI, PR CI, isolated acceptance and rollback logs; add runtime assertions for private-record endpoints where not covered. Close only individually verified sub-scopes. A successful cumulative suite does not prove every route is covered.

@@ -91,7 +91,8 @@ export default function ClientDashboard() {
   };
 
   const removeFavorite = async (proId) => {
-    await fetch('/api/favorites/' + proId + '?userId=' + user.id, { method: 'DELETE' });
+    const response = await fetch('/api/favorites/' + proId + '?userId=' + user.id, { method: 'DELETE' });
+    if (!response.ok) { toast.error('Could not remove favorite. Reload and retry.'); return; }
     setFavorites(favorites.filter(f => f.id !== proId));
     toast('Removed from favorites');
   };
