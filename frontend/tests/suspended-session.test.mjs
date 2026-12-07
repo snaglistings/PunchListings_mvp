@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import jwt from 'jsonwebtoken';
+import * as sessionBinding from '../lib/session-record-binding.mjs';
 test('existing access tokens cannot authenticate inactive accounts',async()=>{
  const context=vm.createContext({process:{env:{JWT_SECRET:'fixture-secret'}},Date});
  const m=new vm.SourceTextModule(await readFile(new URL('../lib/jwt.js',import.meta.url),'utf8'),{context});
- const deps={jsonwebtoken:{default:jwt},'./legal-policies.mjs':{currentPolicies:async()=>[],hasCurrentAcceptance:()=>true}};
+ const deps={'./session-record-binding.mjs':sessionBinding,jsonwebtoken:{default:jwt},'./legal-policies.mjs':{currentPolicies:async()=>[],hasCurrentAcceptance:()=>true}};
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context}));await m.evaluate();
  const user={_id:'doc-u',id:'u',role:'client',tokenVersion:0},token=m.namespace.signAccessToken(user);
  const req={headers:{get:k=>k==='authorization'?'Bearer '+token:null}};
