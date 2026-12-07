@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
+import {createDisposableMockAssociationStore} from '../lib/google-oauth-mock-store.mjs';
 import {createMockOAuthHarness,mockOAuthAllowed} from '../lib/google-oauth-mock.mjs';
 import {verifiedBusinessAssociation,googleReviewsSourceLink} from '../lib/google-business-association.mjs';
 const env={APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',GOOGLE_OAUTH_MODE:'mock',GOOGLE_OAUTH_LIVE_APPROVED:'false'};
 const policies={terms:'v1',privacy:'v1',guarantee:'v1'};
 const browser=()=>randomBytes(32).toString('base64url');
-function setup(){
+function setup(associationStore){
   let time=1796644800000;
   const ctx={browserBinding:browser()},pro={browserBinding:browser(),actor:{role:'pro',status:'active',userId:'user-1',profileId:'pro-1',tokenVersion:1}};
-  const h=createMockOAuthHarness({env:{...env},now:()=>time,policies});
+  const h=createMockOAuthHarness({env:{...env},now:()=>time,policies,associationStore});
   function flow(purpose='signup',role='client',context=ctx,patch={}){
     const request=h.start({purpose,role,context,agreements:policies,placeId:'place-1'});
     const fixture={iss:'mock-google.invalid',aud:'punchlistings-mock',sub:'subject-1',nonce:request.nonce,exp:time+120000,scope:request.scope,email:'person@example.invalid',email_verified:true,locations:[{placeId:'place-1',verified:true,role:'OWNER',name:'locations/123'}],...patch};
@@ -87,4 +88,20 @@ test('stale business callbacks cannot overwrite newer associations or undo revoc
   const pending=flow('business','pro',pro);h.revokeAssociation(pro);
   assert.throws(()=>h.callback(pending),/OAUTH_MOCK_REJECTED/);
   assert.equal(h.readAssociation(pro),null);
+});
+
+test('synthetic association and revocation persist across harness recreation in a disposable file',()=>{
+  assert.throws(()=>createDisposableMockAssociationStore({...env,APP_ENV:'production'}),/MOAUTH_STORAGE_DISABLED/);
+  const store=createDisposableMockAssociationStore(env);
+  try{
+    const {h,pro,flow}=setup(store);
+    const association=h.callback(flow('business','pro',pro)).association;
+    const recreated=createMockOAuthHarness({env,policies,associationStore:store,now:()=>1796644800001});
+    assert.deepEqual(recreated.readAssociation(pro),association);
+    assert.equal(recreated.revokeAssociation(pro),true);
+    assert.equal(h.readAssociation(pro),null);
+    assert.equal(store.get(pro.actor.profileId).status,'revoked');
+    assert.throws(()=>store.set(pro.actor.profileId,{...association,source:'google-business-profile-oauth',status:'verified'}),/MOAUTH_STORAGE_INVALID/);
+  }finally{store.dispose();}
+  assert.throws(()=>store.get('pro-1'),/MOAUTH_STORAGE_DISABLED/);
 });
