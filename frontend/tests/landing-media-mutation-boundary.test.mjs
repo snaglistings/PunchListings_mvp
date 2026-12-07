@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {validLandingAsset,validLandingMediaId} from '../lib/landing-media-safety.mjs';
 const sample={_id:'doc',id:'asset',storageKey:'landing-page/asset.png',mediaType:'image',mimeType:'image/png',sizeBytes:6,isActive:true,updatedAt:new Date('2026-12-07T00:00:00Z')};
@@ -12,7 +13,7 @@ async function fixture({patch={},actor={id:'a',role:'admin'},duplicate=false,sha
   deleteOne:async q=>{writes.push({q,delete:true});return {deletedCount:1};}
  };
  const D={collection:name=>name==='landing_page_media'?C:{updateOne:async()=>{calls.push('settings');return {matchedCount:1};}}};
- const deps={'@/lib/api-helpers':{db:async()=>D,json:(b,status=200)=>Response.json(b,{status})},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>actor},'@/lib/landing-media-storage':{getLandingMediaStorage:()=>({delete:async(key)=>{calls.push(key);if(throwAfterClaim)throw Error('unknown outcome');return {ok:removeOk};}})},'@/lib/landing-media-shared':{LANDING_MEDIA_COLLECTION:'landing_page_media'},'@/lib/landing-media-safety.mjs':{validLandingAsset,validLandingMediaId}};
+ const deps={'node:crypto':{createHash},'@/lib/api-helpers':{db:async()=>D,json:(b,status=200)=>Response.json(b,{status})},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>actor},'@/lib/landing-media-storage':{getLandingMediaStorage:()=>({delete:async(key)=>{calls.push(key);if(throwAfterClaim)throw Error('unknown outcome');return {ok:removeOk};}})},'@/lib/landing-media-shared':{LANDING_MEDIA_COLLECTION:'landing_page_media'},'@/lib/landing-media-safety.mjs':{validLandingAsset,validLandingMediaId}};
  const context=vm.createContext({Response,Date,console:{error(){}}});
  const mod=new vm.SourceTextModule(await readFile(new URL('../app/api/admin/landing-media/[id]/route.js',import.meta.url),'utf8'),{context});
  await mod.link(spec=>{const e=deps[spec];assert.ok(e,spec);return new vm.SyntheticModule(Object.keys(e),function(){for(const [k,v] of Object.entries(e))this.setExport(k,v);},{context});});
@@ -41,7 +42,7 @@ test('failed or ambiguous object removal retains inactive metadata and claim',as
  }
 });
 
-async function replacement({stale=false,finalAckLost=false,patch={}}={}){
+async function replacement({stale=false,finalAckLost=false,cleanupFailed=false,patch={}}={}){
  const item={...sample,...patch},calls=[],writes=[];
  const C={
   findOne:async q=>q._id?.$ne?null:{...item},
@@ -55,7 +56,7 @@ async function replacement({stale=false,finalAckLost=false,patch={}}={}){
   }
  };
  const D={collection:()=>C};
- const deps={'@/lib/api-helpers':{db:async()=>D,json:(b,status=200)=>Response.json(b,{status})},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>({role:'admin',id:'a'})},'@/lib/landing-media-storage':{getLandingMediaStorage:()=>({uploadFromBytes:async(key)=>{calls.push(['upload',key]);return {ok:true};},delete:async(key)=>{calls.push(['delete',key]);return {ok:true};}})},'@/lib/landing-media-shared':{MAX_VIDEO_BYTES:50*1024*1024,validateMediaFile:()=>({mediaType:'image',mimeType:'image/png',ext:'png',filename:'new.png'})},'@/lib/landing-media-safety.mjs':{validLandingAsset,validLandingMediaId}};
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(b,status=200)=>Response.json(b,{status})},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>({role:'admin',id:'a'})},'@/lib/landing-media-storage':{getLandingMediaStorage:()=>({uploadFromBytes:async(key)=>{calls.push(['upload',key]);return {ok:true};},delete:async(key)=>{calls.push(['delete',key]);return {ok:!cleanupFailed};}})},'@/lib/landing-media-shared':{MAX_VIDEO_BYTES:50*1024*1024,validateMediaFile:()=>({mediaType:'image',mimeType:'image/png',ext:'png',filename:'new.png'})},'@/lib/landing-media-safety.mjs':{validLandingAsset,validLandingMediaId}};
  const context=vm.createContext({Response,Date,Buffer,console:{error(){},warn(){}}});
  const mod=new vm.SourceTextModule(await readFile(new URL('../app/api/admin/landing-media/[id]/replace/route.js',import.meta.url),'utf8'),{context});
  await mod.link(spec=>{const e=deps[spec];assert.ok(e,spec);return new vm.SyntheticModule(Object.keys(e),function(){for(const [k,v] of Object.entries(e))this.setExport(k,v);},{context});});await mod.evaluate();
@@ -79,4 +80,10 @@ test('lost replacement acknowledgement never deletes newly referenced object',as
  const F=await replacement({finalAckLost:true});assert.equal((await F.invoke()).status,500);
  assert.deepEqual(F.calls,[['upload',F.item.storageKey]]);
  assert.notEqual(F.item.storageKey,sample.storageKey);
+});
+
+test('replacement retains old object key after uncertain cleanup',async()=>{
+ const F=await replacement({cleanupFailed:true});assert.equal((await F.invoke()).status,200);
+ assert.equal(F.item.retainedReplacementObject,sample.storageKey);
+ assert.match(F.writes[0].u.$set.replacePending.sha256,/^[a-f0-9]{64}$/);
 });
