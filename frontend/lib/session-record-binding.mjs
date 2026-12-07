@@ -25,3 +25,8 @@ export function validSessionVersion(payload,user){
   const version=user?.tokenVersion??0,claimed=payload?.tv??0;
   return Number.isSafeInteger(version)&&version>=0&&Number.isSafeInteger(claimed)&&claimed===version;
 }
+
+export function sameAccountRecordId(a,b){
+  const left=accountRecordBinding({_id:a});
+  return left!==null&&left===accountRecordBinding({_id:b});
+}
