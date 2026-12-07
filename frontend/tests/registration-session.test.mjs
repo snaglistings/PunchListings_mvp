@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import * as sessionBinding from '../lib/session-record-binding.mjs';
 import {readFile} from 'node:fs/promises';
 async function load(path,deps,globals={}){
  const context=vm.createContext({Response,process:{env:{JWT_SECRET:'isolated-test-secret'}},...globals});
@@ -13,7 +14,7 @@ async function load(path,deps,globals={}){
 }
 test('session resolution ignores policy history but retains access-token, account and revocation checks',async()=>{
  let payload={type:'access',sub:'u',tv:2};
- const auth=await load('lib/jwt.js',{jsonwebtoken:{default:{verify:()=>payload}}});
+ const auth=await load('lib/jwt.js',{'./session-record-binding.mjs':sessionBinding,jsonwebtoken:{default:{verify:()=>payload}}});
  const req={headers:{get:key=>key==='authorization'?'Bearer fixture':null}};
  for(const role of ['client','pro','admin','subAdmin','moderator']){
   const user={_id:'doc-u',id:'u',role,tokenVersion:2,status:'active',acceptedTos:{version:'old'}};
@@ -46,7 +47,7 @@ test('root layout no longer mounts a global policy gate; signup keeps individual
 
 test('access sessions deny duplicate identities, stale role, email, malformed subject and revision',async()=>{
  let payload={type:'access',sub:'u',tv:2,role:'pro',email:'a@example.test'},row={_id:'doc',id:'u',role:'pro',email:'a@example.test',tokenVersion:2,password:'secret'},duplicate=false,reads=0;
- const auth=await load('lib/jwt.js',{jsonwebtoken:{default:{verify:()=>payload}}});const req={headers:{get:k=>k==='authorization'?'Bearer fixture':null}};
+ const auth=await load('lib/jwt.js',{'./session-record-binding.mjs':sessionBinding,jsonwebtoken:{default:{verify:()=>payload}}});const req={headers:{get:k=>k==='authorization'?'Bearer fixture':null}};
  const D={collection:()=>({findOne:async q=>{reads++;return q._id?.$ne?(duplicate?{_id:'other'}:null):row;}})};
  assert.equal((await auth.getSessionUser(req,D)).password,undefined);
  duplicate=true;assert.equal(await auth.getSessionUser(req,D),null);duplicate=false;
