@@ -59,7 +59,7 @@ test('stale policies, email collision, no transaction and injected write failure
 });
 test('held signup cannot access DB; approved simulated callback consumes state and creates account once',async()=>{
   const {D,rows,transaction}=fixture();let issued=0,exchanged=0;
-  const env={APP_ENV:'production',APP_ORIGIN:'https://punchlistings.example.invalid',GOOGLE_OAUTH_MODE:'live',GOOGLE_OAUTH_LIVE_APPROVED:'true',GOOGLE_OAUTH_SIGNUP_APPROVED:'true',GOOGLE_OAUTH_STORAGE_QUALIFIED:'true',GOOGLE_OAUTH_REGISTRATION_QUALIFIED:'true',GOOGLE_OAUTH_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_OAUTH_CLIENT_SECRET:'synthetic-secret'};
+  const env={APP_ENV:'production',NODE_ENV:'production',APP_ORIGIN:'https://punchlistings.example.invalid',GOOGLE_OAUTH_MODE:'live',GOOGLE_OAUTH_LIVE_APPROVED:'true',GOOGLE_OAUTH_SIGNUP_APPROVED:'true',GOOGLE_OAUTH_LOGIN_APPROVED:'true',GOOGLE_OAUTH_STORAGE_QUALIFIED:'true',GOOGLE_OAUTH_REGISTRATION_QUALIFIED:'true',GOOGLE_OAUTH_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_OAUTH_CLIENT_SECRET:'synthetic-secret'};
   const deps={getDb:async()=>D,getSessionUser:async()=>null,hashPassword:async p=>{assert.ok(p.length>=43);return passwordHash;},transaction,locationForZip:()=>location,redeem:async()=>{},issueCookies:()=>{issued++;return ['a=fixture','r=fixture'];},env,exchange:async({purpose})=>{assert.equal(purpose,'signup');exchanged++;return identity;}};
   const held=createGoogleSignupHandlers({...deps,getDb:()=>assert.fail('DB access'),env:{...env,GOOGLE_OAUTH_SIGNUP_APPROVED:'false'}});
   assert.equal((await held.start(new Request(env.APP_ORIGIN))).status,503);assert.equal((await held.callback(new Request(env.APP_ORIGIN))).status,503);
