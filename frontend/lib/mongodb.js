@@ -1,8 +1,6 @@
 import { assertRuntime } from './build-safety.mjs';
 import { MongoClient } from 'mongodb';
-
-const uri = process.env.MONGO_URL;
-const dbName = process.env.DB_NAME || 'punchlistings';
+import {runtimeDatabaseConfig,verifyReadiness} from './database-config.mjs';
 
 let cached = global._punchlistings_mongo;
 if (!cached) {
@@ -15,8 +13,11 @@ export function isDatabaseUnavailable(err) {
 
 export async function getDb() {
   assertRuntime('MongoDB connection');
+  const config=runtimeDatabaseConfig(),key=JSON.stringify(config);
+  if(cached.configKey&&cached.configKey!==key)throw Error('Database configuration changed; restart required');
   if (!cached.dbPromise) {
-    const client = new MongoClient(uri, {
+    cached.configKey=key;
+    const client = new MongoClient(config.uri, {
       serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000,
       waitQueueTimeoutMS: 5000, maxPoolSize: 20,
     });
@@ -24,19 +25,22 @@ export async function getDb() {
     cached.dbPromise = (async () => {
       try {
         await client.connect();
-        const database = client.db(dbName);
-        database.collection('users').createIndex({ email: 1 }, { unique: true, background: true }).catch(() => {});
+        const database = client.db(config.name);
+        if(config.managed)await verifyReadiness(database,config);
+        else if(config.mode==='isolated')await database.collection('users').createIndex({ email: 1 }, { unique: true, background: true });
         return database;
       } catch (error) {
         await client.close().catch(() => {});
-        if (cached.client === client) { cached.client = null; cached.dbPromise = null; }
+        if (cached.client === client) { cached.client = null; cached.dbPromise = null; cached.configKey=null; }
         throw error;
       }
     })();
   }
   // The driver reconnects its established pool after transient outages.
   // Failed initial connections are discarded so the next request can retry.
-  return cached.dbPromise;
+  const database=await cached.dbPromise;
+  if(config.managed)await verifyReadiness(database,config);
+  return database;
 }
 
 export function haversineMiles(lat1, lon1, lat2, lon2) {

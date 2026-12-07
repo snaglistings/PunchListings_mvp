@@ -1,3 +1,4 @@
+import {verifiedGuestEmail} from '@/lib/guest-lead-verification.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 /**
@@ -34,7 +35,7 @@ export async function POST(req, { params }) {
 
     // Verification status
     const verifs = await D.collection('lead_verifications').find({ leadId: id }).toArray();
-    const emailVerified = verifs.some(v => v.type === 'email' && v.verified);
+    const emailVerified = verifiedGuestEmail(lead)||verifs.some(v => v.type === 'email' && v.verified);
     const phoneVerified = verifs.some(v => v.type === 'phone' && v.verified);
 
     // Market conditions: count recent leads in same service (last 30d)

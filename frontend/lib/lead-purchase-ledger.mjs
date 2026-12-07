@@ -6,7 +6,7 @@ const active=['new','active','revealed'];
 const delay=73*3600000;
 const conflict=(status,error)=>({status,error});
 export function leadCap(score){const n=score?.maxBuyers;return Number.isSafeInteger(n)&&n>0?Math.min(5,n):5;}
-export function safeLead(lead){const {_id,leadPurchaseSlots,leadPurchaseVersion,leadPurchaseHeldCount,...out}=lead;return out;}
+export function safeLead(lead){const {_id,leadPurchaseSlots,leadPurchaseVersion,leadPurchaseHeldCount,guestVerification,leadEmailRecipients,leadEmailIntentVersion,leadEmailRecordedAt,leadEmailNextAt,leadEmailError,...out}=lead;return out;}
 async function single(D,name,filter){const rows=await D.collection(name).find(filter).limit(2).toArray();return rows.length===1?rows[0]:null;}
 async function once(D,name,id,doc,fields){
  const c=D.collection(name);
@@ -145,7 +145,7 @@ export async function purchaseLead(D,profile,leadId,mode='manual'){
  if(claim&&claim.userId!==p.userId)return conflict(409,'Purchase ownership requires review');
  if(claim?.state==='pending'||claim?.state==='completed')return completeLeadPurchase(D,claim);
  if(l.revealedBy?.includes(p.id))return {status:200,lead:l,pro:p,cap:leadCap(await D.collection('lead_scores').findOne({leadId})),alreadyRevealed:true};
- if(!available(l,new Date()))return conflict(410,'Lead unavailable');
+ if(!available(l,new Date())||(l.guestVerification&&l.guestVerification.state!=='verified'))return conflict(410,'Lead unavailable');
  const score=await D.collection('lead_scores').findOne({leadId}),cap=leadCap(score);
  const {buyers,held}=leadState(l);
  if(buyers.length+held.length>=cap)return conflict(409,'Lead purchase capacity reached');

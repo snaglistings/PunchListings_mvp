@@ -64,7 +64,7 @@ export async function middleware(request) {
   // Apply the authentication boundary even to legacy handlers that have not yet
   // adopted the shared session helper. Their role/ownership checks still run.
   if (request.nextUrl.pathname.startsWith('/api')) {
-    if (needsPolicySession(request.nextUrl.pathname, request.method)) {
+    if (needsPolicySession(request.nextUrl.pathname, request.method,process.env.APP_ENV==='production'&&process.env.GUEST_LEAD_VERIFICATION_ENABLED==='true')) {
       let decision;
       try {
         // A fixed loopback target avoids trusting forwarded Host headers.

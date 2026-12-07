@@ -15,14 +15,16 @@ const PUBLIC_READS = [
   /^\/api\/(?:zips\/(?:lookup|suggest)|og\/pro\/[^/]+)$/,
 ];
 
-export function needsPolicySession(path, method = 'GET') {
+export function needsPolicySession(path, method = 'GET',guestEnabled=false) {
   path = path.replace(/\/+$/, '') || '/';
   if (!path.startsWith('/api/')) return false;
   if (method === 'OPTIONS' || PUBLIC_AUTH.has(path)) return false;
   // Stripe authenticates this callback independently using its signature.
   if (path === '/api/webhook/stripe' && method === 'POST') return false;
+  // Guest submission and verification authenticate by a gated, expiring email capability.
+  if(guestEnabled&&method==='POST'&&(path==='/api/leads'||/^\/api\/leads\/[^/]+\/verify-email$/.test(path)))return false;
   // This exact worker POST authenticates with its own scheduler secret.
-  if (['/api/internal/payment-receipt-worker','/api/internal/job-posted-worker','/api/internal/dispute-email-worker'].includes(path) && method === 'POST') return false;
+  if (['/api/internal/payment-receipt-worker','/api/internal/job-posted-worker','/api/internal/dispute-email-worker','/api/internal/lead-email-worker'].includes(path) && method === 'POST') return false;
   // Offline read-only document access is independently authenticated by a
   // time-limited, document-bound capability. Linked documents remain private.
   if (path === '/api/shared-documents' && method === 'POST') return false;

@@ -73,13 +73,15 @@ const appSpecs = {
   // Deterministic _id is the cross-language receipt event identity. No TTL:
   // retained accepted/uncertain records prevent accidental historical replay.
   email_outbox: spec([], { name:text,eventId:text,userId:text,status:text,attempts:number,
-    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
+    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
     idx({name:1,receiptVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'receipt_outbox_pending'}),
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
     idx({name:1,jobEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'job_outbox_pending'}),
     idx({name:1,jobEventVersion:1,status:1,leaseUntil:1},{name:'job_outbox_expired_lease'}),
     idx({name:1,disputeEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'dispute_outbox_pending'}),
     idx({name:1,disputeEventVersion:1,status:1,leaseUntil:1},{name:'dispute_outbox_expired_lease'}),
+    idx({name:1,leadEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'lead_outbox_pending'}),
+    idx({name:1,leadEventVersion:1,status:1,leaseUntil:1},{name:'lead_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
   // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
@@ -154,7 +156,7 @@ const appSpecs = {
   leads: spec(['id', 'status'], {
     status: text,
     serviceId: text,
-    tradeId:text,requiredSkillIds:stringArray,
+    tradeId:text,requiredSkillIds:stringArray,leadEmailIntentVersion:number,leadEmailRecipients:{bsonType:'array'},leadEmailRecordedAt:dateOrText,leadEmailNextAt:dateOrText,guestVerification:{bsonType:'object'},
     serviceSlug: { bsonType: ['string', 'null'] },
     revealedBy: stringArray,
     creditCost: number,
@@ -162,6 +164,7 @@ const appSpecs = {
     idIndex,
     idx({ status: 1, createdAt: -1 }),
     idx({ serviceSlug: 1, status: 1 }),
+    idx({leadEmailIntentVersion:1,leadEmailRecordedAt:1,leadEmailNextAt:1,leadPublishedAt:1},{name:'lead_email_recovery'}),
     idx({ location: '2dsphere' }),
   ]),
   login_attempts: spec(['identifier'], { identifier: text, failedCount: number }, [
