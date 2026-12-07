@@ -67,8 +67,16 @@ class TestAdminIndustries:
         assert r.json().get("ok") is True
 
     def test_delete_cleanup(self, admin_headers, created_cat):
+        # Historical taxonomy records must not be erased by the API.
         r = requests.delete(f"{API}/admin/industries?id={created_cat['id']}", headers=admin_headers)
+        assert r.status_code == 409, r.text
+        r = requests.put(f"{API}/admin/industries", headers=admin_headers,
+                         json={"id": created_cat["id"], "active": False})
         assert r.status_code == 200, r.text
+        r = requests.get(f"{API}/admin/industries", headers=admin_headers)
+        assert r.status_code == 200
+        row = next(x for x in r.json() if x["id"] == created_cat["id"])
+        assert row["active"] is False and row["slug"] == created_cat["slug"]
 
 
 # ---------- Admin services industrySlug enforcement ----------
