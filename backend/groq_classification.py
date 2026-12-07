@@ -132,10 +132,19 @@ async def record_usage(D,key,response):
     result=await D[COLLECTION].update_one({"_id":key},{"$inc":inc})
     if result.matched_count!=1: raise ClassificationError("AI_USAGE_UNAVAILABLE")
 
+async def verify_usage_storage(D):
+    # Provisioning belongs to the controlled database process, never a live request.
+    # Fail before dispatch if the required review index is absent or evidence may expire.
+    indexes=await D[COLLECTION].list_indexes().to_list(length=100)
+    if (not any(i.get("name")=="ai_usage_scope_day_review" and list(i["key"].items())==[("scope",1),("day",1)] for i in indexes)
+            or any("expireAfterSeconds" in i for i in indexes)):
+        raise ClassificationError("AI_USAGE_STORAGE_UNQUALIFIED")
+
 async def classify(D,account,description,consent,*,env=None,client_factory=httpx.AsyncClient):
     cfg=config(os.environ if env is None else env)
     if consent is not True: raise ClassificationError("AI_CONSENT_REQUIRED",400)
     cleaned=privacy_text(description,account)
+    await verify_usage_storage(D)
     catalog=await load_catalog(D)
     body={"model":MODEL,"max_completion_tokens":1024,"temperature":0,
           "response_format":{"type":"json_schema","json_schema":{"name":"job_classification","strict":True,"schema":SCHEMA}},
