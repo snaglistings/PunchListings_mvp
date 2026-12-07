@@ -20,9 +20,10 @@ export async function GET(req) {
     if (slug) {
       const page = await D.collection('cms_pages').findOne({ slug });
       if(POLICY_SLUGS.includes(slug))return json(policyView(slug,page));
-      if (page) return json({ slug, title: page.title, content: page.content, updatedAt: page.updatedAt });
-      const def = DEFAULT_PAGES[slug];
-      if (def) return json({ slug, ...def, isDefault: true });
+      if(Object.hasOwn(DEFAULT_PAGES,slug)){
+        if(page&&(!page._id||await D.collection('cms_pages').findOne({slug,_id:{$ne:page._id}})))return json({error:'Page identity requires reconciliation'},409);
+        return json(policyView(slug,page));
+      }
       return json({ error: 'page not found' }, 404);
     }
     // List all slugs
@@ -43,13 +44,15 @@ export async function PUT(req) {
     if (!Object.hasOwn(DEFAULT_PAGES,slug)||typeof title!=='string'||!title.trim()||title.length>200||typeof content!=='string'||!content.trim()||content.length>100000) return json({ error: 'slug, title, and content required' }, 400);
     const now = new Date();
     const previous=await D.collection('cms_pages').findOne({slug});
+    if(previous&&(!previous._id||await D.collection('cms_pages').findOne({slug,_id:{$ne:previous._id}})))return json({error:'Page identity requires reconciliation'},409);
+    if(body.expectedVersion!==policyView(slug,previous).version)return json({error:'Page changed. Reload before publishing.'},409);
     const next={slug,title,content,updatedAt:now,updatedBy:actor.id,revision:uuidv4(),isDefault:false};
     if(POLICY_SLUGS.includes(slug)){
       if(body.expectedVersion!==policyView(slug,previous).version)return json({error:'Policy changed. Reload before publishing.'},409);
       await archivePolicy(D,policyView(slug,previous));
       await archivePolicy(D,policyView(slug,next));
     }
-    const filter=previous?{_id:previous._id,revision:previous.revision??null}:{_id:'cms:'+slug,slug,revision:{$exists:false}};
+    const filter=previous?{_id:previous._id,slug,revision:previous.revision??null,title:previous.title,content:previous.content,updatedAt:previous.updatedAt??null}:{_id:'cms:'+slug,slug,revision:{$exists:false}};
     const result=await D.collection('cms_pages').updateOne(filter,{$set:next},{upsert:!previous});
     if(previous&&!result.matchedCount)return json({error:'Page changed. Reload before publishing.'},409);
     await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: 'cms.update', target: { slug }, ip: ipFromReq(req), ua: req.headers.get('user-agent') });
@@ -69,7 +72,13 @@ export async function DELETE(req) {
     const slug = searchParams.get('slug');
     if (!slug||!Object.hasOwn(DEFAULT_PAGES,slug)) return json({ error: 'invalid slug' }, 400);
     if(POLICY_SLUGS.includes(slug))return json({error:'To restore policy content, publish a new revision in the editor.'},400);
-    await D.collection('cms_pages').deleteOne({ slug });
+    const col=D.collection('cms_pages'),page=await col.findOne({slug});
+    if(page&&(!page._id||await col.findOne({slug,_id:{$ne:page._id}})))return json({error:'Page identity requires reconciliation'},409);
+    if(searchParams.get('expectedVersion')!==policyView(slug,page).version)return json({error:'Page changed. Reload before resetting.'},409);
+    if(!page)return json({ok:true,reset:true});
+    const result=await col.deleteOne({_id:page._id,slug,revision:page.revision??null,title:page.title,content:page.content,updatedAt:page.updatedAt??null});
+    if(result.deletedCount!==1)return json({error:'Page changed. Reload before resetting.'},409);
+    await logAudit(D,{actorId:actor.id,actorRole:actor.role,action:'cms.reset',target:{slug},ip:ipFromReq(req),ua:req.headers.get('user-agent')});
     return json({ ok: true, reset: true });
   } catch (err) { return json({ error: err.message }, 500); }
 }
