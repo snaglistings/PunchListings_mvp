@@ -19,6 +19,7 @@ class StartupLifecycleTests(unittest.TestCase):
         # This copy starts no HTTP servers; don't conflict with the real preview.
         source = source.replace("for port in (5000, 8001):", "for port in ():")
         (self.root / "start.sh").write_text(source)
+        (self.root / "scripts/supervisor-log.py").write_text((ROOT / "scripts/supervisor-log.py").read_text())
         (self.root / "scripts/local-mongo.sh").write_text("""
 ensure_local_mongo() { return 0; }
 watch_local_mongo() {
