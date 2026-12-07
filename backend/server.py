@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, record_checkout_failure, PaymentConflict, unique_payment_session
 from reversal_ledger import record_reversal, reconcile_reversals
 from coupon_ledger import snapshot_coupon, reserve_coupon, reservation_key
+from database_config import runtime_database_config, verify_readiness
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -62,23 +63,22 @@ async def enforce_native_authentication(request: Request, call_next):
 # ── MongoDB (async, shared client) ──────────────────────────────────────────
 _mongo_client: AsyncIOMotorClient | None = None
 
+_mongo_config = None
 def get_mongo():
-    """Return the shared MongoDB database handle.
+    global _mongo_client, _mongo_config
+    c=runtime_database_config()
+    if _mongo_config is not None and _mongo_config!=c:
+        raise RuntimeError('Database configuration changed; restart required')
+    if _mongo_client is None:
+        _mongo_client=AsyncIOMotorClient(c['uri'],serverSelectionTimeoutMS=5000,connectTimeoutMS=5000)
+        _mongo_config=c
+    return _mongo_client[c['name']]
 
-    Lazily constructs the Motor client on first use. The local `client`
-    variable guarantees the analyser sees a non-Optional value on the return
-    line — even though `_mongo_client` is module-global, type checkers cannot
-    always narrow Optional[X] through the `global` keyword.
-    """
-    global _mongo_client
-    client = _mongo_client
-    if client is None:
-        mongo_url = os.environ.get("MONGO_URL")
-        if not mongo_url:
-            raise RuntimeError("MONGO_URL is not set in the environment")
-        client = AsyncIOMotorClient(mongo_url)
-        _mongo_client = client
-    return client[os.environ.get("DB_NAME", "punchlistings")]
+async def get_verified_mongo():
+    D=get_mongo()
+    if os.environ.get('APP_ENV') in ('staging','production'):
+        await verify_readiness(D,runtime_database_config())
+    return D
 
 # ── Stripe credit packages (server-side only — never trust client amounts) ──
 CREDIT_PACKAGES = {
@@ -233,7 +233,7 @@ async def create_checkout(request: Request):
             return Response(content='{"error":"Invalid checkout request"}',status_code=400,media_type="application/json")
         coupon_code = raw_coupon.strip().upper()
 
-        D = get_mongo()
+        D = (await get_verified_mongo())
         profile = await owned_payment_profile(D, pro_id, actor["sub"], new_checkout=True)
         if not profile:
             return Response(content='{"error":"profile not owned by account"}', status_code=403, media_type="application/json")
@@ -257,7 +257,7 @@ async def create_checkout(request: Request):
         coupon_snapshot = None
         if coupon_code:
             try:
-                coupon_snapshot = await snapshot_coupon(get_mongo(),coupon_code,pkg["credits"])
+                coupon_snapshot = await snapshot_coupon((await get_verified_mongo()),coupon_code,pkg["credits"])
             except (ValueError,ArithmeticError):
                 return Response(content='{"error":"Coupon unavailable"}',status_code=400,media_type="application/json")
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
@@ -278,7 +278,7 @@ async def create_checkout(request: Request):
         session_id = str(uuid.uuid4())
         if coupon_snapshot:
             coupon_snapshot["reservationKey"]=reservation_key(session_id)
-        D=get_mongo()
+        D=(await get_verified_mongo())
         # Persist intent before reserving capacity or contacting the provider.
         intent={
             "_id":session_id,"id":session_id,"proId":pro_id,"packageId":package_id,
@@ -339,7 +339,7 @@ async def checkout_status(request: Request, session_id: str):
         actor = _get_jwt_payload(request)
         if not actor or actor.get("role") != "pro":
             return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
-        D = get_mongo()
+        D = (await get_verified_mongo())
         txn, profile = await owned_status_transaction(D, session_id, actor["sub"])
         if not txn:
             return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
@@ -348,7 +348,7 @@ async def checkout_status(request: Request, session_id: str):
         status = await sc.get_checkout_status(session_id)
         validate_session_binding(txn,status)
 
-        D = get_mongo()
+        D = (await get_verified_mongo())
         fresh, current_profile = await owned_status_transaction(D, session_id, actor["sub"])
         if not fresh or fresh["_id"] != txn["_id"] or current_profile["_id"] != profile["_id"]:
             return Response(content=_json.dumps({"error": "transaction not found"}), status_code=404, media_type="application/json")
@@ -420,14 +420,14 @@ async def stripe_webhook(request: Request):
         if event and event.livemode != stripe_key.startswith("sk_live_"):
             return Response(content='{"error":"Provider mode mismatch"}',status_code=400,media_type="application/json")
         if event and event.object_id:
-            await record_reversal(get_mongo(),event,await sc.get_reversal_evidence(event))
+            await record_reversal((await get_verified_mongo()),event,await sc.get_reversal_evidence(event))
         elif event and event.event_type in ("checkout.session.async_payment_failed","checkout.session.expired"):
-            D=get_mongo()
+            D=(await get_verified_mongo())
             txn=await unique_payment_session(D,event.session_id)
             if not txn: raise PaymentConflict("Unknown payment session")
             await record_checkout_failure(D,txn,event,await sc.get_checkout_status(event.session_id))
         elif event and event.payment_status == "paid":
-            D = get_mongo()
+            D = (await get_verified_mongo())
             txn = await unique_payment_session(D,event.session_id)
             if not txn:
                 return Response(content='{"error":"Unknown payment session"}',status_code=503,media_type="application/json")
@@ -460,17 +460,18 @@ async def _refresh_spotlight_via_nextjs():
 async def _startup_indexes_and_cron():
     global scheduler
     try:
-        D = get_mongo()
-        # Idempotent unique index — prevents double-grant on Stripe session re-delivery
-        await D["credits_transactions"].create_index(
-            "stripeSessionId",
-            unique=True,
-            partialFilterExpression={"stripeSessionId": {"$type": "string"}},
-            name="uniq_stripeSessionId",
-        )
-        logger.info("ensured unique index credits_transactions.stripeSessionId")
-    except Exception as e:
-        logger.warning(f"index ensure failed (continuing): {e}")
+        D = (await get_verified_mongo())
+        # Managed targets must already be qualified; never auto-create indexes.
+        if os.environ.get('APP_ENV') not in ('staging','production'):
+            await D["credits_transactions"].create_index(
+                "stripeSessionId",unique=True,
+                partialFilterExpression={"stripeSessionId":{"$type":"string"}},
+                name="uniq_stripeSessionId",
+            )
+    except Exception:
+        if os.environ.get('APP_ENV') in ('staging','production'):
+            raise RuntimeError('Managed database readiness refused startup')
+        logger.warning("Disposable/local database initialization unavailable")
 
     try:
         day = os.environ.get("SPOTLIGHT_CRON_DAY", "mon")
@@ -484,12 +485,12 @@ async def _startup_indexes_and_cron():
             misfire_grace_time=3600,
         )
         async def recover_payment_grants():
-            await reconcile_payments(get_mongo())
-            await reconcile_reversals(get_mongo())
+            await reconcile_payments((await get_verified_mongo()))
+            await reconcile_reversals((await get_verified_mongo()))
             key=os.environ.get("STRIPE_API_KEY","")
             if key.startswith(("sk_test_","sk_live_")) and os.environ.get("STRIPE_WEBHOOK_SECRET"):
                 provider=StripeCheckout(api_key=key)
-                await reconcile_reserved_checkouts(get_mongo(),provider.get_checkout_status,key.startswith("sk_live_"))
+                await reconcile_reserved_checkouts((await get_verified_mongo()),provider.get_checkout_status,key.startswith("sk_live_"))
         scheduler.add_job(recover_payment_grants, "interval", seconds=60, id="payment-recovery", max_instances=1, coalesce=True, replace_existing=True)
         scheduler.start()
         logger.info(f"weekly spotlight cron scheduled: {day} {hour:02d}:00 UTC")

@@ -1,3 +1,5 @@
+import {guestVerificationEnabled,issueGuestChallenge,sendGuestChallenge,validLeadContact} from '@/lib/guest-lead-verification.mjs';
+import {snapshotLeadRecipients} from '@/lib/lead-email.mjs';
 import {loadCatalog,classifyLead,matchesExplicit,CatalogError,validCost} from '@/lib/trade-catalog.mjs';
 import {purchaseLead,safeLead,leadCap} from '@/lib/lead-purchase-ledger.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
@@ -20,8 +22,9 @@ export async function GET(req) {
     const D = await db();
     const actor=await actorFrom(req,D);
     if(!actor||(!isAdmin(actor)&&!['client','pro'].includes(actor.role)))return json({error:'unauthorized'},401);
-    const pro=actor.role==='pro'?await D.collection('pro_profiles').findOne({userId:actor.id}):null;
-    const leads = await D.collection('leads').find(actor.role==='client'?{clientId:actor.id}:{}).sort({ createdAt: -1 }).toArray();
+    const pro=actor.role==='pro'?await ownedProfile(D,actor,actor.id):null;
+    if(actor.role==='pro'&&!pro)return json({error:'Professional profile unavailable'},403);
+    const leads = await D.collection('leads').find(actor.role==='client'?{clientId:actor.id}:isAdmin(actor)?{}:{status:{$nin:['draft','pending_verification']}}).sort({ createdAt: -1 }).toArray();
     const services = await D.collection('services').find({}).toArray();
     const sMap = Object.fromEntries(services.map(({ _id, ...s }) => [s.id, s]));
 
@@ -31,7 +34,7 @@ export async function GET(req) {
     const scoreMap = Object.fromEntries(scoresArr.map(s => [s.leadId, s]));
 
     // Auto-score any lead missing a score (fire-and-forget via queue)
-    const missing = leads.filter(l => !scoreMap[l.id]).map(l => l.id);
+    const missing = leads.filter(l => !['draft','pending_verification'].includes(l.status)&&!scoreMap[l.id]).map(l => l.id);
     if (missing.length > 0) {
       const q = getQueue('lead:score');
       missing.forEach(id => { q.add({ leadId: id }).catch(() => {}); });
@@ -73,7 +76,9 @@ export async function POST(req) {
     const D = await db();
     const actor=await actorFrom(req,D);
     if(actor&&actor.role!=='client'&&!isAdmin(actor))return json({error:'forbidden'},403);
-    const admin=isAdmin(actor);
+    const admin=isAdmin(actor),guest=!actor;
+    if(!validLeadContact(body))return json({error:'Complete valid contact, ZIP and project details'},422);
+    if(guest&&(!guestVerificationEnabled()||body.consent!==true))return json({error:'Guest verification unavailable or consent missing'},503);
     if(!admin&&Object.hasOwn(body,'creditCost'))return json({error:'Administrator price required'},403);
     if(admin&&!validCost(body.creditCost))return json({error:'Select a positive whole-number lead price'},422);
     const catalog=await loadCatalog(D),classification=classifyLead(body,catalog),svc=catalog.trade(classification.tradeId),serviceSlug=svc.slug;
@@ -93,7 +98,7 @@ export async function POST(req) {
     const pricing = await computeServicePricing(D, serviceSlug, body.zip,classification.requiredSkillIds,admin?body.creditCost:null);
     const expiresAt = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
     const lead = {
-      id: leadId, name: body.name, email: body.email, phone: body.phone,
+      id: leadId, name: body.name.trim(), email: body.email.trim().toLowerCase(), phone: body.phone.trim(),
       zip: body.zip, address: body.address || '',
       lat: geo.lat, lng: geo.lng,
       ...classification,
@@ -101,7 +106,7 @@ export async function POST(req) {
       preferredDate: body.preferredDate ? new Date(body.preferredDate) : null,
       consent: admin?false:!!body.consent,
       photos: Array.isArray(body.photos) ? body.photos.slice(0, 3) : [],
-      status: admin?'draft':'active', revealedBy: [], assignedProId: null,
+      status: admin?'draft':guest?'pending_verification':'active', revealedBy: [], assignedProId: null,
       autoMatched: false,
       // Risk-based pricing snapshot
       creditCost: pricing.adjustedCost,
@@ -118,6 +123,15 @@ export async function POST(req) {
       clientId,
       createdAt: new Date()
     };
+    if(guest){
+      const challenge=await issueGuestChallenge(D,lead);
+      if(!challenge)return json({error:'Please wait before submitting another verification request'},429);
+      await D.collection('leads').insertOne({...lead,guestVerification:challenge.record});
+      const accepted=await sendGuestChallenge(D,lead,challenge,sendEmail);
+      if(!accepted)return json({error:'Verification delivery unavailable; no lead has been published'},503);
+      return json({ok:true,verificationRequired:true,lead:{id:lead.id,status:'pending_verification'}},202);
+    }
+    if(!admin){lead.leadEmailIntentVersion=1;lead.leadPublishedAt=new Date();lead.leadEmailRecipients=await snapshotLeadRecipients(D,lead);}
     await D.collection('leads').insertOne(lead);
     if(admin)return json({ok:true,lead:safeLead(lead)},201);
 
@@ -149,76 +163,7 @@ export async function POST(req) {
     }));
     if (notifDocs.length > 0) await D.collection('notifications').insertMany(notifDocs);
 
-    // ── Email notifications to matched pros + client ─────────────────
-    try {
-      const allProUserIds = [...(autoPro ? [autoPro.userId] : []), ...matchingPros.map(p => p.userId)].filter(Boolean);
-      const proUsers = allProUserIds.length
-        ? await D.collection('users').find({ id: { $in: allProUserIds } }).toArray()
-        : [];
-      const userEmailMap = Object.fromEntries(proUsers.map(u => [u.id, u]));
-      const svcLabel = svc?.name || serviceSlug || 'Home Service';
-      const dashLink = `${process.env.NEXT_PUBLIC_BACKEND_URL || ''}/pro/dashboard?tab=leads`;
-
-      if (autoPro) {
-        const proUser = userEmailMap[autoPro.userId];
-        if (proUser?.email) {
-          await sendEmail({
-            to: proUser.email,
-            subject: `Auto-matched lead: ${svcLabel} near ${body.zip}`,
-            html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto">
-              <h2 style="color:#1e3a8a">You've been auto-matched to a new lead!</h2>
-              <p><strong>${body.name || 'A client'}</strong> needs <strong>${svcLabel}</strong> near <strong>ZIP ${body.zip}</strong>.</p>
-              <table style="width:100%;border-collapse:collapse;margin:12px 0">
-                <tr><td style="padding:4px 8px;color:#6b7280">Budget</td><td style="padding:4px 8px;font-weight:600">${body.budget || pricing.adjustedCost + ' credits'}</td></tr>
-                <tr><td style="padding:4px 8px;color:#6b7280">Timing</td><td style="padding:4px 8px;font-weight:600">${body.timing || 'Flexible'}</td></tr>
-                <tr><td style="padding:4px 8px;color:#6b7280">Details</td><td style="padding:4px 8px">${(body.details || '').slice(0, 200)}</td></tr>
-              </table>
-              <p>Contact info has been auto-revealed. Log in to respond now.</p>
-              <a href="${dashLink}" style="display:inline-block;background:#1e3a8a;color:#fff;padding:10px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:8px">View Lead</a>
-            </div>`,
-          }).catch(() => {});
-        }
-      }
-
-      for (const p of matchingPros) {
-        const proUser = userEmailMap[p.userId];
-        if (proUser?.email) {
-          await sendEmail({
-            to: proUser.email,
-            subject: `New lead in your area: ${svcLabel} near ${body.zip}`,
-            html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto">
-              <h2 style="color:#1e3a8a">New lead in your area</h2>
-              <p>A client near <strong>ZIP ${body.zip}</strong> is looking for <strong>${svcLabel}</strong>.</p>
-              <table style="width:100%;border-collapse:collapse;margin:12px 0">
-                <tr><td style="padding:4px 8px;color:#6b7280">Budget</td><td style="padding:4px 8px;font-weight:600">${body.budget || 'Not specified'}</td></tr>
-                <tr><td style="padding:4px 8px;color:#6b7280">Timing</td><td style="padding:4px 8px;font-weight:600">${body.timing || 'Flexible'}</td></tr>
-              </table>
-              <p>Reveal their contact info with <strong>${pricing.adjustedCost} credits</strong> to win this job.</p>
-              <a href="${dashLink}" style="display:inline-block;background:#1e3a8a;color:#fff;padding:10px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:8px">View Lead</a>
-            </div>`,
-          }).catch(() => {});
-        }
-      }
-
-      // Confirmation email to client
-      if (body.email) {
-        const proCount = matchingPros.length + (autoPro ? 1 : 0);
-        await sendEmail({
-          to: body.email,
-          subject: `Your ${svcLabel} request has been submitted`,
-          html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto">
-            <h2 style="color:#1e3a8a">Request submitted!</h2>
-            <p>Hi ${body.name || 'there'},</p>
-            <p>Your <strong>${svcLabel}</strong> request near ZIP <strong>${body.zip}</strong> has been submitted and ${proCount} matching pro${proCount !== 1 ? 's have' : ' has'} been notified.</p>
-            <p>Expect them to reach out within a few hours via phone or email.</p>
-            <p style="color:#6b7280;font-size:13px">This service is always free for clients. No commitment required.</p>
-          </div>`,
-        }).catch(() => {});
-      }
-    } catch (emailErr) {
-      // Email errors are non-fatal — log and continue
-      console.error('[leads POST] email notification error:', emailErr.message);
-    }
+    // Lead email is delivered only by the versioned transactional outbox.
 
     // ── Realtime fan-out + queued mock push to matched pros ──────────
     const pushQueue = getQueue('push:dispatch');

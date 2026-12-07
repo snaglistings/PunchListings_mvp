@@ -1,3 +1,4 @@
+import {verifiedGuestEmail} from './guest-lead-verification.mjs';
 import {claimRefund,refundKey,refundBasis} from '@/lib/refund-ledger.mjs';
 import { isBuildPhase } from './build-safety.mjs';
 /**
@@ -71,13 +72,13 @@ export function bootQueueWorkers() {
       const D = await getDb();
       // Inline scoring via the same logic in /api/leads/[id]/score
       const lead = await D.collection('leads').findOne({ id: leadId });
-      if (!lead) return { skipped: true };
+      if (!lead||['draft','pending_verification'].includes(lead.status)) return { skipped: true };
       const { computeIntentScore, computeHPS, computeLeadQuality, marketDemandScore, classifyLead, maxBuyersForType } = await import('@/lib/scoring');
       const clientProfile = lead.clientId ? await D.collection('client_profiles').findOne({ userId: lead.clientId }) : null;
       const clientFlag = lead.clientId ? await D.collection('guarantee_flags').findOne({ targetId: lead.clientId, targetType: 'client' }) : null;
       const { intentScore, breakdown } = computeIntentScore(lead, clientProfile, clientFlag?.score ?? 0);
       const verifs = await D.collection('lead_verifications').find({ leadId }).toArray();
-      const emailVerified = verifs.some(v => v.type === 'email' && v.verified);
+      const emailVerified = verifiedGuestEmail(lead)||verifs.some(v => v.type === 'email' && v.verified);
       const phoneVerified = verifs.some(v => v.type === 'phone' && v.verified);
       const thirtyAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       const mktCount = await D.collection('leads').countDocuments({ serviceSlug: lead.serviceSlug, createdAt: { $gte: thirtyAgo } });

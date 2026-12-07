@@ -4,9 +4,10 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import * as safety from '../lib/build-safety.mjs';
+import * as databasePolicy from '../lib/database-config.mjs';
 
 const build = { NODE_ENV: 'production', PUNCHLISTINGS_BUILD: '1', NEXT_RUNTIME: 'nodejs' };
-const runtime = { NODE_ENV: 'production', NEXT_RUNTIME: 'nodejs' };
+const runtime = { NODE_ENV: 'production', NEXT_RUNTIME: 'nodejs', APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',DB_NAME:'policy_staging_unit',MONGO_URL:'mongodb://127.0.0.1:42491/policy_staging_unit',TWILIO_MODE:'mock',SMS_LIVE_APPROVED:'false' };
 const fail = () => { throw new Error('unexpected side effect'); };
 
 // Load the actual checked-in module; substitute all external dependencies.
@@ -27,6 +28,8 @@ async function load(path, env, deps = {}, globals = {}) {
     './lib/build-safety.mjs': policy,
     '@/lib/build-safety.mjs': policy,
     '../lib/build-safety.mjs': policy,
+    './database-config.mjs': {...databasePolicy,runtimeDatabaseConfig:()=>databasePolicy.runtimeDatabaseConfig(env)},
+    './guest-lead-verification.mjs': {verifiedGuestEmail:()=>false},
     ...deps,
   };
   function resolve(spec) {
@@ -203,3 +206,5 @@ test('root layout uses offline system typography without Google font loader', as
  assert.match(css,/--font-outfit:[^;]*system-ui/);
  assert.match(css,/--font-ibm-plex:[^;]*system-ui/);
 });
+
+test('managed runtime rejects wrong manifest before constructing MongoClient',async()=>{const env={APP_ENV:'staging',NODE_ENV:'production',DB_NAME:'punchlistings_staging',MONGO_URL:'mongodb+srv://fixture:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin',DB_EXPECTED_HOST:'staging.example.mongodb.net',DB_INSTANCE_ID:'pl-staging-fixture',TWILIO_MODE:'mock',SMS_LIVE_APPROVED:'false',DB_EXPECTED_MANIFEST_HASH:'0'.repeat(64)};let calls=0;const {api}=await load('lib/mongodb.js',env,{mongodb:{MongoClient:class{constructor(){calls++;}}}},{global:{}});await assert.rejects(api.getDb(),/manifest hash/);assert.equal(calls,0);});

@@ -12,6 +12,7 @@ const seedSlot = Symbol.for('punchlistings.demoInitialization');
 export async function db() {
   assertRuntime('Database initialization');
   const d = await getDb();
+  if(['staging','production'].includes(process.env.APP_ENV))return d;
   const count = await d.collection('settings').countDocuments();
   if (globalThis[seedSlot]) await globalThis[seedSlot];
   else if (count === 0) {
@@ -27,7 +28,7 @@ export function json(data, status = 200) {
 
 export function stripPwd(u) {
   if (!u) return u;
-  const { password, _id, leadPurchaseGrants, leadPurchaseSlots, leadPurchaseVersion, leadPurchaseHeldCount, paymentGrants, couponGrants, refundGrants, referralGrants, adminAdjustmentGrants, reversalSettlements, boostAccountingPending, ...rest } = u;
+  const { password, _id, guestVerification,leadEmailRecipients,leadEmailIntentVersion,leadEmailRecordedAt,leadEmailNextAt,leadEmailError, leadPurchaseGrants, leadPurchaseSlots, leadPurchaseVersion, leadPurchaseHeldCount, paymentGrants, couponGrants, refundGrants, referralGrants, adminAdjustmentGrants, reversalSettlements, boostAccountingPending, ...rest } = u;
   return rest;
 }
 

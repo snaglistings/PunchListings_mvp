@@ -17,7 +17,7 @@ import { runMigrations } from '@/app/api/migrate/route';
 let booted = false;
 
 export function bootMigrations() {
-  if (isBuildPhase() || booted) return;
+  if (isBuildPhase() || booted || ['staging','production'].includes(process.env.APP_ENV)) return;
   booted = true;
 
   // Defer slightly so Next.js has finished route registration and the first
