@@ -106,17 +106,8 @@ export async function DELETE(req) {
     if (!actor) return json({ error: 'forbidden' }, 403);
     const id = new URL(req.url).searchParams.get('id');
     if (!id) return json({ error: 'id required' }, 400);
-    const cat = await D.collection('industries').findOne({ id });
-    if (!cat) return json({ error: 'industry not found' }, 404);
-
-    const activeServices = await D.collection('services').countDocuments({ industrySlug: cat.slug, active: { $ne: false } });
-    if (activeServices > 0)
-      return json({ error: `${activeServices} active service(s) still belong to this industry. Move or deactivate them first, or deactivate this industry instead.` }, 409);
-
-    await D.collection('industries').deleteOne({ id });
-    invalidateTaxonomyCache();
-    await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: 'industries.delete',
-      target: { type: 'industry', id, name: cat.name }, ip: ipFromReq(req), ua: req.headers.get('user-agent') });
-    return json({ ok: true });
+    // Industry records can be referenced by inactive services, historical leads
+    // and professional qualifications. No irreversible erasure from this endpoint.
+    return json({error:'Permanent industry deletion requires an approved retention and reconciliation procedure. Deactivate the industry instead.'},409);
   } catch (e) { return json({ error: e.message }, 500); }
 }
