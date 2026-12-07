@@ -208,3 +208,15 @@ test('root layout uses offline system typography without Google font loader', as
 });
 
 test('managed runtime rejects wrong manifest before constructing MongoClient',async()=>{const env={APP_ENV:'staging',NODE_ENV:'production',DB_NAME:'punchlistings_staging',MONGO_URL:'mongodb+srv://fixture:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin',DB_EXPECTED_HOST:'staging.example.mongodb.net',DB_INSTANCE_ID:'pl-staging-fixture',TWILIO_MODE:'mock',SMS_LIVE_APPROVED:'false',DB_EXPECTED_MANIFEST_HASH:'0'.repeat(64)};let calls=0;const {api}=await load('lib/mongodb.js',env,{mongodb:{MongoClient:class{constructor(){calls++;}}}},{global:{}});await assert.rejects(api.getDb(),/manifest hash/);assert.equal(calls,0);});
+
+test('legacy destructive migrations refuse original, unknown and managed database targets',async()=>{
+ const deps={'@/lib/api-helpers':{db:fail},'@/app/api/migrate/route':{runMigrations:fail}};
+ for(const env of [{...runtime,APP_ENV:'development',DB_NAME:'punchlistings',MONGO_URL:'mongodb://127.0.0.1:27017'}, {...runtime,APP_ENV:undefined}, {...runtime,APP_ENV:'staging'}, {...runtime,APP_ENV:'production'}, {...runtime,CONFIRM_ISOLATED_STAGING:'false'}, {...runtime,MONGO_URL:'mongodb://remote.invalid/'+runtime.DB_NAME}, {...runtime,DB_NAME:'punchlistings'}]){
+  assert.equal(safety.legacyMigrationAllowed(env),false);
+  const {api}=await load('lib/migrate-bootstrap.js',env,deps);
+  api.bootMigrations(); // unexpected timer or DB access fails
+ }
+ assert.equal(safety.legacyMigrationAllowed(runtime),true);
+ assert.equal(safety.legacyMigrationAllowed(runtime,'punchlistings'),false);
+ assert.equal(safety.legacyMigrationAllowed({...runtime,PUNCHLISTINGS_BUILD:'1'}),false);
+});
