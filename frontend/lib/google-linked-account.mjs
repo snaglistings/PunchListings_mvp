@@ -1,9 +1,10 @@
+import {sameAccountRecordId as sameId} from './session-record-binding.mjs';
 // Server-only resolution of previously, explicitly linked identities.
 // No lookup or link creation from email alone; no registration side effects.
 import {createHash} from 'node:crypto';
 import {GOOGLE_ISSUER} from './google-oidc.mjs';
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,255}$/.test(v);
-const sameId=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+
 const deny=()=>{throw Error('GOOGLE_ACCOUNT_REJECTED');};
 export function googleIdentityKey(identity){
   if(identity?.issuer!==GOOGLE_ISSUER||!validId(identity.subject)||identity.emailVerified!==true||typeof identity.email!=='string')deny();
