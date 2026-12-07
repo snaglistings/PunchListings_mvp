@@ -1,5 +1,6 @@
 import {googleOidcConfig,googleAuthorizationUrl,exchangeGoogleCode} from './google-oidc.mjs';
 import {reserveOAuthStart,createGoogleLoginState,consumeGoogleLoginState,readOAuthCookie,oauthCookie} from './google-oauth-state.mjs';
+import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
 import {resolveLinkedGoogleAccount} from './google-linked-account.mjs';
 export function googleLoginConfig(env=process.env){
   if(env.GOOGLE_OAUTH_LOGIN_APPROVED!=='true'||env.GOOGLE_OAUTH_STORAGE_QUALIFIED!=='true')return null;
@@ -16,6 +17,7 @@ export function createGoogleLoginHandlers({getDb,getSessionUser,issueCookies,env
       const body=await req.json();
       if(!['client','pro'].includes(body?.role)||Object.keys(body).length!==1)return json({error:'Google sign-in rejected'},400);
       const D=await getDb();
+      await assertGoogleAuthIndexes(D);
       if(await getSessionUser(req,D))return json({error:'Sign out before switching accounts'},409);
       if(!await reserveOAuthStart(D))return json({error:'Too many sign-in attempts'},429);
       const challenge=await createGoogleLoginState(D,{role:body.role});
@@ -40,6 +42,7 @@ export function createGoogleLoginHandlers({getDb,getSessionUser,issueCookies,env
       const binding=readOAuthCookie(req);
       if(!binding)throw Error();
       const D=await getDb();
+      await assertGoogleAuthIndexes(D);
       if(await getSessionUser(req,D))throw Error();
       const state=await consumeGoogleLoginState(D,{state:params.get('state'),browserBinding:binding});
       const identity=await exchange({code:params.get('code'),verifier:state.verifier,nonce:state.nonce,env});
