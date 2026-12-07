@@ -24,9 +24,9 @@ async function fixture({actor={role:'admin',id:'admin-fixture'},users=[]}={}){
  return {D,rows,post,audits:()=>audits};
 }
 const payload=(rows,dryRun=false)=>({format:'json',content:JSON.stringify(rows),dryRun});
-test('native import rejects non-admin and provider or privilege fields without mutation',async()=>{
+test('native import rejects non-admin and privileged roles, ignores untrusted provider and verification metadata',async()=>{
  const F=await fixture({actor:{role:'subAdmin',id:'other'}});assert.equal((await F.post(payload([row]))).status,403);assert.equal(F.rows.users.length,0);
- const G=await fixture();const r=await G.post(payload([{...row,googleIdentity:identity},{...row,email:'b@example.invalid',verifiedEmail:true},{...row,email:'c@example.invalid',role:'admin'}]));assert.equal(r.body.errors,3);assert.equal(G.rows.users.length,0);assert.equal(G.rows.google_auth_identities.length,1);
+ const G=await fixture();const r=await G.post(payload([{...row,googleIdentity:identity},{...row,email:'b@example.invalid',verifiedEmail:true},{...row,email:'c@example.invalid',role:'admin'}]));assert.equal(r.body.errors,1);assert.equal(r.body.imported,2);assert.equal(G.rows.users.length,2);assert.equal(G.rows.google_auth_identities.length,1);for(const u of G.rows.users){assert.equal(Object.hasOwn(u,'googleIdentity'),false);assert.equal(Object.hasOwn(u,'verifiedEmail'),false);assert.equal(u.role,'pro');}
 });
 test('native import skips case-variant collision and creates only explicit local account/profile fields',async()=>{
  const F=await fixture({users:[{...old,email:identity.email.toUpperCase()}]});
