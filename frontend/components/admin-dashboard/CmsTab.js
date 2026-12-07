@@ -57,9 +57,14 @@ export default function CmsTab({ adminId }) {
 
   const reset = async () => {
     if (!confirm('Reset to default content?')) return;
-    await fetch(`/api/cms?slug=${activePage}`, { method: 'DELETE', headers: { 'x-actor-id': adminId } });
-    await loadPage(activePage);
-    toast.success('Reset to default');
+    if(!page.version){toast.error('Reload the page before resetting');return;}
+    setSaving(true);
+    try{
+      const res=await fetch(`/api/cms?slug=${encodeURIComponent(activePage)}&expectedVersion=${encodeURIComponent(page.version)}`,{method:'DELETE',headers:{'x-actor-id':adminId}});
+      const data=await res.json();
+      if(!res.ok){toast.error(data.error||'Reset failed');return;}
+      await loadPage(activePage);toast.success('Reset to default');
+    }catch{toast.error('Reset could not be confirmed');}finally{setSaving(false);}
   };
 
   return (
@@ -91,7 +96,7 @@ export default function CmsTab({ adminId }) {
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
             {activePage==='support'&&!page.isDefault && (
-              <Button variant="outline" size="sm" onClick={reset} data-testid="cms-reset-btn">
+              <Button variant="outline" size="sm" onClick={reset} disabled={saving||loading||!page.version} data-testid="cms-reset-btn">
                 <RotateCcw className="h-3.5 w-3.5 mr-1.5" />Reset
               </Button>
             )}
