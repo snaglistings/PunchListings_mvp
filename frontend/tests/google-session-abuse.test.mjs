@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sessionRecordClaims,validSessionRecord,validSessionVersion} from '../lib/session-record-binding.mjs';
+import {sessionRecordClaims,validSessionRecord,validSessionVersion,sameAccountRecordId} from '../lib/session-record-binding.mjs';
 import {reserveOAuthStart,reserveOAuthCallback,readOAuthJson} from '../lib/google-oauth-state.mjs';
 test('new OAuth sessions bind the exact record and distinguish string from BSON identity',()=>{
   const hex='0123456789abcdef01234567',u={_id:hex,role:'client',tokenVersion:2};
@@ -29,4 +29,15 @@ test('streamed OAuth JSON is bounded before parsing and rejects nonobject input'
   const req=body=>new Request('https://example.invalid',{method:'POST',body});
   assert.deepEqual(await readOAuthJson(req('{"role":"pro"}')),{role:'pro'});
   for(const body of ['{"value":"'+'x'.repeat(8192)+'"}','[]','null','{invalid'])await assert.rejects(readOAuthJson(req(body)));
+});
+
+test('shared identity equality rejects BSON equals coercion in either direction',()=>{
+ const hex='0123456789abcdef01234567';
+ const oid=()=>({_bsontype:'ObjectId',toHexString:()=>hex,equals:()=>true});
+ assert.equal(sameAccountRecordId(oid(),hex),false);
+ assert.equal(sameAccountRecordId(hex,oid()),false);
+ assert.equal(sameAccountRecordId(oid(),oid()),true);
+ assert.equal(sameAccountRecordId(hex,hex),true);
+ assert.equal(sameAccountRecordId(null,null),false);
+ assert.equal(sameAccountRecordId({},{}),false);
 });
