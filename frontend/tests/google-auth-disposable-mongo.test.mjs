@@ -9,6 +9,9 @@ import {registerGoogleAccount} from '../lib/google-registration.mjs';
 import {POLICY_SLUGS,policyView} from '../lib/legal-policies.mjs';
 import {redeemReferral,reconcilePendingReferrals} from '../lib/referral-ledger.mjs';
 import {recoverGoogleRegistrationReferral} from '../lib/google-registration.mjs';
+import {writeLegacyQualifications} from '../lib/legacy-skill-write.mjs';
+import {claimDocumentDelivery} from '../lib/document-delivery-ledger.mjs';
+import {revisionFilter} from '../lib/document-workflow.mjs';
 import {GOOGLE_ISSUER} from '../lib/google-oidc.mjs';
 const uri='mongodb://127.0.0.1:27097/?directConnection=true&replicaSet=pl_disposable';
 const enabled=process.env.GOOGLE_AUTH_DISPOSABLE_MONGO==='true';
@@ -71,6 +74,33 @@ test('actual disposable replica set: atomic OAuth consumption, quota and registr
     assert.equal(await D.collection('credits_transactions').countDocuments(),2);
     assert.equal(await D.collection('notifications').countDocuments(),1);
     assert.equal((await D.collection('google_registration_referrals').findOne()).status,'completed');
+    // Actual replica transaction: abort preserves prior join and profile;
+    // committed edit archives original join metadata before replacing it.
+    await D.createCollection('pro_skills');
+    const spec=STAGING_COLLECTION_SPECS.legacy_skill_write_history;
+    await D.createCollection('legacy_skill_write_history',{validator:spec.validator,validationLevel:'strict',validationAction:'error'});
+    for(const {key,options} of spec.indexes)await D.collection('legacy_skill_write_history').createIndex(key,options);
+    const before=await D.collection('pro_profiles').findOne({_id:profile._id});
+    await D.collection('pro_skills').insertOne({id:'old-join',proId:before.id,skillId:'old-skill',legacyEvidence:'keep'});
+    const patch={skillIds:['new-skill'],updatedAt:new Date()};
+    await assert.rejects(tx(async s=>{await writeLegacyQualifications(D,s,before,patch);throw Error('abort legacy write');}),/abort legacy write/);
+    assert.equal(await D.collection('legacy_skill_write_history').countDocuments(),0);
+    assert.equal((await D.collection('pro_skills').findOne()).skillId,'old-skill');
+    await tx(s=>writeLegacyQualifications(D,s,before,patch));
+    assert.deepEqual((await D.collection('pro_profiles').findOne({_id:before._id})).skillIds,['new-skill']);
+    assert.equal((await D.collection('pro_skills').findOne()).skillId,'new-skill');
+    assert.equal((await D.collection('legacy_skill_write_history').findOne()).priorJoins[0].legacyEvidence,'keep');
+    // Actual DB atomic race: either the deletion wins or a retained document
+    // wins. No ledger is created for a deleted document; no provider invoked.
+    await D.createCollection('quotes');await D.createCollection('document_deliveries');
+    for(let i=0;i<10;i++){
+     const doc={_id:'race-'+i,id:'race-'+i,proId:before.id};
+     await D.collection('quotes').insertOne(doc);
+     const [claim,removed]=await Promise.all([claimDocumentDelivery(D,'quotes',doc,{id:registered.id,role:'pro'},{channel:'email',to:'fixture@example.invalid'}),D.collection('quotes').deleteOne({...revisionFilter(doc),lastSentAt:null,dashboardDeliveredAt:null,deliveryRetentionRequired:{$ne:true}})]);
+     if(removed.deletedCount===1){assert.equal(claim.status,409);assert.equal(await D.collection('document_deliveries').countDocuments({logicalId:doc.id}),0);}
+     else{assert.equal(claim.invoke,true);assert.equal((await D.collection('quotes').findOne({_id:doc._id})).deliveryRetentionRequired,true);}
+    }
+
   }finally{
     try{if(owned)await D.dropDatabase();}finally{await client.close();}
   }
