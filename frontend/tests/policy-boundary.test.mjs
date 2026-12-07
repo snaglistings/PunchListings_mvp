@@ -52,3 +52,13 @@ test('offline capability read is exempt, participant operations remain protected
  assert.equal(needsPolicySession('/api/pro/documents/share','POST'),true);
  assert.equal(needsPolicySession('/api/invoices/fixture/accept','POST'),true);
 });
+
+test('receipt scheduler exception is exact and preferences still require a user session',()=>{
+ const p='/api/internal/payment-receipt-worker';
+ assert.equal(needsPolicySession(p,'POST'),false);
+ for(const method of ['GET','PATCH','PUT','DELETE'])assert.equal(needsPolicySession(p,method),true);
+ assert.equal(needsPolicySession(p+'/other','POST'),true);
+ for(const method of ['GET','PATCH'])assert.equal(needsPolicySession('/api/notifications/email-preferences',method),true);
+});
+
+test('job-posted worker authenticates independently only for its exact POST',()=>{const p='/api/internal/job-posted-worker';assert.equal(needsPolicySession(p,'POST'),false);for(const m of ['GET','PATCH','DELETE','PUT'])assert.equal(needsPolicySession(p,m),true);assert.equal(needsPolicySession(p+'/other','POST'),true);});

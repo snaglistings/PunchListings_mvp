@@ -65,7 +65,10 @@ export async function POST(req) {
       leadId:      null,
       createdAt:   new Date(),
     };
-    await D.collection('jobs').insertOne(job);
+    // Record the intent in the same insert as the newly created job. The
+    // independently authenticated worker recovers it after interruption.
+    // Guest jobs and lead-mirror jobs are not replayed as registered-owner mail.
+    await D.collection('jobs').insertOne({...job,...(actor?.role==='client'&&typeof actor.id==='string'&&actor.id?{jobPostedIntentVersion:1,jobPostedOwnerId:actor.id}:{})});
     return json({ ok: true, job: stripPwd(job) }, 201);
   } catch (err) {
     return json({ error: err.message }, 500);

@@ -11,8 +11,8 @@ for (const path of ['credits/history','pro/activity','pro/guarantees']) test(pat
  let ledgerReads = 0;
  const database = {collection(name) {
   if(name === 'pro_profiles') return {async findOne(query) {
-   if (query.$or) return query.userId === 'owner' ? profile : null;
-   assert.equal(query.id,'pro');
+   if (!query._id) return query.userId === 'owner' ? profile : null;
+   assert.ok(query.$or.some(x=>x.id==='pro'));
    assert.equal(query._id.$ne,'doc');
    return duplicate ? {_id:'other'} : null;
   }};

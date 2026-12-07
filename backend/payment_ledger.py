@@ -3,6 +3,7 @@ from datetime import datetime, UTC, timedelta
 from hashlib import sha256
 from pymongo.errors import DuplicateKeyError
 from coupon_ledger import fulfill_coupon, release_reservation
+from payment_receipt_outbox import reconcile_receipt_outbox
 
 class PaymentConflict(Exception):
     pass
@@ -136,7 +137,7 @@ async def fulfill_payment(D, txn, evidence=None):
     notification=await D["notifications"].find_one({"_id":notice})
     if not notification or notification.get("userId")!=txn["userId"]:
         raise PaymentConflict("Notification conflict")
-    await payments.update_one({"_id":txn["_id"],"fulfillmentState":"pending"},{"$set":{"fulfillmentState":"completed","status":"complete","couponApplied":bool(bonus),"couponBonus":bonus,"updatedAt":datetime.now(UTC)},"$unset":{"lastError":1,"nextAttemptAt":1}})
+    await payments.update_one({"_id":txn["_id"],"fulfillmentState":"pending"},{"$set":{"fulfillmentState":"completed","status":"complete","receiptIntentVersion":1,"couponApplied":bool(bonus),"couponBonus":bonus,"updatedAt":datetime.now(UTC)},"$unset":{"lastError":1,"nextAttemptAt":1}})
     return await payments.find_one({"_id":txn["_id"]})
 
 async def reconcile_payments(D):
@@ -147,6 +148,9 @@ async def reconcile_payments(D):
             await fulfill_payment(D,txn)
         except Exception:
             await D["payment_transactions"].update_one({"_id":txn["_id"],"fulfillmentState":"pending"},{"$set":{"lastError":"reconciliation_required","nextAttemptAt":now+timedelta(minutes=5)},"$inc":{"attempts":1}})
+
+    # Separate notification recovery from settlement; no provider call or new credit grant.
+    await reconcile_receipt_outbox(D)
 
 async def record_checkout_failure(D,txn,event,evidence):
     """Failure is observational; never overwrite a paid transaction or release uncertain capacity."""
