@@ -4,13 +4,14 @@ import {createOidcChallenge} from './google-oidc.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
 const deny=()=>{throw Error('OAUTH_STATE_REJECTED');};
-export async function reserveOAuthStart(D,now=Date.now()){
+export async function reserveOAuthStart(D,now=Date.now(),accountId=null){
   if(!Number.isSafeInteger(now)||now<0)deny();
   const window=Math.floor(now/60000),c=D.collection('google_oauth_start_limits');
-  const key='global:'+window;
+  const key=(accountId===null?'global':('account:'+hash(accountId)))+':'+window;
+  const max=accountId===null?30:5;
   try{await c.updateOne({_id:key},{$setOnInsert:{attempts:0,expiresAt:new Date((window+2)*60000)}},{upsert:true});}
   catch(e){if(e?.code!==11000)throw e;}
-  const r=await c.updateOne({_id:key,attempts:{$type:['int','long'],$gte:0,$lt:30}},{$inc:{attempts:1}});
+  const r=await c.updateOne({_id:key,attempts:{$type:['int','long'],$gte:0,$lt:max}},{$inc:{attempts:1}});
   return r.modifiedCount===1;
 }
 export async function createGoogleLoginState(D,{role,now=Date.now()}={}){
