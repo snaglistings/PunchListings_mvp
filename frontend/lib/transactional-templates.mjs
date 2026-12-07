@@ -65,6 +65,8 @@ export const templates = Object.freeze({
     "message": "You have a new message in PunchListings.",
     "action": "View message"
   },
+  "job-hired": {"subject":"Your job has been accepted","message":"A professional has been selected for a project. Review your dashboard.","action":"View job"},
+  "job-cancelled": {"subject":"A job has been cancelled","message":"A project has been cancelled. Review your dashboard.","action":"View job"},
   "job-completed": {
     "subject": "Your project is complete",
     "message": "Your project has been marked complete.",

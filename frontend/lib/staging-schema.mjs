@@ -33,8 +33,9 @@ const idx = (key, options = {}) => ({ key, options });
 const idIndex = null;
 
 const appSpecs = {
-  appointments: spec(['id'], { proId: text, clientId: text, slotId: text, status: text }, [
+  appointments: spec(['id'], { proId: text, clientId: text, slotId: text, status: text,lifecycleEmailIntent:{bsonType:'object'},lifecycleEmailPending:{bsonType:'bool'} }, [
     idIndex,
+    idx({lifecycleEmailPending:1,'lifecycleEmailIntent.version':1,lifecycleEmailNextAt:1,'lifecycleEmailIntent.at':1},{name:'appointment_lifecycle_email_recovery'}),
   ]),
   audit_logs: spec(['id'], { actorId: text, action: text }, [idIndex]),
   chat_messages: spec(['id'], { roomId: text, senderId: text, text }, [
@@ -73,7 +74,7 @@ const appSpecs = {
   // Deterministic _id is the cross-language receipt event identity. No TTL:
   // retained accepted/uncertain records prevent accidental historical replay.
   email_outbox: spec([], { name:text,eventId:text,userId:text,status:text,attempts:number,
-    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,quoteEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
+    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,quoteEventVersion:number,lifecycleEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
     idx({name:1,receiptVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'receipt_outbox_pending'}),
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
     idx({name:1,jobEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'job_outbox_pending'}),
@@ -86,6 +87,8 @@ const appSpecs = {
     idx({name:1,photoEventVersion:1,status:1,leaseUntil:1},{name:'photo_outbox_expired_lease'}),
     idx({name:1,quoteEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'quote_outbox_pending'}),
     idx({name:1,quoteEventVersion:1,status:1,leaseUntil:1},{name:'quote_outbox_expired_lease'}),
+    idx({name:1,lifecycleEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'lifecycle_outbox_pending'}),
+    idx({name:1,lifecycleEventVersion:1,status:1,leaseUntil:1},{name:'lifecycle_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
   // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
@@ -133,8 +136,9 @@ const appSpecs = {
     idIndex,
     idx({ proId: 1, createdAt: -1 }),
   ]),
-  jobs: spec(['id'], { serviceSlug: text, status: text,jobPostedIntentVersion:number,jobPostedOutboxRecordedAt:dateOrText,jobPostedOutboxNextAt:dateOrText }, [
+  jobs: spec(['id'], { serviceSlug: text, status: text,jobPostedIntentVersion:number,jobPostedOutboxRecordedAt:dateOrText,jobPostedOutboxNextAt:dateOrText,lifecycleEmailIntent:{bsonType:'object'},lifecycleEmailPending:{bsonType:'bool'} }, [
     idIndex,
+    idx({lifecycleEmailPending:1,'lifecycleEmailIntent.version':1,lifecycleEmailNextAt:1,'lifecycleEmailIntent.at':1},{name:'job_lifecycle_email_recovery'}),
     idx({jobPostedIntentVersion:1,jobPostedOutboxRecordedAt:1,jobPostedOutboxNextAt:1,createdAt:1},{name:'job_email_recovery'}),
     idx({ location: '2dsphere' }),
   ]),

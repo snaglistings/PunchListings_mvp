@@ -12,6 +12,8 @@ import * as catalog from '../lib/trade-catalog.mjs';
 import * as noteOwnership from '../lib/note-ownership.mjs';
 import * as verification from '../lib/account-verification.mjs';
 import * as chat from '../lib/chat-security.mjs';
+import * as schedule from '../lib/schedule-security.mjs';
+import * as lifecycle from '../lib/lifecycle-email.mjs';
 
 async function route(path,actor,records={},options={}){
  const writes=[];
@@ -31,6 +33,8 @@ async function route(path,actor,records={},options={}){
  const deps={
  '@/lib/core-integrity.mjs':core,
  '@/lib/chat-security.mjs':chat,
+ '@/lib/schedule-security.mjs':schedule,
+ '@/lib/lifecycle-email.mjs':lifecycle,
  '@/lib/chat-events':{broadcastToRoom:()=>{},chatEmitter:{on(){},off(){}}},
  '@/lib/zips':{ZIPS:{'30301':{lat:33.75,lng:-84.39}}},
  '@/lib/trade-catalog.mjs':catalog,
@@ -275,3 +279,9 @@ test('chat authorized members read and update only their own read state; duplica
  const outsider=await route('chat/rooms/[roomId]/messages',{id:'x',role:'client'},records);assert.equal((await outsider.api.GET(new Request('https://example.test/api?userId=x'),roomParams('r'))).status,403);assert.equal(outsider.writes.length,0);
 });
 
+
+test('job mutations reject duplicate job and professional identity and persist completion intent atomically',async()=>{
+ const actor={id:'c',role:'client'},records={jobs:[{id:'j',clientId:'c',assignedProId:'p',status:'assigned'}],pro_profiles:[{id:'p',userId:'u'}],users:[{id:'c',role:'client'},{id:'u',role:'pro'}]};
+ for(const bad of [{...records,jobs:[...records.jobs,{id:'j',clientId:'other'}]},{...records,pro_profiles:[...records.pro_profiles,{id:'p',userId:'other'}]}]){const x=await route('jobs/[id]',actor,bad);assert.ok([404,409].includes((await x.api.PATCH(req({status:'completed'}),params('j'))).status));assert.equal(x.writes.length,0);}
+ const good=await route('jobs/[id]',actor,records);assert.equal((await good.api.PATCH(req({status:'completed'}),params('j'))).status,200);const write=good.writes[0];assert.equal(write[1]._id,'jobs-0');assert.equal(write[2].$set.status,'completed');assert.deepEqual(write[2].$set.lifecycleEmailIntent.names,['job-completed','review-request']);assert.equal(write[2].$set.lifecycleEmailIntent.proDocumentId,'pro_profiles-0');
+});

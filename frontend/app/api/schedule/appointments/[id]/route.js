@@ -1,3 +1,4 @@
+import {lifecycleIntent,explicitAppointmentStart} from '@/lib/lifecycle-email.mjs';
 import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
@@ -11,7 +12,7 @@ export async function PATCH(req,{params}){
   if(!role)return json({error:'not found'},404);
   return await withCalendarLock(D,a.proId||'client:'+actor.id,async()=>{
   if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request'},400);
-  const {status,date,startTime,endTime,notes,jobId,alarm}=body;
+  const {status,date,startTime,endTime,notes,jobId,alarm,confirmedStartAt}=body;
   const changeTime=['date','startTime','endTime'].some(k=>Object.hasOwn(body,k));
   const resolution=['reschedule_approved','reschedule_rejected'].includes(status);
   if(['cancelled','completed','declined','rejected'].includes(a.status))return json({error:'Appointment closed'},409);
@@ -40,9 +41,20 @@ export async function PATCH(req,{params}){
    else Object.assign(upd,{date:d,startTime:s,endTime:e,...(resolution?{status:'confirmed',pendingDate:null,pendingStartTime:null,pendingEndTime:null}:{})});
   }else if(status==='reschedule_rejected')Object.assign(upd,{status:'confirmed',pendingDate:null,pendingStartTime:null,pendingEndTime:null});
   else if(status){upd.status=status;if(status==='cancelled')upd.cancelledAt=new Date();if(status==='completed')upd.completedAt=new Date();}
+  // Only a confirmed schedule can create new durable confirmation/reminder intents.
+  const confirms=upd.status==='confirmed'&&(a.status!=='confirmed'||status==='reschedule_approved'||status==='reschedule_rejected');
+  const schedule={...a,...upd};
+  const refresh=confirms||(changeTime&&schedule.status==='confirmed')||(confirmedStartAt!==undefined&&schedule.status==='confirmed');
+  if(confirmedStartAt!==undefined&&!refresh)return json({error:'Explicit time requires confirmed appointment'},422);
+  if(refresh){
+   const start=confirmedStartAt===undefined?null:explicitAppointmentStart(schedule.date,schedule.startTime,confirmedStartAt);
+   if(confirmedStartAt!==undefined&&(!start||+start<=Date.now()))return json({error:'Provide an unambiguous future appointment time including UTC offset'},422);
+   const intent=await lifecycleIntent(D,'appointments',schedule,'confirmed',upd.updatedAt,start);
+   if(intent){upd.lifecycleEmailIntent=intent;upd.lifecycleEmailPending=true;}
+  }
   const slot=status==='cancelled'&&a.slotId?await uniqueScheduleRecord(D,'schedule_slots',a.slotId):null;
   if(status==='cancelled'&&a.slotId&&(!slot||slot.proId!==a.proId||slot.appointmentId!==a.id))return json({error:'Booking identity requires reconciliation'},409);
-  const result=await col.updateOne({_id:a._id,id,proId:a.proId??null,clientId:a.clientId??null,status:a.status,updatedAt:a.updatedAt??null},{$set:upd});
+  const result=await col.updateOne({_id:a._id,id,proId:a.proId??null,clientId:a.clientId??null,status:a.status,updatedAt:a.updatedAt??null},{$set:upd,...(upd.lifecycleEmailPending?{$unset:{lifecycleEmailNextAt:1,lifecycleEmailError:1}}:{})});
   if(!result.matchedCount)return json({error:'Appointment changed; reload'},409);
   if(slot)await D.collection('schedule_slots').updateOne({_id:slot._id,id:a.slotId,proId:a.proId,appointmentId:id},{$set:{isBooked:false,appointmentId:null}}).catch(()=>{});
   if(upd.status||changeTime){

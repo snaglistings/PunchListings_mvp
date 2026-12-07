@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import * as security from '../lib/schedule-security.mjs';
+import * as lifecycle from '../lib/lifecycle-email.mjs';
 const slot={id:'slot',proId:'p1',date:'2026-12-10',startTime:'09:00',endTime:'10:00',isBooked:false,appointmentId:null};
 const appointment={id:'a1',proId:'p1',clientId:'c1',date:slot.date,startTime:slot.startTime,endTime:slot.endTime,status:'confirmed'};
 const people=[{_id:'p1-doc',id:'p1',userId:'u1'},{_id:'p2-doc',id:'p2',userId:'u2'}];
 async function fixture(path,actor,options={}){
  const writes=[],reads=[],slots=[{_id:'slot-doc',...slot,...options.slot},...(options.duplicateSlot?[{_id:'slot-duplicate',...slot}]:[])],appointments=options.empty?[]:[{_id:'appt-doc',...appointment,...options.appointment},...(options.duplicateAppointment?[{_id:'appt-duplicate',...appointment}]:[])];
- const collections={pro_profiles:[...people,...(options.duplicatePro?[{_id:'dup-pro',id:'p1',userId:'foreign'}]:[])],appointments,schedule_slots:slots,jobs:[{_id:'job-doc',id:'j1',clientId:'c1',assignedProId:'p1'}],leads:[{_id:'lead-doc',id:'l1',clientId:'c1',revealedBy:['p1']}],notifications:[]};
+ const collections={pro_profiles:[...people,...(options.duplicatePro?[{_id:'dup-pro',id:'p1',userId:'foreign'}]:[])],appointments,schedule_slots:slots,jobs:[{_id:'job-doc',id:'j1',clientId:'c1',assignedProId:'p1'}],leads:[{_id:'lead-doc',id:'l1',clientId:'c1',revealedBy:['p1']}],notifications:[],users:[{_id:'client-doc',id:'c1',role:'client'},{_id:'pro-user-doc',id:'u1',role:'pro'}]};
  const match=(d,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(d,x)):v===null?d[k]==null:typeof v==='object'&&v!==null?('$ne'in v?d[k]!==v.$ne:'$nin'in v?!v.$nin.includes(d[k]):true):d[k]===v);
  const D={collection(name){const rows=collections[name];return {
  findOne:async q=>{reads.push({name,q});return rows.find(d=>match(d,q))||null;},
@@ -18,7 +19,7 @@ async function fixture(path,actor,options={}){
  deleteOne:async q=>{const i=rows.findIndex(d=>match(d,q));if(i<0)return {deletedCount:0};writes.push({name,method:'delete',q});rows.splice(i,1);return {deletedCount:1};}
  };}};
  const context=vm.createContext({URL,Response,Date});
- const deps={'@/lib/calendar-lock.mjs':{withCalendarLock:async(D,key,work)=>work()},'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':security,uuid:{v4:()=> 'fixture-'+writes.length}};
+ const deps={'@/lib/calendar-lock.mjs':{withCalendarLock:async(D,key,work)=>work()},'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':security,'@/lib/lifecycle-email.mjs':lifecycle,uuid:{v4:()=> 'fixture-'+writes.length}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/schedule/'+path+'/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v)},{context}));await m.evaluate();
  return {writes,reads,slots,appointments,call:(method,body={},query='')=>m.namespace[method]({url:'https://example.test/api?'+query,json:async()=>body},{params:Promise.resolve({id:'a1',slotId:'slot'})})};
@@ -59,4 +60,11 @@ test('duplicate appointment and profile identities fail closed and valid updates
  const owner=await fixture('appointments/[id]',pro,{duplicatePro:true});assert.equal((await owner.call('PATCH',{status:'cancelled'})).status,404);assert.equal(owner.writes.length,0);
  const good=await fixture('appointments/[id]',client);assert.equal((await good.call('PATCH',{notes:'Updated'})).status,200);assert.equal(good.writes[0].q._id,'appt-doc');
  const book=await fixture('appointments',client,{empty:true,duplicateSlot:true});assert.equal((await book.call('POST',{proId:'p1',clientId:'c1',slotId:'slot',date:slot.date,startTime:slot.startTime,endTime:slot.endTime})).status,409);assert.equal(book.writes.length,0);
+});
+
+test('appointment confirmation captures durable intent and only explicit future offset enables reminders',async()=>{
+ const date='2099-12-10',f=await fixture('appointments/[id]',pro,{appointment:{status:'pending',date}});
+ assert.equal((await f.call('PATCH',{status:'confirmed',confirmedStartAt:date+'T09:00:00'})).status,422);assert.equal(f.writes.length,0);
+ assert.equal((await f.call('PATCH',{status:'confirmed',confirmedStartAt:date+'T09:00:00-05:00'})).status,200);assert.deepEqual(f.appointments[0].lifecycleEmailIntent.names,['appointment-confirmed','appointment-reminder']);assert.equal(f.appointments[0].lifecycleEmailIntent.startAt.toISOString(),date+'T14:00:00.000Z');
+ const g=await fixture('appointments/[id]',pro,{appointment:{status:'pending'}});assert.equal((await g.call('PATCH',{status:'confirmed'})).status,200);assert.deepEqual(g.appointments[0].lifecycleEmailIntent.names,['appointment-confirmed']);
 });
