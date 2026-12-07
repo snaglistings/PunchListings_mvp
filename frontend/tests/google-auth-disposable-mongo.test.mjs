@@ -1,0 +1,52 @@
+// Opt-in REAL replica-set qualification. Never uses MONGO_URL or application database.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {GOOGLE_AUTH_INDEXES} from '../lib/google-auth-schema.mjs';
+import {createGoogleLoginState,consumeGoogleLoginState,reserveOAuthCallback} from '../lib/google-oauth-state.mjs';
+import {registerGoogleAccount} from '../lib/google-registration.mjs';
+import {POLICY_SLUGS,policyView} from '../lib/legal-policies.mjs';
+import {GOOGLE_ISSUER} from '../lib/google-oidc.mjs';
+const uri='mongodb://127.0.0.1:27097/?directConnection=true&replicaSet=pl_disposable';
+const enabled=process.env.GOOGLE_AUTH_DISPOSABLE_MONGO==='true';
+test('actual disposable replica set: atomic OAuth consumption, quota and registration rollback',{
+  skip:enabled?false:'explicit dedicated disposable MongoDB replica set required'
+},async()=>{
+  assert.equal(process.env.GOOGLE_AUTH_TEST_MONGO_URI,uri);
+  for(const key of ['MONGO_URL','DB_NAME','JWT_SECRET','GOOGLE_OAUTH_CLIENT_SECRET','GOOGLE_BUSINESS_CLIENT_SECRET','GOOGLE_PLACES_API_KEY','GROQ_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','RESEND_API_KEY','TWILIO_AUTH_TOKEN'])assert.ok(!process.env[key],key+' must be absent');
+  const {MongoClient}=await import('mongodb');
+  const client=new MongoClient(uri,{serverSelectionTimeoutMS:3000,connectTimeoutMS:3000});
+  const name='google_auth_disposable_'+randomUUID().replaceAll('-','');
+  let owned=false;
+  const D=client.db(name);
+  try{
+    await client.connect();
+    const hello=await client.db('admin').command({hello:1});
+    assert.equal(hello.setName,'pl_disposable');assert.equal(hello.isWritablePrimary,true);
+    assert.ok(Array.isArray(hello.hosts)&&hello.hosts.length===1&&hello.hosts[0]==='127.0.0.1:27097');
+    assert.equal((await D.listCollections().toArray()).length,0);
+    await D.createCollection('google_oauth_states');owned=true;
+    for(const collection of ['google_oauth_start_limits','google_auth_identities','google_registration_referrals','users','pro_profiles','client_profiles','policy_versions','cms_pages'])await D.createCollection(collection);
+    for(const [collection,indexes] of Object.entries(GOOGLE_AUTH_INDEXES))for(const {key,...options} of indexes)await D.collection(collection).createIndex(key,options);
+    await D.collection('users').createIndex({email:1},{unique:true});
+    for(const collection of ['pro_profiles','client_profiles'])await D.collection(collection).createIndex({userId:1},{unique:true});
+    const state=await createGoogleLoginState(D,{role:'client'});
+    const consumed=await Promise.allSettled(Array.from({length:20},()=>consumeGoogleLoginState(D,{state:state.state,browserBinding:state.browserBinding})));
+    assert.equal(consumed.filter(r=>r.status==='fulfilled').length,1);
+    const t=Date.now(),quotas=await Promise.all(Array.from({length:40},()=>reserveOAuthCallback(D,t)));
+    assert.equal(quotas.filter(Boolean).length,30);
+    const input={role:'pro',name:'Fixture',agreements:Object.fromEntries(POLICY_SLUGS.map(s=>[s,policyView(s).version])),referralCode:'PRO-ABCDE'};
+    const identity={issuer:GOOGLE_ISSUER,subject:'disposable-subject',email:'fixture@example.invalid',emailVerified:true};
+    const args={input,identity,passwordHash:'$2b$10$synthetic-only',location:{lat:33.75,lng:-84.39}};
+    const tx=async work=>{const session=client.startSession();try{return await session.withTransaction(()=>work(session),{readConcern:{level:'snapshot'},writeConcern:{w:'majority'}});}finally{await session.endSession();}};
+    await assert.rejects(tx(async session=>{await registerGoogleAccount(D,session,args);throw Error('injected abort after provisioning');}),/injected abort/);
+    for(const collection of ['users','pro_profiles','google_auth_identities','google_registration_referrals','policy_versions'])assert.equal(await D.collection(collection).countDocuments(),0);
+    const results=await Promise.allSettled([tx(s=>registerGoogleAccount(D,s,args)),tx(s=>registerGoogleAccount(D,s,args))]);
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    for(const collection of ['users','pro_profiles','google_auth_identities','google_registration_referrals'])assert.equal(await D.collection(collection).countDocuments(),1);
+    assert.equal((await D.collection('pro_profiles').findOne()).credits,20);
+    assert.equal((await D.collection('google_registration_referrals').findOne()).status,'pending');
+  }finally{
+    try{if(owned)await D.dropDatabase();}finally{await client.close();}
+  }
+});
