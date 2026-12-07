@@ -1,3 +1,4 @@
+import {loadCatalog,legacyQualifications,qualificationProjection,validateQualifications,validateMatch,validateFilters,CatalogError} from '@/lib/trade-catalog.mjs';
 import {professionalVerification} from '@/lib/account-verification.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {isAdmin,ownedProfile,uniqueProfile,exactProfileFilter,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile,privateProfile} from '@/lib/core-integrity.mjs';
@@ -45,7 +46,34 @@ export async function PUT(req, { params }) {
     const D = await db();
     const owner=await ownedProfile(D,await actorFrom(req,D),id);
     if(!owner)return json({error:'forbidden'},403);
+    if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid profile update'},400);
     const update = { ...profilePatch(body), updatedAt: new Date() };
+    let canonical=false;
+    if(owner.taxonomyVersion===1&&['services','serviceIds','skillIds','industryId'].some(k=>Object.hasOwn(body,k)))return json({error:'Use canonical Trades & Skills editor'},409);
+    if(Object.hasOwn(body,'qualifications')||Object.hasOwn(body,'leadFilters')||Object.hasOwn(body,'autoMatch')){
+      canonical=true;const c=await loadCatalog(D);
+      delete update.autoMatch;delete update.services;
+      let q=owner.qualifications;
+      if(Object.hasOwn(body,'qualifications')){
+        if(owner.taxonomyVersion!==1){
+          const joins=await D.collection('pro_skills').find({proId:owner.id}).toArray();
+          const legacy=legacyQualifications(owner,c,joins);
+          if(legacy.issues.length)return json({error:'Historical qualifications require review'},409);
+          update.taxonomyLegacy={services:owner.services??null,serviceIds:owner.serviceIds??null,skillIds:owner.skillIds??null,industryId:owner.industryId??null,autoMatch:owner.autoMatch??null,joinSkillIds:joins.map(j=>j.skillId)};
+        }
+        q=validateQualifications(body.qualifications,c);
+        if(!q.length)return json({error:'Select at least one Trade'},422);
+        if((owner.autoMatch?.selections??[]).some(s=>!q.some(x=>x.tradeId===s.tradeId&&s.skillIds.every(k=>x.skillIds.includes(k)))))return json({error:'Remove affected automatic matching selections first'},409);
+        Object.assign(update,qualificationProjection(q,c),{qualifications:q,taxonomyVersion:1});
+        if(owner.taxonomyVersion!==1)update.autoMatch={...(owner.autoMatch??{}),enabled:false,selections:[]};
+      }
+      if(Object.hasOwn(body,'autoMatch')){
+        if(owner.taxonomyVersion!==1&&!update.qualifications)return json({error:'Confirm Trades & Skills first'},409);
+        const am=validateMatch(body.autoMatch,validateQualifications(q,c),c);
+        update.autoMatch={...(owner.autoMatch??{}),...am};
+      }
+      if(Object.hasOwn(body,'leadFilters'))update.leadFilters=validateFilters(body.leadFilters,c);
+    }
     delete update._id; delete update.id; delete update.userId;
 
     // sameAsHomeAddress: mirror home → business address when true
@@ -67,13 +95,14 @@ export async function PUT(req, { params }) {
     }
 
     const exact=exactProfileFilter(owner);
-    const saved=await D.collection('pro_profiles').updateOne(exact, { $set: update });
+    const guard=canonical?{...exact,taxonomyVersion:owner.taxonomyVersion??{$exists:false},qualifications:owner.qualifications??{$exists:false},autoMatch:owner.autoMatch??{$exists:false},updatedAt:owner.updatedAt??{$exists:false}}:exact;
+    const saved=await D.collection('pro_profiles').updateOne(guard, { $set: update });
     if(saved.matchedCount!==1)return json({error:'Profile changed; reload and retry'},409);
     const pro=await D.collection('pro_profiles').findOne(exact);
     if(!pro)return json({error:'Profile changed; reload and retry'},409);
     return json({ ok: true, pro: { ...privateProfile(professionalVerification(pro)), homeProScore: homeProScore(pro) } });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: err instanceof CatalogError?err.message:'Profile update unavailable' },err instanceof CatalogError?422:503);
   }
 }
 
@@ -92,6 +121,7 @@ export async function PATCH(req, { params }) {
     const actor=await actorFrom(req,D);
     const pro=await ownedProfile(D,actor,id);
     if(!pro||pro.id!==id)return json({error:'forbidden'},403);
+    if(pro.taxonomyVersion===1)return json({error:'Use canonical Trades & Skills editor'},409);
     const patch = {};
 
     // ── industryId ───────────────────────────────────────────────────────

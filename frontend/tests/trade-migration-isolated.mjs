@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {MongoClient} from 'mongodb';
+import {migrationPlan,applyIsolatedMigration} from '../lib/trade-migration.mjs';
+import {purchaseLead} from '../lib/lead-purchase-ledger.mjs';
+const name=process.env.DB_NAME;
+if(process.env.CONFIRM_ISOLATED_STAGING!=='true'||!/^policy_staging_[a-zA-Z0-9_]+$/.test(name??'')||process.env.MONGO_URL!=='mongodb://127.0.0.1:42491/'+name)throw Error('Unsafe isolated target');
+const client=new MongoClient(process.env.MONGO_URL);
+await client.connect();const D=client.db(name);
+try{
+ assert.equal((await D.listCollections().toArray()).length,0,'must use fresh empty disposable DB');
+ await D.collection('services').insertOne({_id:'t',id:'t',slug:'electrical',creditCost:6,industryId:'i'});
+ await D.collection('skills').insertOne({_id:'s',id:'s',slug:'wiring',serviceId:'t',serviceSlug:'electrical'});
+ await D.collection('industries').insertOne({_id:'i',id:'i',slug:'construction'});
+ await D.collection('settings').insertOne({id:'global',leadCost:5});
+ await D.collection('users').insertOne({id:'u',role:'pro',status:'active'});
+ await D.collection('pro_profiles').insertOne({_id:'p',id:'p',userId:'u',services:['electrical'],skillIds:['s'],credits:20,lat:33.75,lng:-84.39,paymentGrants:{retain:5},refundGrants:{retain:2},autoMatch:{enabled:true,radiusMiles:10,maxCreditCost:6,services:['electrical']}});
+ await D.collection('leads').insertOne({_id:'l',id:'l',serviceId:'t',serviceSlug:'electrical',creditCost:6,status:'active',revealedBy:[],lat:33.75,lng:-84.39,expiresAt:new Date(Date.now()+600000)});
+ await D.collection('credits_transactions').insertOne({_id:'historical',proId:'p',amount:5,type:'purchase'});
+ const names=['services','skills','industries','settings','users','pro_profiles','leads','credits_transactions'];
+ const snapshot=Object.fromEntries(await Promise.all(names.map(async n=>[n,await D.collection(n).find({}).toArray()])));
+ const plan=await migrationPlan(D);assert.deepEqual(plan.issues,[]);assert.equal(plan.profiles.length,1);assert.equal(plan.leads.length,1);
+ await applyIsolatedMigration(D,plan);
+ const again=await migrationPlan(D);assert.equal(again.profiles.length,0);assert.equal(again.leads.length,0);
+ let p=await D.collection('pro_profiles').findOne({_id:'p'});
+ assert.equal(p.credits,20);assert.deepEqual(p.paymentGrants,{retain:5});assert.deepEqual(p.refundGrants,{retain:2});assert.equal(p.autoMatch.enabled,true);assert.deepEqual(p.autoMatch.selections,[]);
+ assert.equal((await D.collection('leads').findOne({_id:'l'})).creditCost,6);
+ assert.equal((await purchaseLead(D,p,'l','auto')).status,409);
+ await D.collection('pro_profiles').updateOne({_id:'p'},{$set:{'autoMatch.selections':[{tradeId:'t',skillIds:['s']}]}});
+ await D.collection('leads').updateOne({_id:'l'},{$set:{requiredSkillIds:['s']}});
+ p=await D.collection('pro_profiles').findOne({_id:'p'});
+ const result=await Promise.allSettled(Array.from({length:8},()=>purchaseLead(D,p,'l','auto')));
+ assert.ok(result.some(x=>x.status==='fulfilled'&&x.value.status===200));
+ p=await D.collection('pro_profiles').findOne({_id:'p'});
+ assert.equal(p.credits,15);assert.equal(await D.collection('credits_transactions').countDocuments({leadId:'l',type:'auto_reveal'}),1);assert.equal(await D.collection('credits_transactions').countDocuments({leadId:'l',type:'auto_match_bonus'}),1);
+ // Disposable fixture rollback: restore original BSON documents, including balances and markers.
+ for(const {name:n} of await D.listCollections().toArray())await D.collection(n).deleteMany({});
+ for(const n of names)if(snapshot[n].length)await D.collection(n).insertMany(snapshot[n]);
+ for(const n of names)assert.deepEqual(await D.collection(n).find({}).toArray(),snapshot[n]);
+ console.log('PASS: isolated migration, idempotency, explicit matching, concurrent purchase and fixture rollback');
+}finally{await client.close()}

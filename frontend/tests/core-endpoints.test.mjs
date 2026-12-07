@@ -8,6 +8,7 @@ import * as boost from '../lib/boost-ledger.mjs';
 import * as refund from '../lib/refund-ledger.mjs';
 import * as referral from '../lib/referral-ledger.mjs';
 import * as core from '../lib/core-integrity.mjs';
+import * as catalog from '../lib/trade-catalog.mjs';
 import * as noteOwnership from '../lib/note-ownership.mjs';
 import * as verification from '../lib/account-verification.mjs';
 
@@ -17,6 +18,7 @@ async function route(path,actor,records={},options={}){
  const match=(row,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(row,x)):v&&typeof v==='object'&&'$ne' in v?row[k]!==v.$ne:row[k]===v);
  const D={collection:name=>({
   findOne:async q=> (rows[name]||[]).find(row=>match(row,q))||null,
+  find:q=>{const a=(rows[name]||[]).filter(row=>match(row,q));return {toArray:async()=>a};},
   updateOne:async (...args)=>{writes.push([name,...args]);return {matchedCount:options.stale?0:1}},
   updateMany:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
   insertOne:async (...args)=>{writes.push([name,...args])},
@@ -27,6 +29,7 @@ async function route(path,actor,records={},options={}){
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/trade-catalog.mjs':catalog,
  '@/lib/note-ownership.mjs':noteOwnership,
  '@/lib/lead-purchase-ledger.mjs':leadPurchases,
  '@/lib/referral-ledger.mjs':referral,
@@ -208,4 +211,14 @@ test('profile mutation rejects duplicate and alias collisions and reports stale 
  const stale=await route('pros/[id]',actor,{pro_profiles:[profile]},{stale:true});
  assert.equal((await stale.api.PUT(req({businessName:'x'}),params('u'))).status,409);
  assert.deepEqual(JSON.parse(JSON.stringify(stale.writes[0][1])),{_id:'pro_profiles-0',id:'p',userId:'u'});
+});
+
+test('canonical profile qualifications cannot introduce a cross-trade skill or implicit automatic permission',async()=>{
+ const actor={id:'u',role:'pro'},profile={id:'p',userId:'u',taxonomyVersion:1,qualifications:[{tradeId:'t',skillIds:['s']}],autoMatch:{enabled:false,selections:[]}};
+ const records={pro_profiles:[profile],services:[{id:'t',slug:'t'},{id:'other',slug:'other'}],skills:[{id:'s',serviceId:'t'},{id:'foreign',serviceId:'other'}]};
+ const x=await route('pros/[id]',actor,records);
+ assert.equal((await x.api.PUT(req({qualifications:[{tradeId:'t',skillIds:['foreign']}]}),params('p'))).status,422);
+ assert.equal((await x.api.PUT(req({autoMatch:{enabled:true,radiusMiles:10,maxCreditCost:5,selections:[]}}),params('p'))).status,422);
+ assert.equal((await x.api.PUT(req({skillIds:['foreign']}),params('p'))).status,409);
+ assert.equal(x.writes.length,0);
 });
