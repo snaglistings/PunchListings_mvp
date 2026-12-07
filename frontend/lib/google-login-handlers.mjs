@@ -1,5 +1,5 @@
 import {googleOidcConfig,googleAuthorizationUrl,exchangeGoogleCode} from './google-oidc.mjs';
-import {reserveOAuthStart,createGoogleLoginState,consumeGoogleLoginState,readOAuthCookie,oauthCookie} from './google-oauth-state.mjs';
+import {reserveOAuthStart,reserveOAuthCallback,readOAuthJson,createGoogleLoginState,consumeGoogleLoginState,readOAuthCookie,oauthCookie} from './google-oauth-state.mjs';
 import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
 import {resolveLinkedGoogleAccount} from './google-linked-account.mjs';
 export function googleLoginConfig(env=process.env){
@@ -14,7 +14,7 @@ export function createGoogleLoginHandlers({getDb,getSessionUser,issueCookies,env
       const cfg=googleLoginConfig(env);
       if(!cfg)return json({error:'Google sign-in unavailable'},503);
       if(req.headers.get('origin')!==cfg.origin||!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Google sign-in rejected'},403);
-      const body=await req.json();
+      const body=await readOAuthJson(req);
       if(!['client','pro'].includes(body?.role)||Object.keys(body).length!==1)return json({error:'Google sign-in rejected'},400);
       const D=await getDb();
       await assertGoogleAuthIndexes(D);
@@ -45,6 +45,7 @@ export function createGoogleLoginHandlers({getDb,getSessionUser,issueCookies,env
       await assertGoogleAuthIndexes(D);
       if(await getSessionUser(req,D))throw Error();
       const state=await consumeGoogleLoginState(D,{state:params.get('state'),browserBinding:binding});
+      if(!await reserveOAuthCallback(D))throw Error();
       const identity=await exchange({code:params.get('code'),verifier:state.verifier,nonce:state.nonce,env});
       const user=await resolveLinkedGoogleAccount(D,identity,state.role);
       const cookies=issueCookies(user);
