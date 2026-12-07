@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {googleOidcConfig,createOidcChallenge,googleAuthorizationUrl,exchangeGoogleCode} from './google-oidc.mjs';
 import {googleIdentityKey} from './google-linked-account.mjs';
 import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
-import {reserveOAuthStart,oauthCookie,readOAuthCookie} from './google-oauth-state.mjs';
+import {reserveOAuthStart,reserveOAuthCallback,readOAuthJson,oauthCookie,readOAuthCookie} from './google-oauth-state.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
 const sameId=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
@@ -33,7 +33,7 @@ export function createGoogleLinkHandlers({getDb,getSessionUser,comparePassword,e
       const cfg=googleLinkConfig(env);
       if(!cfg)return json({error:'Google linking unavailable'},503);
       if(req.headers.get('origin')!==cfg.origin||!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Google linking rejected'},403);
-      const b=await req.json();
+      const b=await readOAuthJson(req);
       if(typeof b?.password!=='string'||b.password.length<1||Buffer.byteLength(b.password,'utf8')>72||Object.keys(b).length!==1)return json({error:'Google linking rejected'},400);
       const D=await getDb();await assertGoogleAuthIndexes(D);
       const actor=await getSessionUser(req,D),u=await currentAccount(D,actor);
@@ -56,6 +56,7 @@ export function createGoogleLinkHandlers({getDb,getSessionUser,comparePassword,e
       const actor=await getSessionUser(req,D),u=await currentAccount(D,actor);
       const s=await D.collection('google_oauth_states').findOneAndDelete({_id:hash(state),purpose:'link',browserHash:hash(binding),userId:u.id,userRecordId:u._id,tokenVersion:u.tokenVersion??0,email:u.email,role:u.role,expiresAt:{$gt:new Date()}},{includeResultMetadata:false});
       if(!s||!opaque(s.nonce)||!opaque(s.verifier))deny();
+      const callbackAt=Date.now();if(!await reserveOAuthCallback(D,callbackAt)||!await reserveOAuthCallback(D,callbackAt,u.id))deny();
       const identity=await exchange({purpose:'link',code:p.get('code'),nonce:s.nonce,verifier:s.verifier,env});
       if(identity.email!==u.email)deny();
       const latest=await currentAccount(D,await getSessionUser(req,D));
