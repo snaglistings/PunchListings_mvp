@@ -18,7 +18,7 @@ async function route(path,actor,records={},options={}){
  const match=(row,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(row,x)):v&&typeof v==='object'&&'$ne' in v?row[k]!==v.$ne:row[k]===v);
  const D={collection:name=>({
   findOne:async q=> (rows[name]||[]).find(row=>match(row,q))||null,
-  find:q=>{const a=(rows[name]||[]).filter(row=>match(row,q));return {toArray:async()=>a};},
+  find:q=>{const a=(rows[name]||[]).filter(row=>match(row,q));return {sort(){return this},limit(n){a.splice(n);return this},toArray:async()=>a};},
   updateOne:async (...args)=>{writes.push([name,...args]);return {matchedCount:options.stale?0:1}},
   updateMany:async (...args)=>{writes.push([name,...args]);return {matchedCount:1}},
   insertOne:async (...args)=>{writes.push([name,...args])},
@@ -29,6 +29,7 @@ async function route(path,actor,records={},options={}){
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/zips':{ZIPS:{'30301':{lat:33.75,lng:-84.39}}},
  '@/lib/trade-catalog.mjs':catalog,
  '@/lib/note-ownership.mjs':noteOwnership,
  '@/lib/lead-purchase-ledger.mjs':leadPurchases,
@@ -241,4 +242,17 @@ test('new dispute records durable opened intent with exact professional binding'
  const x=await route('disputes',{id:'c',role:'client'},{leads:[{id:'l',clientId:'c',revealedBy:['p']}],pro_profiles:[{id:'p',userId:'u'}]});
  assert.equal((await x.api.POST(req({leadId:'l',clientId:'c',proId:'p',subject:'s',description:'d'}))).status,200);
  const d=x.writes[0][1];assert.equal(d.disputeEmailVersion,1);assert.equal(d.disputeEmailProfileId,'pro_profiles-0');assert.equal(d.disputeEmailProUserId,'u');assert.equal(d.disputeEmailEvents[0].name,'dispute-opened');
+});
+
+
+test('map locations cannot be unlocked using untrusted account IDs or ambiguous records',async()=>{
+ const records={jobs:[{id:'map-job',clientId:'c',assignedProId:'p',zip:'30301',status:'open'},{id:'map-lead',leadId:'l',zip:'30301',status:'open'}],pro_profiles:[{id:'p',userId:'u'}],leads:[{id:'l',revealedBy:['p']}]};
+ const query=new Request('https://example.test/api/map/jobs?proId=p&clientId=c');
+ for(const actor of [null,{id:'other',role:'client'},{id:'other',role:'pro'}]){
+  const {api}=await route('map/jobs',actor,records);const response=await api.GET(query);assert.equal(response.status,200);assert.equal(response.body.length,2);assert.ok(response.body.every(j=>j.location_locked));
+ }
+ const owner=await route('map/jobs',{id:'c',role:'client'},records);const own=await owner.api.GET(query);assert.equal(own.body[0].location_locked,false);assert.equal(own.body[1].location_locked,true);
+ const pro=await route('map/jobs',{id:'u',role:'pro'},records);assert.ok((await pro.api.GET(query)).body.every(j=>!j.location_locked));
+ const ambiguous={...records,leads:[...records.leads,{id:'l',revealedBy:[]}],jobs:[...records.jobs,{id:'map-job',status:'closed'}]};
+ const blocked=await route('map/jobs',{id:'u',role:'pro'},ambiguous);assert.ok((await blocked.api.GET(query)).body.every(j=>j.location_locked));
 });
