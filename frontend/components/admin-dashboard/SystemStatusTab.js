@@ -17,7 +17,8 @@ export default function SystemStatusTab(){
  },[]);
  useEffect(()=>{const controller=new AbortController();load(controller.signal);return()=>controller.abort();},[load]);
  const rows=status?[
-  ['Build SHA',status.buildSha||'Not supplied by deployment'],
+  ['Declared source SHA',status.buildSha||'Not supplied by deployment'],
+  ['Compiled build ID',status.artifactBuildId||'Not available'],['Source/artifact binding',status.buildSourceBinding||'Unverified'],
   ['Runtime mode',status.environment],['Frontend',status.frontend],['Backend (local probe)',status.backend],
   ['MongoDB readiness',status.database],['Frontend process uptime',status.uptimeSeconds+' seconds'],
   ['Email configuration',status.email.configured?'Present — authorization unverified':'Missing'],
