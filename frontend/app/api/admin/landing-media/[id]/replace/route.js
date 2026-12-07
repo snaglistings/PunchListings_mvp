@@ -1,14 +1,13 @@
 import { db, json } from '@/lib/api-helpers';
 import { requireAdminOrSubAdmin } from '@/lib/rbac';
 import { getLandingMediaStorage } from '@/lib/landing-media-storage';
+import {validLandingMediaId,validLandingAsset} from '@/lib/landing-media-safety.mjs';
 import { MAX_VIDEO_BYTES, validateMediaFile } from '@/lib/landing-media-shared';
 
 export const runtime = 'nodejs';
 
 export async function POST(req, { params }) {
-  let newKey;
   let storage;
-  let committed = false;
   try {
     const D = await db();
     const admin = await requireAdminOrSubAdmin(req, D);
@@ -17,9 +16,11 @@ export async function POST(req, { params }) {
       return json({ error: 'Replacement files must be 50 MB or less.' }, 413);
     }
     const { id } = await params;
+    if(!validLandingMediaId(id))return json({error:'Media not found'},404);
     const collection = D.collection('landing_page_media');
     const current = await collection.findOne({ id });
     if (!current) return json({ error: 'Media not found' }, 404);
+    if(!current._id||current.deletePending||current.replacePending||!validLandingAsset(current,id)||await collection.findOne({id,_id:{$ne:current._id}})||await collection.findOne({storageKey:current.storageKey,_id:{$ne:current._id}}))return json({error:'Media requires reconciliation'},409);
 
     const form = await req.formData();
     const file = form.get('file');
@@ -30,8 +31,12 @@ export async function POST(req, { params }) {
     if (parsed.mediaType !== current.mediaType) return json({ error: 'Replace media with a file of the same type.' }, 400);
 
     storage = getLandingMediaStorage();
-    const storageKey = `landing-page/${id}-${Date.now()}.${parsed.ext}`;
-    newKey = storageKey;
+    const started=new Date();
+    const storageKey = `landing-page/${id}-${started.getTime()}.${parsed.ext}`;
+    if(storageKey===current.storageKey)return json({error:'Media changed; reload'},409);
+    const guard={_id:current._id,id,storageKey:current.storageKey,updatedAt:current.updatedAt??null,deletePending:null,replacePending:null};
+    const claimed=await collection.updateOne(guard,{$set:{replacePending:{startedAt:started,storageKey}}});
+    if(claimed.matchedCount!==1)return json({error:'Media changed; reload'},409);
     const uploaded = await storage.uploadFromBytes(storageKey, buffer);
     if (!uploaded.ok) {
       const message = uploaded.error?.message || '';
@@ -52,20 +57,20 @@ export async function POST(req, { params }) {
       mediaUrl: `/api/landing-media/assets/${id}?v=${now.getTime()}`,
       updatedAt: now,
     };
-    const result = await collection.updateOne({ id }, { $set: update });
+    const result = await collection.updateOne({_id:current._id,id,storageKey:current.storageKey,deletePending:null,'replacePending.startedAt':started,'replacePending.storageKey':storageKey}, { $set: update,$unset:{replacePending:''} });
     if (!result.matchedCount) {
-      await storage.delete(storageKey, { ignoreNotFound: true }).catch(() => {});
-      return json({ error: 'Media was removed before the replacement completed.' }, 404);
+      return json({ error: 'Media replacement requires reconciliation; uploaded object retained.' }, 409);
     }
-    committed = true;
     await storage.delete(current.storageKey, { ignoreNotFound: true }).catch((err) => {
       console.warn('[landing-media] replaced old object could not be removed:', err?.message);
     });
-    const updated = await collection.findOne({ id });
+    const updated = await collection.findOne({_id:current._id,id,storageKey});
+    if(!updated)return json({error:'Media changed; reload'},409);
     const { _id, ...media } = updated;
     return json({ ok: true, media });
   } catch (err) {
-    if (storage && newKey && !committed) await storage.delete(newKey, { ignoreNotFound: true }).catch(() => {});
+    // A lost DB acknowledgement may mean the new object is already referenced.
+    // Keep pending metadata and objects for explicit reconciliation, never blindly delete.
     console.error('[landing-media] replace failed:', err?.message);
     return json({ error: 'Could not replace landing media' }, 500);
   }
