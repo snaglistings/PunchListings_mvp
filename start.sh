@@ -82,7 +82,7 @@ service_event() {
   local line
   line="$(date -u +%Y-%m-%dT%H:%M:%SZ) [supervisor] $*"
   printf '%s\n' "$line"
-  (umask 077; printf '%s\n' "$line" >> "$SUPERVISOR_LOG") || echo '[supervisor] diagnostic persistence failed' >&2
+  python3 "$ROOT/scripts/supervisor-log.py" "$SUPERVISOR_LOG" "$line" 9>&- || echo '[supervisor] diagnostic persistence failed' >&2
 }
 memory_snapshot() {
   local details
