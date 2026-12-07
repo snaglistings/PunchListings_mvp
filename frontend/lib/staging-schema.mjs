@@ -33,6 +33,22 @@ const idx = (key, options = {}) => ({ key, options });
 const idIndex = null;
 
 const appSpecs = {
+  // Empty, optional OAuth collections; schema source only. Provider activation remains held.
+  google_oauth_states: spec([], {_id:{bsonType:'string'},expiresAt:{bsonType:'date'},purpose:text,role:text}, [
+    idx({expiresAt:1},{name:'google_oauth_state_expiry',expireAfterSeconds:0}),
+  ]),
+  google_oauth_start_limits: spec([], {_id:{bsonType:'string'},expiresAt:{bsonType:'date'},attempts:{bsonType:['int','long'],minimum:0}}, [
+    idx({expiresAt:1},{name:'google_oauth_rate_expiry',expireAfterSeconds:0}),
+  ]),
+  google_auth_identities: spec([], {_id:{bsonType:'string'},userId:text,status:text,issuer:text,subject:text}, [
+    idx({userId:1},{name:'google_identity_one_per_user',unique:true}),
+  ]),
+  google_registration_referrals: spec([], {_id:{bsonType:'string'},userId:text,profileId:text,status:text,attempts:{bsonType:['int','long'],minimum:0}}, [
+    idx({status:1,nextAttemptAt:1,createdAt:1},{name:'google_registration_referral_recovery'}),
+  ]),
+  google_business_associations: spec([], {_id:{bsonType:'string'},profileId:text,userId:text,status:text}, [
+    idx({profileId:1},{name:'google_business_profile_unique',unique:true}),
+  ]),
   // Empty on provisioning; only an approved provider reservation can populate daily rows.
   google_places_usage: {
     validator: {$jsonSchema: {
