@@ -1,5 +1,6 @@
 'use client';
 
+import { safeLandingMediaUrl } from '@/lib/landing-media-safety.mjs';
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -397,10 +398,10 @@ export default function LandingMediaTab() {
                 data-testid={`landing-media-card-${item.id}`}>
                 <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-muted">
                   {item.mediaType === 'video' ? (
-                    <video src={item.mediaUrl} poster={item.thumbnailUrl || undefined} controls muted playsInline preload="metadata"
+                    <video src={safeLandingMediaUrl(item) || undefined} controls muted playsInline preload="metadata"
                       className="h-full w-full object-cover" aria-label={`Preview ${item.title || item.filename}`} />
                   ) : (
-                    <img src={item.mediaUrl} alt={item.title || item.filename} className="h-full w-full object-cover"
+                    <img src={safeLandingMediaUrl(item) || undefined} alt={item.title || item.filename} className="h-full w-full object-cover"
                       style={{ objectPosition: item.focalPosition || '50% 50%' }} />
                   )}
                   <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/70 px-2 py-1 text-[10px] font-medium text-white">
