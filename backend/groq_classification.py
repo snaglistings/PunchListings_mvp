@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone
 import httpx
 from pymongo.errors import DuplicateKeyError
+from groq_budget import approved_budget, add_global_budget_reservation
 
 MODEL = "openai/gpt-oss-20b"
 URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -31,7 +32,9 @@ def config(env):
             if 1<=n<=ceiling: return n
         except (TypeError,ValueError): pass
         raise ClassificationError("AI_CONFIGURATION_INVALID")
-    return {"key":env["GROQ_API_KEY"],"minute":bounded("GROQ_MAX_REQUESTS_PER_MINUTE",5,30),
+    try: budget=approved_budget(env)
+    except ValueError as error: raise ClassificationError(str(error)) from None
+    return {**budget,"key":env["GROQ_API_KEY"],"minute":bounded("GROQ_MAX_REQUESTS_PER_MINUTE",5,30),
             "daily":bounded("GROQ_MAX_REQUESTS_PER_USER_DAILY",25,200),
             "global_daily":bounded("GROQ_MAX_ATTEMPTS_DAILY",200,5000)}
 
@@ -116,6 +119,8 @@ async def reserve(D,account,cfg,now=None):
         if per_minute:
             query["$or"]=[{minute:{"$exists":False}},{minute:{"$lt":per_minute}}]
             inc[minute]=1
+        else:
+            add_global_budget_reservation(query,inc,cfg)
         result=await c.update_one(query,{"$inc":inc})
         if result.modified_count!=1: raise ClassificationError("AI_RATE_LIMIT",429,True)
     return day+":global"
