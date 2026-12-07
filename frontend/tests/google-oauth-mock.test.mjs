@@ -79,3 +79,12 @@ test('association revocation and expiry prevent subsequent reads',()=>{
   assert.equal(h.revokeAssociation(pro),true);assert.equal(h.readAssociation(pro),null);
   h.callback(flow('business','pro',pro));advance(86400001);assert.equal(h.readAssociation(pro),null);
 });
+
+test('stale business callbacks cannot overwrite newer associations or undo revocation',()=>{
+  const {h,pro,flow}=setup();
+  const first=flow('business','pro',pro),second=flow('business','pro',pro);
+  h.callback(first);assert.throws(()=>h.callback(second),/OAUTH_MOCK_REJECTED/);
+  const pending=flow('business','pro',pro);h.revokeAssociation(pro);
+  assert.throws(()=>h.callback(pending),/OAUTH_MOCK_REJECTED/);
+  assert.equal(h.readAssociation(pro),null);
+});
