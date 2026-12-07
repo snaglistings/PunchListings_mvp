@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import MapView from '@/components/MapView';
+import { safeMapAvatar } from '@/lib/map-avatar-safety.mjs';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,7 +77,7 @@ export default function ClientMapTab({ user, onNewRequest }) {
               data-testid={`client-pro-item-${p.id}`}
             >
               <div className="flex items-center gap-2">
-                <img src={p.avatarUrl} alt="" className="h-9 w-9 rounded-lg object-cover shrink-0" />
+                {safeMapAvatar(p.avatarUrl) ? <img src={safeMapAvatar(p.avatarUrl)} alt="" className="h-9 w-9 rounded-lg object-cover shrink-0" /> : <span aria-hidden="true" className="h-9 w-9 rounded-lg bg-muted shrink-0" />}
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate">{p.businessName}</div>
                   <div className="text-[10px] text-muted-foreground flex items-center gap-1">
