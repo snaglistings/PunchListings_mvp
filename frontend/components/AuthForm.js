@@ -81,9 +81,7 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       {/* Left panel — brand */}
       <div className="hidden lg:flex flex-col relative overflow-hidden bg-[#0d25c7]">
         <img
-          src={mode === 'login'
-            ? '/images/blue-collar-workers.jpg'
-            : 'https://static.prod-images.emergentagent.com/jobs/c6aeb2f5-8a2b-4cc8-8cd1-c0f98c3d38ac/images/b7399c1fc89e10b59285a581a769e6f7d121b709b99a49d533bbf7a976d5eb1f.png'}
+          src="/images/blue-collar-workers.jpg"
           alt=""
           className="absolute inset-0 w-full h-full object-cover opacity-30"
         />
@@ -215,6 +213,15 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
                 <Lock className="h-4 w-4 mr-2" />{loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
               </Button>
             </form>
+
+            {role !== 'admin' && (
+              <div className="space-y-2" data-testid="google-signin-option">
+                <Button type="button" variant="outline" disabled className="w-full h-11" aria-describedby="google-signin-hold">
+                  {mode === 'signup' ? 'Sign up with Google' : 'Sign in with Google'}
+                </Button>
+                <p id="google-signin-hold" className="text-xs text-muted-foreground text-center">Google account access is not yet available. Continue with email and password.</p>
+              </div>
+            )}
 
             {meta.up && (
               <p className="text-center text-sm text-muted-foreground">
