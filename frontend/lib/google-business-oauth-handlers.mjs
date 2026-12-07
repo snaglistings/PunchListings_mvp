@@ -4,7 +4,7 @@ import {createOidcChallenge} from './google-oidc.mjs';
 import {googleBusinessConfig,googleBusinessAuthorizationUrl,verifyGoogleBusinessOwnership} from './google-business-provider.mjs';
 import {businessAssociationContext,persistGoogleBusinessAssociation} from './google-business-repository.mjs';
 import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
-import {reserveOAuthStart,readOAuthCookie,oauthCookie} from './google-oauth-state.mjs';
+import {reserveOAuthStart,reserveOAuthCallback,readOAuthJson,readOAuthCookie,oauthCookie} from './google-oauth-state.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,255}$/.test(v);
@@ -16,7 +16,7 @@ export function createBusinessOAuthHandlers({getDb,getSessionUser,env=process.en
     try{
       const cfg=googleBusinessConfig(env);if(!cfg)return json({error:'Business authorization unavailable'},503);
       if(req.headers.get('origin')!==cfg.origin||!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Forbidden'},403);
-      const b=await req.json();
+      const b=await readOAuthJson(req);
       if(!b||Object.keys(b).length!==3||!valid(b.profileId)||!valid(b.placeId)||typeof b.publicDisplayApproved!=='boolean')return json({error:'Invalid request'},400);
       const D=await getDb();await assertGoogleAuthIndexes(D);
       const actor=await getSessionUser(req,D);
@@ -44,6 +44,7 @@ export function createBusinessOAuthHandlers({getDb,getSessionUser,env=process.en
       const {user,profile}=await businessAssociationContext(D,actor,rows[0].id,env);
       const s=await D.collection('google_oauth_states').findOneAndDelete({_id:hash(state),purpose:'business',role:'pro',browserHash:hash(binding),userId:user.id,userRecordId:user._id,profileId:profile.id,profileRecordId:profile._id,tokenVersion:user.tokenVersion??0,email:user.email,expiresAt:{$gt:new Date()}},{includeResultMetadata:false});
       if(!s||!opaque(s.verifier)||!valid(s.placeId)||typeof s.publicDisplayApproved!=='boolean')deny();
+      const callbackAt=Date.now();if(!await reserveOAuthCallback(D,callbackAt)||!await reserveOAuthCallback(D,callbackAt,user.id))deny();
       await persistGoogleBusinessAssociation(D,{actor,profileId:profile.id,placeId:s.placeId,expectedRevision:s.expectedRevision,publicDisplayApproved:s.publicDisplayApproved,env,
         verifyOwnership:()=>verify({code:p.get('code'),verifier:s.verifier,placeId:s.placeId,env})});
       return redirect('/pro/dashboard?googleBusiness=connected');
