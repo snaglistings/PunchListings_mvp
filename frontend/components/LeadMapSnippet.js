@@ -18,6 +18,7 @@ export default function LeadMapSnippet({ lat, lng, zoom = 12, size = 140, label 
   const y = Math.floor(
     ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n
   );
+  const externalTiles = process.env.NEXT_PUBLIC_OSM_TILES_APPROVED === 'true';
   const tileUrl = `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`;
 
   return (
@@ -27,12 +28,12 @@ export default function LeadMapSnippet({ lat, lng, zoom = 12, size = 140, label 
       data-testid="lead-map-snippet"
       aria-label={label}
     >
-      <img
+      {externalTiles && <img
         src={tileUrl}
         alt="approximate area"
         className="absolute inset-0 w-full h-full object-cover"
         loading="lazy"
-      />
+      />}
       {/* soft overlay */}
       <div className="absolute inset-0 bg-black/5 dark:bg-black/15" />
       {/* circle indicator */}
