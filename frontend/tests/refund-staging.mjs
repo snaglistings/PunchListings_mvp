@@ -161,8 +161,10 @@ try{
  }finally{await B.dropDatabase();}
  const L=client.db(dbName+'_lead_purchase_test');
  try{
-  const mkLead=async(id,cap=5)=>{await L.collection('leads').insertOne({id,status:'active',revealedBy:[],creditCost:15,serviceSlug:'plumbing',lat:33.7,lng:-84.4});await L.collection('lead_scores').insertOne({leadId:id,maxBuyers:cap});};
-  const mkPro=async(id)=>{const p={id,userId:'u-'+id,credits:30,lat:33.7,lng:-84.4,services:['plumbing'],autoMatch:{enabled:true,radiusMiles:20,maxCreditCost:20}};await L.collection('pro_profiles').insertOne(p);return p;};
+  await L.collection('services').insertOne({id:'trade-plumbing',slug:'plumbing',creditCost:15});
+  await L.collection('skills').insertOne({id:'skill-plumbing',serviceId:'trade-plumbing',slug:'pipe-repair'});
+  const mkLead=async(id,cap=5)=>{await L.collection('leads').insertOne({id,status:'active',revealedBy:[],creditCost:15,tradeId:'trade-plumbing',serviceId:'trade-plumbing',requiredSkillIds:['skill-plumbing'],serviceSlug:'plumbing',lat:33.7,lng:-84.4});await L.collection('lead_scores').insertOne({leadId:id,maxBuyers:cap});};
+  const mkPro=async(id)=>{const qualifications=[{tradeId:'trade-plumbing',skillIds:['skill-plumbing']}];const p={id,userId:'u-'+id,credits:30,lat:33.7,lng:-84.4,services:['plumbing'],taxonomyVersion:1,qualifications,autoMatch:{enabled:true,radiusMiles:20,maxCreditCost:20,selections:qualifications}};await L.collection('users').insertOne({id:p.userId,role:'pro',status:'active'});await L.collection('pro_profiles').insertOne(p);return p;};
   await mkLead('cap',99);
   const pros=await Promise.all(Array.from({length:12},(_,i)=>mkPro('p'+i)));
   const calls=await Promise.all(pros.map(p=>purchaseLead(L,p,'cap')));

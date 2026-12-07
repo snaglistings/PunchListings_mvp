@@ -28,9 +28,14 @@ try{
  const lostDebit={collection(name){const c=D.collection(name);return new Proxy(c,{get(t,k){const v=t[k];if(typeof v!=='function')return v;if(name==='pro_profiles'&&k==='updateOne')return async(...a)=>{await v.apply(t,a);throw Error('interrupted lead debit');};return v.bind(t);}});}};
  await assert.rejects(purchaseLead(lostDebit,purchaser,leadId));
  assert.deepEqual((await D.collection('leads').findOne({id:leadId})).revealedBy,[]);
- const np={id:'net-runtime-'+randomUUID(),userId:'net-owner-'+randomUUID(),credits:30,lat:33.7,lng:-84.4,services:['plumbing'],autoMatch:{enabled:true,radiusMiles:20,maxCreditCost:20}},nl='net-lead-'+randomUUID();
+ const tradeId='test-trade-'+randomUUID(),skillId='test-skill-'+randomUUID(),slug='test-plumbing-'+randomUUID();
+ await D.collection('services').insertOne({id:tradeId,slug,creditCost:15});
+ await D.collection('skills').insertOne({id:skillId,slug:skillId,serviceId:tradeId,serviceSlug:slug});
+ const qualifications=[{tradeId,skillIds:[skillId]}];
+ const np={id:'net-runtime-'+randomUUID(),userId:'net-owner-'+randomUUID(),credits:30,lat:33.7,lng:-84.4,services:[slug],taxonomyVersion:1,qualifications,autoMatch:{enabled:true,radiusMiles:20,maxCreditCost:20,selections:qualifications}},nl='net-lead-'+randomUUID();
+ await D.collection('users').insertOne({id:np.userId,role:'pro',status:'active'});
  await D.collection('pro_profiles').insertOne(np);
- await D.collection('leads').insertOne({id:nl,status:'active',revealedBy:[],creditCost:15,serviceSlug:'plumbing',lat:33.7,lng:-84.4});
+ await D.collection('leads').insertOne({id:nl,status:'active',revealedBy:[],creditCost:15,serviceSlug:slug,serviceId:tradeId,tradeId,requiredSkillIds:[skillId],lat:33.7,lng:-84.4});
  assert.equal((await purchaseLead(D,np,nl,'auto')).status,200);
  const netDecision={_id:'refund:'+refundKey(nl,np.id),id:'refund:'+refundKey(nl,np.id),leadId:nl,proId:np.id,status:'fulfillment_pending',decision:'auto_partial',refundCredits:7,reason:'approved net-credit runtime fixture',createdAt:new Date()};
  await D.collection('refund_decisions').insertOne(netDecision);

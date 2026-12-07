@@ -29,3 +29,5 @@ test('cumulative source literal collection references are covered; dynamic call 
  const allowed=new Set([...STAGING_COLLECTION_NAMES,...Object.keys(STAGING_COLLECTION_EXCLUSIONS),...STAGING_METADATA_COLLECTIONS]);
  assert.deepEqual([...refs].filter(n=>!allowed.has(n)).sort(),[]);
 });
+
+test('all durable notification scopes have claim, lease and source recovery indexes without expiry',()=>{const s=STAGING_COLLECTION_SPECS;for(const name of ['job_outbox_pending','job_outbox_expired_lease','dispute_outbox_pending','dispute_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===name));assert.ok(s.jobs.indexes.some(i=>i.options.name==='job_email_recovery'));assert.ok(s.disputes.indexes.some(i=>i.options.name==='dispute_email_recovery'));for(const c of ['jobs','disputes','email_outbox'])assert.ok(s[c].indexes.every(i=>!Object.hasOwn(i.options,'expireAfterSeconds')));});

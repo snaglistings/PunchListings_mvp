@@ -66,14 +66,20 @@ const appSpecs = {
     }),
     idx({ proId: 1, createdAt: -1 }),
   ]),
-  disputes: spec(['id'], { clientId: text, proId: text, status: text }, [idIndex]),
+  disputes: spec(['id'], { clientId: text, proId: text, status: text,disputeEmailVersion:number,disputeEmailEvents:{bsonType:'array'} }, [
+    idIndex,idx({disputeEmailVersion:1,'disputeEmailEvents.recordedAt':1,createdAt:1},{name:'dispute_email_recovery'}),
+  ]),
   email_logs: spec(['id'], { to: text, subject: text, status: text }, [idIndex]),
   // Deterministic _id is the cross-language receipt event identity. No TTL:
   // retained accepted/uncertain records prevent accidental historical replay.
   email_outbox: spec([], { name:text,eventId:text,userId:text,status:text,attempts:number,
-    receiptVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
+    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
     idx({name:1,receiptVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'receipt_outbox_pending'}),
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
+    idx({name:1,jobEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'job_outbox_pending'}),
+    idx({name:1,jobEventVersion:1,status:1,leaseUntil:1},{name:'job_outbox_expired_lease'}),
+    idx({name:1,disputeEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'dispute_outbox_pending'}),
+    idx({name:1,disputeEventVersion:1,status:1,leaseUntil:1},{name:'dispute_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
   // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
@@ -121,8 +127,9 @@ const appSpecs = {
     idIndex,
     idx({ proId: 1, createdAt: -1 }),
   ]),
-  jobs: spec(['id'], { serviceSlug: text, status: text }, [
+  jobs: spec(['id'], { serviceSlug: text, status: text,jobPostedIntentVersion:number,jobPostedOutboxRecordedAt:dateOrText,jobPostedOutboxNextAt:dateOrText }, [
     idIndex,
+    idx({jobPostedIntentVersion:1,jobPostedOutboxRecordedAt:1,jobPostedOutboxNextAt:1,createdAt:1},{name:'job_email_recovery'}),
     idx({ location: '2dsphere' }),
   ]),
   landing_page_media: spec(['id'], { isActive: { bsonType: 'bool' }, displayOrder: number }, [

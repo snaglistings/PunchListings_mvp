@@ -25,3 +25,6 @@ Calendar schema correction 29eb94e passed 47718119052. Import PR #11 qualified s
 
 ## Provisioner integration
 Previous db06d3a cumulative four workflows passed. Integrated PR #9 provisioner/fixtures/guard modules against expanded schema with shared exact manifest digest, isolated tests and explicit managed provisioning block. Both running services still require reconciliation with the new guard; no actual Atlas or original database writes.
+
+## Qualified notification and marketplace integration
+20c7460 all five workflows terminal PASS. Apply PR #11 and #13 verified source and NCR evidence; reconcile policy/core tests and expanded job/dispute recovery indexes. Six cumulative workflows require new qualification. Managed initialization remains blocked.

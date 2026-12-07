@@ -60,3 +60,7 @@ test('receipt scheduler exception is exact and preferences still require a user 
  assert.equal(needsPolicySession(p+'/other','POST'),true);
  for(const method of ['GET','PATCH'])assert.equal(needsPolicySession('/api/notifications/email-preferences',method),true);
 });
+
+test('job-posted worker authenticates independently only for its exact POST',()=>{const p='/api/internal/job-posted-worker';assert.equal(needsPolicySession(p,'POST'),false);for(const m of ['GET','PATCH','DELETE','PUT'])assert.equal(needsPolicySession(p,m),true);assert.equal(needsPolicySession(p+'/other','POST'),true);});
+
+test('canonical trades are public read only; exact dispute worker is independently authenticated',()=>{assert.equal(needsPolicySession('/api/trades','GET'),false);assert.equal(needsPolicySession('/api/trades','POST'),true);assert.equal(needsPolicySession('/api/internal/dispute-email-worker','POST'),false);assert.equal(needsPolicySession('/api/internal/dispute-email-worker','GET'),true);assert.equal(needsPolicySession('/api/internal/dispute-email-worker/extra','POST'),true);});

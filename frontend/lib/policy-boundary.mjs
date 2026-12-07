@@ -8,7 +8,7 @@ const PUBLIC_AUTH = new Set([
   '/api/legal', '/api/tos',
 ]);
 const PUBLIC_READS = [
-  /^\/api\/(?:health|ready|stats|cms|settings|industries|services|skills|search|landing-media|leads|jobs|reviews|forum\/posts|pros|pro\/spotlight|map\/jobs|credits\/packages)$/,
+  /^\/api\/(?:health|ready|stats|cms|settings|industries|services|skills|trades|search|landing-media|leads|jobs|reviews|forum\/posts|pros|pro\/spotlight|map\/jobs|credits\/packages)$/,
   /^\/api\/(?:industries|services|skills|jobs|pros|forum\/posts)\/[^/]+$/,
   /^\/api\/landing-media\/assets\/[^/]+$/,
   /^\/api\/pro\/projects\/[^/]+\/public$/,
@@ -22,7 +22,7 @@ export function needsPolicySession(path, method = 'GET') {
   // Stripe authenticates this callback independently using its signature.
   if (path === '/api/webhook/stripe' && method === 'POST') return false;
   // This exact worker POST authenticates with its own scheduler secret.
-  if (path === '/api/internal/payment-receipt-worker' && method === 'POST') return false;
+  if (['/api/internal/payment-receipt-worker','/api/internal/job-posted-worker','/api/internal/dispute-email-worker'].includes(path) && method === 'POST') return false;
   // Offline read-only document access is independently authenticated by a
   // time-limited, document-bound capability. Linked documents remain private.
   if (path === '/api/shared-documents' && method === 'POST') return false;
