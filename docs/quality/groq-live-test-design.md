@@ -30,3 +30,9 @@ Disable test authorization, revoke the dedicated key, close the network and stop
 4. Independent review of evidence, followed by separate integration/production activation decisions.
 
 Current disposition: HOLD. No live test was run.
+
+
+## Implemented offline qualification checkpoint
+The dedicated non-web entry point is now `backend/groq_live_qualification.py`. Default `--mode dry-run` returns sanitized fixture hash/model/one-attempt configuration without database or network access. `--mode mock` is restricted to the dedicated GitHub Actions loopback Mongo service, requires disabled live flags and absent provider credentials and application database configuration, refuses an existing database, and exercises the actual shared classification core with an HTTP mock transport. Both successful and 429 outcomes consume exactly one attempt, with no retries or live dispatch. `--mode live` explicitly exits 2 before key access, database connection or provider transport construction; no owner approval is inferred from ordinary flags. The proposed live authorization consumption, provider budget enforcement and real transport remain a separate implementation/review gate. Do not treat offline qualification as authorization or capability to send a real request.
+
+Qualification at a968dcceff4018becbd60ed155ad5e38071f7303: workflow 47756641735, job 146421416843, nine tests passed. Tests cover original adapter behavior plus offline denial, wrong database refusal, environment refusal, one-attempt mock success and no-retry rate limiting. Actual live calls: zero.
