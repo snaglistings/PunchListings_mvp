@@ -40,3 +40,43 @@ test('failed or ambiguous object removal retains inactive metadata and claim',as
   assert.equal(F.writes.filter(x=>x.delete).length,0);assert.deepEqual(F.calls,[sample.storageKey]);
  }
 });
+
+async function replacement({stale=false,finalAckLost=false,patch={}}={}){
+ const item={...sample,...patch},calls=[],writes=[];
+ const C={
+  findOne:async q=>q._id?.$ne?null:{...item},
+  updateOne:async(q,u)=>{
+   writes.push({q,u});
+   if(writes.length===1&&stale)return {matchedCount:0};
+   Object.assign(item,u.$set);
+   if(u.$unset)for(const k of Object.keys(u.$unset))delete item[k];
+   if(writes.length===2&&finalAckLost)throw Error('lost acknowledgement');
+   return {matchedCount:1};
+  }
+ };
+ const D={collection:()=>C};
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(b,status=200)=>Response.json(b,{status})},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>({role:'admin',id:'a'})},'@/lib/landing-media-storage':{getLandingMediaStorage:()=>({uploadFromBytes:async(key)=>{calls.push(['upload',key]);return {ok:true};},delete:async(key)=>{calls.push(['delete',key]);return {ok:true};}})},'@/lib/landing-media-shared':{MAX_VIDEO_BYTES:50*1024*1024,validateMediaFile:()=>({mediaType:'image',mimeType:'image/png',ext:'png',filename:'new.png'})},'@/lib/landing-media-safety.mjs':{validLandingAsset,validLandingMediaId}};
+ const context=vm.createContext({Response,Date,Buffer,console:{error(){},warn(){}}});
+ const mod=new vm.SourceTextModule(await readFile(new URL('../app/api/admin/landing-media/[id]/replace/route.js',import.meta.url),'utf8'),{context});
+ await mod.link(spec=>{const e=deps[spec];assert.ok(e,spec);return new vm.SyntheticModule(Object.keys(e),function(){for(const [k,v] of Object.entries(e))this.setExport(k,v);},{context});});await mod.evaluate();
+ const file={size:6,arrayBuffer:async()=>Buffer.from('abcdef')};
+ const invoke=()=>mod.namespace.POST({headers:new Headers(),formData:async()=>({get:()=>file})},{params:{id:'asset'}});
+ return {item,calls,writes,invoke};
+}
+test('replacement refuses deletion claim or stale revision without any object mutation',async()=>{
+ for(const opts of [{patch:{deletePending:new Date()}},{patch:{storageKey:'landing-page/other.png'}},{stale:true}]){
+  const F=await replacement(opts);assert.equal((await F.invoke()).status,409);assert.equal(F.calls.length,0);
+ }
+});
+test('replacement commits exact claim before old-object cleanup',async()=>{
+ const F=await replacement();assert.equal((await F.invoke()).status,200);
+ assert.equal(F.writes[0].q._id,'doc');assert.equal(F.writes[0].q.deletePending,null);
+ assert.deepEqual(F.calls,[['upload',F.item.storageKey],['delete',sample.storageKey]]);
+ assert.equal(F.writes[1].q['replacePending.storageKey'],F.item.storageKey);
+ assert.equal(Object.hasOwn(F.item,'replacePending'),false);
+});
+test('lost replacement acknowledgement never deletes newly referenced object',async()=>{
+ const F=await replacement({finalAckLost:true});assert.equal((await F.invoke()).status,500);
+ assert.deepEqual(F.calls,[['upload',F.item.storageKey]]);
+ assert.notEqual(F.item.storageKey,sample.storageKey);
+});
