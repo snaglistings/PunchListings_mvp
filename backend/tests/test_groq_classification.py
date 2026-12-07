@@ -41,6 +41,7 @@ def test_disabled_or_unconsented_never_calls_db_or_provider():
 def test_isolated_mongo_quota_and_mock_provider():
     from motor.motor_asyncio import AsyncIOMotorClient
     async def exercise():
+        assert os.environ.get("GITHUB_ACTIONS")=="true"
         assert os.environ["GROQ_TEST_MONGO_URI"]=="mongodb://127.0.0.1:27017"
         client=AsyncIOMotorClient("mongodb://127.0.0.1:27017",serverSelectionTimeoutMS=3000)
         db=client["groq_qualification_disposable"]
