@@ -34,18 +34,21 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   const [googleBusy,setGoogleBusy]=useState(false);
   useEffect(()=>{
     setGoogleEnabled(false);
-    if(mode!=='login'||!['client','pro'].includes(role))return;
+    if(!['login','signup'].includes(mode)||!['client','pro'].includes(role))return;
     const controller=new AbortController();
     fetch('/api/auth/google/status',{cache:'no-store',signal:controller.signal})
-      .then(r=>r.ok?r.json():null).then(d=>{if(!controller.signal.aborted)setGoogleEnabled(d?.loginEnabled===true);}).catch(()=>{});
+      .then(r=>r.ok?r.json():null).then(d=>{if(!controller.signal.aborted)setGoogleEnabled(mode==='login'?d?.loginEnabled===true:d?.signupEnabled===true);}).catch(()=>{});
     return ()=>controller.abort();
   },[mode,role]);
   async function googleLogin(){
-    if(!googleEnabled||googleBusy||mode!=='login')return;
+    if(!googleEnabled||googleBusy||(mode==='signup'&&!allAccepted))return;
     setGoogleBusy(true);
     try{
-      const r=await fetch('/api/auth/google/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
+      const path=mode==='signup'?'/api/auth/google/signup/start':'/api/auth/google/start';
+      const body=mode==='signup'?{role,agreements,name:form.name,phone:form.phone,businessName:role==='pro'?form.businessName:'',zip:form.zip,referralCode:role==='pro'?form.referralCode:''}:{role};
+      const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const d=await r.json();
+      if(mode==='signup'&&r.status===409)await loadPolicies();
       if(!r.ok||typeof d.authorizationUrl!=='string')throw Error();
       const u=new URL(d.authorizationUrl);
       if(u.origin!=='https://accounts.google.com'||u.pathname!=='/o/oauth2/v2/auth')throw Error();
@@ -238,10 +241,10 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
 
             {role !== 'admin' && (
               <div className="space-y-2" data-testid="google-signin-option">
-                <Button type="button" variant="outline" disabled={!googleEnabled||googleBusy||loading||mode!=='login'} onClick={googleLogin} className="w-full h-11" aria-describedby="google-signin-hold">
+                <Button type="button" variant="outline" disabled={!googleEnabled||googleBusy||loading||(mode==='signup'&&!allAccepted)} onClick={googleLogin} className="w-full h-11" aria-describedby="google-signin-hold">
                   {mode === 'signup' ? 'Sign up with Google' : 'Sign in with Google'}
                 </Button>
-                <p id="google-signin-hold" className="text-xs text-muted-foreground text-center">{googleEnabled && mode==='login' ? 'Use a previously linked Google account.' : 'Google account access is not yet available. Continue with email and password.'}</p>
+                <p id="google-signin-hold" className="text-xs text-muted-foreground text-center">{googleEnabled ? (mode==='login'?'Use a previously linked Google account.':'Accept all current policies before registering with Google.') : 'Google account access is not yet available. Continue with email and password.'}</p>
               </div>
             )}
 
