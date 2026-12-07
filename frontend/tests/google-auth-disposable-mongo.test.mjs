@@ -9,6 +9,7 @@ import {registerGoogleAccount} from '../lib/google-registration.mjs';
 import {POLICY_SLUGS,policyView} from '../lib/legal-policies.mjs';
 import {redeemReferral,reconcilePendingReferrals} from '../lib/referral-ledger.mjs';
 import {recoverGoogleRegistrationReferral} from '../lib/google-registration.mjs';
+import {historicalReviewPlan,historicalSkillPlan} from '../lib/historical-record-reconciliation.mjs';
 import {writeLegacyQualifications} from '../lib/legacy-skill-write.mjs';
 import {claimDocumentDelivery} from '../lib/document-delivery-ledger.mjs';
 import {revisionFilter} from '../lib/document-workflow.mjs';
@@ -90,6 +91,25 @@ test('actual disposable replica set: atomic OAuth consumption, quota and registr
     assert.deepEqual((await D.collection('pro_profiles').findOne({_id:before._id})).skillIds,['new-skill']);
     assert.equal((await D.collection('pro_skills').findOne()).skillId,'new-skill');
     assert.equal((await D.collection('legacy_skill_write_history').findOne()).priorJoins[0].legacyEvidence,'keep');
+    // Historical plans use actual disposable BSON records, never mutate them.
+    const afterSkills=await D.collection('pro_profiles').findOne({_id:before._id});
+    await D.createCollection('skills');await D.collection('skills').insertOne({id:'new-skill'});
+    assert.equal((await historicalSkillPlan(D,afterSkills)).status,'consistent');
+    await D.collection('pro_skills').insertOne({id:'unbound-join',proId:before.id,skillId:'old-skill'});
+    const drift=await historicalSkillPlan(D,afterSkills);
+    assert.equal(drift.status,'HOLD');assert.deepEqual(drift.joinOnly,['old-skill']);
+    assert.equal(await D.collection('pro_skills').countDocuments({proId:before.id}),2);
+    await D.createCollection('reviews');await D.createCollection('jobs');
+    const job={id:'historical-fixture-job',clientId:'fixture-client',assignedProId:before.id,status:'completed'};
+    const createdJob=await D.collection('jobs').insertOne(job);
+    await D.collection('reviews').insertOne({id:'historical-fixture-review',proId:before.id,proDocumentId:before._id,proUserId:before.userId,jobId:job.id,jobDocumentId:createdJob.insertedId,authorId:job.clientId,rating:5});
+    const plan=await historicalReviewPlan(D,afterSkills);
+    assert.deepEqual(plan.proposed,{rating:5,reviewsCount:1});
+    await D.collection('reviews').insertOne({id:'unbound-external',proId:before.id,source:'google',rating:4});
+    assert.equal((await historicalReviewPlan(D,afterSkills)).status,'HOLD');
+    assert.equal(await D.collection('reviews').countDocuments({proId:before.id}),2);
+    assert.deepEqual(await D.collection('pro_profiles').findOne({_id:before._id}),afterSkills);
+
     // Actual DB atomic race: either the deletion wins or a retained document
     // wins. No ledger is created for a deleted document; no provider invoked.
     await D.createCollection('quotes');await D.createCollection('document_deliveries');
