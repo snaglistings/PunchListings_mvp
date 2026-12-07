@@ -146,6 +146,57 @@ try {
   console.log('PASS: isolated AI provider unavailable without fabricated classification.');
   await aiPage.close();
 
+  // Provider success is fixture-driven at the browser boundary. Backend mock
+  // transport + real Mongo qualification runs separately, never a live key.
+  const trade=await D.collection('services').findOne({slug:'plumbing-pipefitting',active:{$ne:false}});
+  assert.ok(trade?.id);
+  const skill=await D.collection('skills').findOne({serviceId:trade.id,active:{$ne:false}});
+  assert.ok(skill?.id,'fixture catalog must contain a plumbing skill');
+  const jobPage=await adminContext.newPage();
+  await jobPage.goto(base+'/jobs/new');
+  const description='Repair a leaking pipe; synthetic browser fixture';
+  await jobPage.getByTestId('job-description-input').fill(description);
+  assert.equal(await jobPage.getByTestId('classify-btn').isDisabled(),true);
+  let mockCalls=0;
+  const fixtureHandler=async route=>{
+    mockCalls++;
+    const body=route.request().postDataJSON();
+    assert.equal(body.description,description);assert.equal(body.consent,true);
+    await route.fulfill({status:200,json:{ok:true,tradeId:trade.id,requiredSkillIds:[skill.id],industry:trade.slug,timing:'This week',followUp:null}});
+  };
+  await jobPage.route('**/api/classify-job',fixtureHandler);
+  await jobPage.getByTestId('groq-consent').click();
+  await jobPage.getByTestId('classify-btn').click();
+  await jobPage.getByTestId('job-skill-'+skill.id).waitFor();
+  assert.equal(await jobPage.getByTestId('job-skill-'+skill.id).getAttribute('data-state'),'checked');
+  assert.equal(await jobPage.getByTestId('classify-details-input').inputValue(),description);
+  assert.equal(await jobPage.getByTestId('classify-budget-select').innerText(),'');
+  await jobPage.getByTestId('job-skill-'+skill.id).click();
+  assert.equal(await jobPage.getByTestId('job-skill-'+skill.id).getAttribute('data-state'),'unchecked');
+  await jobPage.getByTestId('next-to-contact-btn').click();
+  await jobPage.getByTestId('back-to-classify-btn').waitFor();
+  assert.equal(mockCalls,1);
+  await jobPage.close();
+  const manual=await publicContext.newPage();
+  await manual.goto(base+'/jobs/new');
+  let manualCalls=0;
+  await manual.route('**/api/classify-job',async route=>{manualCalls++;await route.abort();});
+  await manual.getByTestId('job-description-input').fill(description);
+  await manual.getByTestId('manual-classify-btn').click();
+  await manual.getByTestId('classify-service-select').click();
+  await manual.getByRole('option',{name:trade.name,exact:true}).click();
+  await manual.getByTestId('job-skill-'+skill.id).click();
+  await manual.getByTestId('next-to-contact-btn').click();
+  await manual.getByTestId('back-to-classify-btn').waitFor();
+  assert.equal(manualCalls,0);
+  await manual.close();
+  console.log('PASS mock AI browser review, consent, editable skill and budget independence; manual guest path without AI calls');
+  await admin.getByRole('tab',{name:'System Status',exact:true}).click();
+  const usagePanel=admin.getByTestId('admin-groq-usage');
+  await usagePanel.getByText('Provider attempts',{exact:true}).waitFor();
+  await usagePanel.getByText('Recorded responses',{exact:true}).waitFor();
+  console.log('PASS admin Groq usage dashboard with actual isolated API');
+
   // Check real autoplay/background timing without altering public business data.
   await page.goto(base);
   await page.waitForFunction(() => document.querySelector('[data-testid="landing-media-background"] img')?.complete);
