@@ -294,3 +294,11 @@ test('job mutations reject duplicate job and professional identity and persist c
 });
 
 test('authenticated chat send persists exact email intent without exposing it in the message',async()=>{const records={users:[{id:'a',role:'client'},{id:'b',role:'pro'}],chat_rooms:[{id:'r',participants:['a','b'],leadId:null}]};const x=await route('chat/messages',{id:'a',role:'client'},records);const r=await x.api.POST(req({roomId:'r',senderId:'a',text:'fixture'}));assert.equal(r.status,200);assert.equal(r.body.message.communicationEmailIntent,undefined);const m=x.writes.find(w=>w[0]==='chat_messages')[1];assert.equal(m.communicationEmailIntent.userDocumentId,'users-1');assert.equal(m.communicationEmailIntent.roomDocumentId,'chat_rooms-0');});
+
+test('legacy Google review deletion preserves unbound review evidence and aggregate for unique owner',async()=>{
+ const records={pro_profiles:[{id:'p',userId:'owner',rating:4.5,reviewsCount:2}],reviews:[{id:'r',proId:'p',source:'google',rating:5}]};
+ const F=await route('pros/[id]/google-reviews-import',{id:'owner',role:'pro'},records);
+ assert.equal((await F.api.DELETE(req({}),params('p'))).status,409);assert.equal(F.writes.length,0);
+ const G=await route('pros/[id]/google-reviews-import',{id:'owner',role:'pro'},{...records,pro_profiles:[...records.pro_profiles,{id:'p',userId:'other'}]});
+ assert.equal((await G.api.DELETE(req({}),params('p'))).status,404);assert.equal(G.writes.length,0);
+});
