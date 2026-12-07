@@ -668,7 +668,7 @@ const MIGRATIONS = [
  */
 export async function runMigrations(D) {
   assertRuntime('Database migrations');
-  if(!legacyMigrationAllowed(process.env,D?.databaseName))throw Error('Legacy migrations require a confirmed disposable database');
+  if(!legacyMigrationAllowed(process.env,D?.databaseName??null))throw Error('Legacy migrations require a confirmed disposable database');
   const results = [];
   for (const migration of MIGRATIONS) {
     const already = await D.collection('migrations').findOne({ name: migration.name });
