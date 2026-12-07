@@ -36,3 +36,22 @@ test('job completion and reassignment reject illegal transitions and foreign own
  const f=await jobFixture(base);assert.equal((await f.patch({status:'completed'})).status,200);assert.equal(f.writes[0].q.status,'assigned');assert.equal(f.writes[0].q.clientId,'c1');assert.equal(f.writes[0].q._id,'job-doc');assert.deepEqual(f.writes[0].u.$set.lifecycleEmailIntent.names,['job-completed','review-request']);
  const stale=await jobFixture(base,undefined,true);assert.equal((await stale.patch({status:'completed'})).status,409);assert.equal((await stale.cancel()).status,409);
 });
+
+test('malformed login body rejects before database access or token issuance',async()=>{
+ let touched=0;
+ const fail=()=>{touched++;throw Error('unexpected access');};
+ const login=await load('app/api/auth/login/route.js',{'@/lib/session-record-binding.mjs':sessionBinding,'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/api-helpers':{db:fail,stripPwd:fail},'@/lib/account-verification.mjs':{professionalVerification:fail},bcryptjs:{default:{compareSync:fail}},'@/lib/jwt':{signAccessToken:fail,signRefreshToken:fail,buildAuthCookies:fail},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}},'@/lib/auth-security':{clientIp:fail,attemptIdentifier:fail,checkLockout:fail,recordFailedAttempt:fail,clearFailedAttempts:fail,ensureAuthIndexes:fail,MAX_FAILED_ATTEMPTS:5}});
+ for(const request of [{json:async()=>{throw Error('malformed JSON');}},req(null),req([]),req({email:7,password:'x'}),req({email:' ',password:'x'}),req({email:'user@example.test',password:{}})]){
+  assert.equal((await login.POST(request)).status,400);
+ }
+ assert.equal(touched,0);
+});
+test('password login rejects cross-type replacement account IDs before issuing tokens',async()=>{
+ const hex='0123456789abcdef01234567',user={_id:hex,id:'u',email:'user@example.test',role:'client',password:'hash',status:'active'};
+ const replacement={...user,_id:{_bsontype:'ObjectId',toHexString:()=>hex,toString:()=>hex}};
+ let issued=0;
+ const D={collection:()=>({findOne:async q=>q._id?.$ne?null:q.email?user:replacement})};
+ const login=await load('app/api/auth/login/route.js',{'@/lib/session-record-binding.mjs':sessionBinding,'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/api-helpers':{db:async()=>D,stripPwd:x=>x},'@/lib/account-verification.mjs':{professionalVerification:x=>x},bcryptjs:{default:{compareSync:()=>true}},'@/lib/jwt':{signAccessToken:()=>{issued++;return 'access';},signRefreshToken:()=> 'refresh',buildAuthCookies:()=>[]},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}},'@/lib/auth-security':{clientIp:()=>'',attemptIdentifier:()=>'',checkLockout:async()=>({locked:false}),recordFailedAttempt:async()=>({locked:false,failedCount:1}),clearFailedAttempts:async()=>{},ensureAuthIndexes:async()=>{},MAX_FAILED_ATTEMPTS:5}});
+ assert.equal((await login.POST(req({email:user.email,password:'fixture'}))).status,401);
+ assert.equal(issued,0);
+});
