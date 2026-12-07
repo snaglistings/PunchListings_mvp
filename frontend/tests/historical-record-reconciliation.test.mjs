@@ -29,3 +29,10 @@ test('historical skill planner never silently unions missing or unbound joins',a
  const missing=await historicalSkillPlan(db({joins:[]}),profile);assert.deepEqual(missing.projectionOnly,['s']);
  const other=await historicalSkillPlan(db({joins:[{...join,skillId:'other'}]}),profile);assert.deepEqual(other.joinOnly,['other']);
 });
+
+test('missing review history does not zero a stored summary and canonical skills are not rewritten',async()=>{
+ const plan=await historicalReviewPlan(db({reviews:[]}),profile);assert.equal(plan.status,'HOLD');assert.equal(plan.proposed,null);assert.equal(plan.findings[0].reasons[0],'missing-review-history');
+ const canonical={...profile,taxonomyVersion:1};
+ const skills=await historicalSkillPlan(db({profiles:[canonical],joins:[]}),canonical);
+ assert.equal(skills.status,'canonical-preserved');
+});
