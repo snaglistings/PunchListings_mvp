@@ -8,6 +8,16 @@ concurrency:
   group: beta-offline-qualification-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  reconciliation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Immutable overlap and account deletion inventory
+        run: python3 scripts/audit-beta-overlap.py
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
