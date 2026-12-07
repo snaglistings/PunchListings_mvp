@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_LANDING_MEDIA_SETTINGS } from '@/lib/landing-media-shared';
+import { safeLandingMediaUrl } from '@/lib/landing-media-safety.mjs';
 
 function mediaUrl(item) {
-  return item?.mediaUrl || item?.url || '';
+  return safeLandingMediaUrl(item);
 }
 
 function MediaLayer({
