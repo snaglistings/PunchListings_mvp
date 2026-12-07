@@ -51,29 +51,22 @@ def test_unsafe_journal_and_invalid_signature(tmp_path):
     assert not list(tmp_path.iterdir())
 
 @pytest.mark.skipif(os.environ.get("GROQ_TEST_MONGO")!="true",reason="disposable CI Mongo only")
-def test_signed_reservation_precedes_one_mock_attempt(tmp_path):
+def test_signed_reservation_precedes_one_mock_attempt(tmp_path,monkeypatch):
     from motor.motor_asyncio import AsyncIOMotorClient
     sha=q.check_environment(os.environ)
-    bind={**BIND,"commit":sha}
-    r,s,k=fixture(commit=sha)
+    dbname="groq_signed_approval_disposable"
+    monkeypatch.setattr(q,"DB",dbname)
+    bind={**BIND,"commit":sha,"database_id":dbname}
+    r,s,k=fixture(commit=sha,databaseId=dbname)
     tmp_path.chmod(0o700)
-    receipt=a.consume(r,s,k,str(tmp_path),**bind)
     async def exercise():
         client=AsyncIOMotorClient(q.URI,serverSelectionTimeoutMS=3000)
-        # Dedicated mock database is fresh in CI; use a distinct test name through
-        # a monkeypatch fixture rather than erase another test's evidence.
         try:
-            old=q.DB
-            q.DB="groq_signed_approval_disposable"
-            D=client[q.DB]
-            # Bind actual database identity in the signed approval before dispatch.
-            local={**bind,"database_id":q.DB}
-            rec,sig,key=fixture(approvalId="fixture-two",commit=sha,databaseId=q.DB)
-            permit=a.consume(rec,sig,key,str(tmp_path),**local)
-            result=await q.run_mock(D,sha,approval_receipt=permit)
+            D=client[dbname]
+            result=await q.run_authorized_mock(D,sha,record=r,signature=s,public_key=k,journal=str(tmp_path),runner_id=BIND["runner_id"],now=NOW)
             assert result["attempts"]==1 and result["liveCalls"]==0 and result["outcome"]=="PASS"
-            with pytest.raises(a.ApprovalError,match="already consumed"): a.consume(rec,sig,key,str(tmp_path),**local)
+            with pytest.raises(a.ApprovalError,match="already consumed"): a.consume(r,s,k,str(tmp_path),**bind)
+            with pytest.raises(RuntimeError,match="Fresh"): await q.run_authorized_mock(D,sha,record=r,signature=s,public_key=k,journal=str(tmp_path),runner_id=BIND["runner_id"],now=NOW)
         finally:
-            q.DB=old
             client.close()
     asyncio.run(exercise())
