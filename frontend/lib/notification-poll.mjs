@@ -12,6 +12,8 @@ export function createNotificationRequest(fetcher=globalThis.fetch){
    active.set(userId,entry);
    const finish=()=>{entry.done=true;if(active.get(userId)===entry)active.delete(userId);};
    entry.promise=Promise.resolve().then(async()=>{
+    // Every consumer may cancel before the queued dispatch starts.
+    if(entry.controller.signal.aborted)throw cancelled();
     const response=await fetcher('/api/notifications?userId='+encodeURIComponent(userId),{credentials:'same-origin',cache:'no-store',signal:entry.controller.signal});
     return {status:response.status,ok:response.ok,data:response.ok?await response.json():null};
    });
