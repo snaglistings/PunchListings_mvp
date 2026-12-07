@@ -16,6 +16,7 @@ import { Star, MapPin, Clock, Shield, Phone, Mail, Heart, MessageSquare, Calenda
 import { toast } from 'sonner';
 import PortfolioGallery from '@/components/PortfolioGallery';
 import { safeProfileImage } from '@/lib/profile-media-safety.mjs';
+import { safeGoogleBusinessHref } from '@/lib/google-business-public-link.mjs';
 import ShareButton from '@/components/ShareButton';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
 
@@ -24,6 +25,18 @@ export default function ProProfileClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [pro, setPro] = useState(null);
+  const [businessLink, setBusinessLink] = useState(null);
+  useEffect(() => {
+    const profileId=pro?.id;
+    setBusinessLink(null);
+    if(!profileId)return;
+    const controller=new AbortController();
+    fetch('/api/pros/'+encodeURIComponent(profileId)+'/google-business-link',{cache:'no-store',signal:controller.signal})
+      .then(r=>r.ok?r.json():null)
+      .then(data=>{if(!controller.signal.aborted){const href=safeGoogleBusinessHref(data?.link);if(href)setBusinessLink({profileId,href});}})
+      .catch(()=>{});
+    return ()=>controller.abort();
+  },[pro?.id]);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [activeTab, setActiveTab] = useState('about');
@@ -256,6 +269,13 @@ export default function ProProfileClient() {
               </TabsContent>
 
               <TabsContent value="reviews" className="mt-3 space-y-3">
+                {businessLink?.profileId===pro.id && (
+                  <Card className="p-4 card-soft">
+                    <p className="text-sm font-medium">External business listing</p>
+                    <a href={businessLink.href} target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline" data-testid="google-business-source-link">View business on Google Maps</a>
+                    <p className="text-xs text-muted-foreground mt-1">External listing; separate from PunchListings reviews.</p>
+                  </Card>
+                )}
                 {(pro.reviews || []).length === 0 && <Card className="p-6 text-center text-sm text-muted-foreground">No reviews yet. Be the first!</Card>}
                 {(pro.reviews || []).map(r => (
                   <Card key={r.id} className="p-4 card-soft">
