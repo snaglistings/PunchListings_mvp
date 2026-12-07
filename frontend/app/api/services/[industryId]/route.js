@@ -5,6 +5,7 @@
  */
 import { db, json } from '@/lib/api-helpers';
 import { listServices } from '@/lib/taxonomy';
+import {validateServiceCatalog,catalogErrorStatus} from '@/lib/service-catalog.mjs';
 
 export async function GET(req, { params }) {
   try {
@@ -16,8 +17,9 @@ export async function GET(req, { params }) {
       industryId: ind.id,
       activeOnly: new URL(req.url).searchParams.get('all') !== '1',
     });
-    return json(rows);
+    return json(validateServiceCatalog(rows));
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[services catalog]',err?.name,err?.code);
+    return json({error:'Service catalog unavailable'},catalogErrorStatus(err));
   }
 }
