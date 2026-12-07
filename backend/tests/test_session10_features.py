@@ -1,3 +1,4 @@
+from policy_test_support import trade_fixture,matching_fixture
 """
 Session 10 backend tests for Punchlistings.
 
@@ -265,9 +266,11 @@ class TestLeadAutoMatch:
         # Make sure migration applied
         admin,_ = signed_session('admin')
         admin.post(f"{API}/migrate")
-        # POST a plumbing lead
+        # POST a real canonical plumbing trade; keep legacy contact aliases covered.
+        trade,skill=trade_fixture(client)
         body = {
-            "serviceSlug": "plumbing",
+            "tradeId": trade["id"],
+            "requiredSkillIds":[skill],
             "title": "TEST_AutoMatchLead",
             "description": "Need plumbing fix",
             "zipcode": "30303",
@@ -281,8 +284,7 @@ class TestLeadAutoMatch:
         assert r.status_code in (200, 201), r.text
         lead = r.json().get("lead", r.json())
         # Lead might be matched (matched=true) or queued; just ensure no 500 and structure ok
-        assert lead.get("serviceSlug") == "plumbing" or lead.get("service") == "plumbing" \
-               or "id" in lead, f"unexpected: {lead}"
+        assert lead.get("tradeId")==trade["id"] and lead.get("requiredSkillIds")==[skill],lead
 
 
 # ---------- Pro profile editable fields ----------
@@ -301,8 +303,7 @@ class TestProProfileFields:
             "city": "Atlanta",
             "state": "GA",
             "zip": "30303",
-            "autoMatch": {"enabled": True, "services": ["plumbing"], "radiusMiles": 20, "maxCreditCost": 10},
-            "services": ["plumbing"],
+            **matching_fixture(requests),
         }
         r = requests.put(f"{API}/pros/{pid}", json=body,
                          headers={"Authorization": f"Bearer {token}"})
@@ -315,6 +316,6 @@ class TestProProfileFields:
         assert prof.get("city") == "Atlanta"
         assert prof.get("zip") == "30303"
         assert prof.get("businessName") == "Atlas Plumbing Co."
-        # autoMatch.services should persist
-        am = prof.get("autoMatch") or {}
-        assert "plumbing" in (am.get("services") or [])
+        # Explicit selections persist independently of address edits.
+        am=prof.get("autoMatch") or {}
+        assert am.get("selections")==body["autoMatch"]["selections"]

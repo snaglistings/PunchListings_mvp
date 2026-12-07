@@ -26,7 +26,12 @@ export async function GET(req, { params }) {
     ]);
 
     const actor=await actorFrom(req,D);
+    const owner=actor?.role==='pro'&&actor.id===pro.userId;
+    const catalog=await loadCatalog(D);
+    const q=pro.taxonomyVersion===1?{qualifications:pro.qualifications??[],issues:[]}:legacyQualifications(pro,catalog,await D.collection('pro_skills').find({proId:pro.id}).toArray());
     return json({
+      qualifications:q.qualifications,
+      ...(owner?{legacyMatchingReview:pro.taxonomyVersion!==1,qualificationReviewIssues:q.issues}:{}),
       ...(actor?.role==='pro'&&actor.id===pro.userId?privateProfile(professionalVerification(pro)):publicProfile(pro)),
       industry,
       skills,

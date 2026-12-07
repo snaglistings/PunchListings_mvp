@@ -98,8 +98,8 @@ export default function ProDashboard() {
       bio: p.bio || '',
       hourlyRate: p.hourlyRate || 75,
       avatarUrl: p.avatarUrl || '',
-      industryId: p.industryId || null,
-      skillIds: Array.isArray(p.skillIds) ? p.skillIds : [],
+      qualifications: p.qualifications??[],
+      confirmTaxonomy:false,
     });
     refresh(p, u);
     fetch('/api/services').then(r => r.json()).then(setServices);
@@ -202,43 +202,13 @@ export default function ProDashboard() {
   };
 
   const saveProfile = async () => {
-    const { industryId, skillIds, email, phone, ...basics } = profileForm;
-
-    // 1) Save basic profile fields (bio, hourlyRate, avatarUrl, ...)
-    const res = await fetch('/api/pros/' + profile.id, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(basics),
-    });
-    if (!res.ok) { toast.error('Failed to save'); return; }
-    let data = await res.json();
-    let nextPro = data.pro;
-
-    // 2) Save industry + skills via PATCH (validates IDs server-side, syncs pro_skills)
-    const currentCatId   = profile.industryId || null;
-    const currentSkillIds = Array.isArray(profile.skillIds) ? profile.skillIds : [];
-    const skillsChanged =
-      currentSkillIds.length !== skillIds.length ||
-      currentSkillIds.some(id => !skillIds.includes(id));
-    if (industryId !== currentCatId || skillsChanged) {
-      const r2 = await fetch('/api/pros/' + profile.id, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ industryId, skillIds }),
-      });
-      if (!r2.ok) {
-        const err = await r2.json().catch(() => ({}));
-        toast.error(err.error || 'Failed to save industry/skills');
-        return;
-      }
-      const patchData = await r2.json();
-      nextPro = patchData.pro;
-    }
-
-    setProfile(nextPro);
-    localStorage.setItem('pl_profile', JSON.stringify(nextPro));
-    setProfileEdit(false);
-    toast.success('Profile updated');
+    const {qualifications,confirmTaxonomy,email,phone,...basics}=profileForm;
+    const changed=JSON.stringify(qualifications??[])!==JSON.stringify(profile.qualifications??[]);
+    const payload={...basics,...((changed||confirmTaxonomy)?{qualifications}: {})};
+    const res=await fetch('/api/pros/'+profile.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok){toast.error(data.error||'Failed to save');return;}
+    setProfile(data.pro);localStorage.setItem('pl_profile',JSON.stringify(data.pro));setProfileEdit(false);toast.success('Profile updated');
   };
 
   const updateApptStatus = async (id, status) => {
@@ -943,8 +913,8 @@ export default function ProDashboard() {
                         bio: profile.bio || '',
                         hourlyRate: profile.hourlyRate || 75,
                         avatarUrl: profile.avatarUrl || '',
-                        industryId: profile.industryId || null,
-                        skillIds: Array.isArray(profile.skillIds) ? profile.skillIds : [],
+                        qualifications:profile.qualifications??[],
+                        confirmTaxonomy:false,
                         firstName: profile.firstName || '',
                         lastName: profile.lastName || '',
                         businessName: profile.businessName || '',
@@ -1062,16 +1032,17 @@ export default function ProDashboard() {
                     <Input value={profileEdit ? profileForm.avatarUrl : profile.avatarUrl || ''} readOnly={!profileEdit} onChange={e => setProfileForm({ ...profileForm, avatarUrl: e.target.value })} placeholder="https://..." className={!profileEdit ? 'bg-muted/30' : ''} />
                   </div>
 
+                  {profileEdit&&profile.taxonomyVersion!==1&&<label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={!!profileForm.confirmTaxonomy} onChange={e=>setProfileForm(f=>({...f,confirmTaxonomy:e.target.checked}))}/>Confirm reviewed Trades &amp; Skills (automatic matching still requires separate selections)</label>}
                   {/* Industry + Skills */}
                   <div className="pt-2" data-testid="profile-industry-skills-section">
                     {profileEdit ? (
                       <IndustrySkillsEditor
-                        value={{ industryId: profileForm.industryId, skillIds: profileForm.skillIds }}
+                        value={{qualifications:profileForm.qualifications??[]}}
                         onChange={(next) => setProfileForm(f => ({ ...f, ...next }))}
                       />
                     ) : (
                       <IndustrySkillsEditor
-                        value={{ industryId: profile.industryId, skillIds: profile.skillIds || [] }}
+                        value={{qualifications:profile.qualifications??[]}}
                         readOnly
                       />
                     )}

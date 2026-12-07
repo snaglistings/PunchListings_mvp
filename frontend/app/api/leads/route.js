@@ -20,8 +20,9 @@ export async function GET(req) {
     const D = await db();
     const actor=await actorFrom(req,D);
     if(!actor||(!isAdmin(actor)&&!['client','pro'].includes(actor.role)))return json({error:'unauthorized'},401);
-    const pro=actor.role==='pro'?await D.collection('pro_profiles').findOne({userId:actor.id}):null;
-    const leads = await D.collection('leads').find(actor.role==='client'?{clientId:actor.id}:{}).sort({ createdAt: -1 }).toArray();
+    const pro=actor.role==='pro'?await ownedProfile(D,actor,actor.id):null;
+    if(actor.role==='pro'&&!pro)return json({error:'Professional profile unavailable'},403);
+    const leads = await D.collection('leads').find(actor.role==='client'?{clientId:actor.id}:isAdmin(actor)?{}:{status:{$nin:['draft','pending_verification']}}).sort({ createdAt: -1 }).toArray();
     const services = await D.collection('services').find({}).toArray();
     const sMap = Object.fromEntries(services.map(({ _id, ...s }) => [s.id, s]));
 
@@ -69,7 +70,14 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const body = await req.json();
+    const raw=await req.json();
+    if(!raw||typeof raw!=='object'||Array.isArray(raw))return json({error:'Invalid lead'},400);
+    const body={...raw};
+    for(const [key,alias] of [['name','clientName'],['email','clientEmail'],['phone','clientPhone'],['zip','zipcode'],['details','description']]){
+      if(raw[key]!=null&&raw[alias]!=null&&raw[key]!==raw[alias])return json({error:'Conflicting lead field '+key},422);
+      body[key]=raw[key]??raw[alias];
+    }
+    if(!['name','email','phone','zip','details'].every(k=>typeof body[k]==='string'&&body[k].trim())||!/^\d{5}$/.test(body.zip))return json({error:'Complete contact and project details'},422);
     const D = await db();
     const actor=await actorFrom(req,D);
     if(actor&&actor.role!=='client'&&!isAdmin(actor))return json({error:'forbidden'},403);

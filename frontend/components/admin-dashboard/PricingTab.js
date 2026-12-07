@@ -17,6 +17,10 @@ import { toast } from 'sonner';
 export default function PricingTab({ adminId }) {
   const [data, setData] = useState({ zips: [], matrix: [], overrides: [] });
   const [loading, setLoading] = useState(false);
+  const [catalog,setCatalog]=useState([]),[skillForm,setSkillForm]=useState({tradeId:'',skillId:'',zip:'',creditCost:''});
+  useEffect(()=>{fetch('/api/trades').then(r=>r.json()).then(setCatalog).catch(()=>{})},[]);
+  async function saveSkill(){const r=await fetch('/api/admin/pricing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...skillForm,zip:skillForm.zip||null,creditCost:Number(skillForm.creditCost)})});const d=await r.json();if(!r.ok){toast.error(d.error);return}toast.success('Skill price saved');load()}
+
   const [editing, setEditing] = useState(null); // {serviceSlug, zip, current}
   const [form, setForm] = useState({ creditCost: '', note: '' });
 
@@ -58,7 +62,7 @@ export default function PricingTab({ adminId }) {
   };
 
   const clear = async (serviceSlug, zip) => {
-    if (!confirm('Remove this price override and revert to automatic risk-based pricing?')) return;
+    if (!confirm('Remove this price override and revert to configured Trade price?')) return;
     const r = await fetch('/api/admin/pricing', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(adminId ? { 'x-actor-id': adminId } : {}) },
@@ -82,7 +86,7 @@ export default function PricingTab({ adminId }) {
           {cell.override ? 'Override' : diff > 0 ? '+' + diff : diff < 0 ? diff : 'base'}
         </div>
         <div className="text-lg font-bold leading-tight">{cell.adjustedCost} <span className="text-[10px] font-normal opacity-70">cr</span></div>
-        <div className="text-[10px] opacity-70 truncate" title={cell.reason}>{cell.reason}</div>
+        <div className="text-[10px] opacity-70 truncate" title={cell.reason}>{cell.reason}</div><div className="text-xs">Risk recommendation: {cell.recommendedCost ?? cell.adjustedCost} cr</div>
         <div className="flex gap-1 mt-1">
           <Button
             size="icon"
@@ -113,13 +117,17 @@ export default function PricingTab({ adminId }) {
 
   return (
     <div className="space-y-4" data-testid="pricing-tab">
+      <Card className="p-4 space-y-2"><h3 className="font-semibold">Skill price override</h3>
+      <div className="grid sm:grid-cols-4 gap-2"><select className="border rounded p-2" value={skillForm.tradeId} onChange={e=>setSkillForm({...skillForm,tradeId:e.target.value,skillId:''})}><option value="">Select Trade</option>{catalog.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>
+      <select className="border rounded p-2" value={skillForm.skillId} onChange={e=>setSkillForm({...skillForm,skillId:e.target.value})}><option value="">Select Skill</option>{catalog.find(t=>t.id===skillForm.tradeId)?.skills.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><Input placeholder="ZIP (optional)" value={skillForm.zip} onChange={e=>setSkillForm({...skillForm,zip:e.target.value})}/><Input type="number" min="1" step="1" placeholder="Credits" value={skillForm.creditCost} onChange={e=>setSkillForm({...skillForm,creditCost:e.target.value})}/></div><Button disabled={!skillForm.tradeId||!skillForm.skillId||!Number.isSafeInteger(Number(skillForm.creditCost))||Number(skillForm.creditCost)<1} onClick={saveSkill}>Save Skill price</Button>
+      <div className="text-sm">{data.overrides.filter(o=>o.skillId).map(o=><div key={o.id}>{catalog.find(t=>t.id===o.tradeId)?.skills.find(s=>s.id===o.skillId)?.name??o.skillId} · {o.zip??'Global'} · {o.creditCost} credits</div>)}</div></Card>
       <div className="flex items-center justify-between">
         <div>
           <h3 className="font-semibold flex items-center gap-2">
-            <DollarSign className="h-4 w-4" />Risk-based pricing
+            <DollarSign className="h-4 w-4" />Trade & Skill Pricing
           </h3>
           <p className="text-xs text-muted-foreground">
-            Per service + ZIP. Multiplier driven by last-30-day refund rate, conversion, and demand. Click ✎ to set a manual override.
+            Administrator prices control lead cost. Risk-adjusted prices are recommendations only.
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={load} disabled={loading} data-testid="pricing-refresh">

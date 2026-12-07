@@ -29,6 +29,7 @@ import GuaranteesTab from '@/components/admin-dashboard/GuaranteesTab';
 import ReferralReconciliationTab from '@/components/admin-dashboard/ReferralReconciliationTab';
 import SystemStatusTab from '@/components/admin-dashboard/SystemStatusTab';
 import PricingTab from '@/components/admin-dashboard/PricingTab';
+import CreateLead from '@/components/admin-dashboard/CreateLead';
 import GuaranteeBadges from '@/components/GuaranteeBadges';
 
 export default function AdminDashboard() {
@@ -367,6 +368,7 @@ export default function AdminDashboard() {
 
           {/* ALL LEADS */}
           <TabsContent value="leads" className="mt-4">
+            <CreateLead onCreated={lead=>setAllLeads(old=>[lead,...old])}/>
             <Card className="p-5 card-soft">
               <h3 className="font-semibold mb-3">All leads ({allLeads.length})</h3>
               <div className="space-y-2 max-h-[500px] overflow-auto">

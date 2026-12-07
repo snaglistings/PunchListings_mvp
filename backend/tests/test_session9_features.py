@@ -1,3 +1,4 @@
+from policy_test_support import trade_fixture,matching_fixture
 """
 Session 9 backend tests:
 - Migration 006 idempotence (rename autoMatch.skills → autoMatch.services)
@@ -217,24 +218,15 @@ class TestAutoMatch:
         assert mine["userId"] == pro_session["user_id"]
         pro_id = mine["id"]
 
-        # PUT autoMatch.services with a specific service slug
-        target_service = "plumbing-repair"
-        zip_code = mine.get("zipCodes", ["94016"])[0] if mine.get("zipCodes") else "94016"
-        put_body = {
-            "autoMatch": {
-                "enabled": True,
-                "services": [target_service],
-                "radius": 100,
-                "zipCodes": [zip_code],
-            }
-        }
-        r = s.put(f"{BASE}/api/pros/{pro_id}", json=put_body)
-        assert r.status_code == 200, f"PUT pro failed: {r.text}"
-        updated = r.json().get('pro',r.json())
-        am = updated.get("autoMatch") or {}
-        assert "services" in am, f"autoMatch.services missing: {am}"
-        assert target_service in am["services"]
-        assert "skills" not in am, f"autoMatch.skills should NOT be present: {am}"
+        trade,skill=trade_fixture(s)
+        zip_code='30303'
+        legacy={'autoMatch':{'enabled':True,'services':[trade['slug']],'radius':100,'zipCodes':[zip_code]}}
+        denied=s.put(f"{BASE}/api/pros/{pro_id}",json=legacy)
+        assert denied.status_code in (409,422),denied.text
+        put_body=matching_fixture(s)
+        r=s.put(f"{BASE}/api/pros/{pro_id}",json=put_body)
+        assert r.status_code==200,r.text
+        assert r.json()['pro']['autoMatch']['selections']==put_body['autoMatch']['selections']
 
         # Create a lead with matching service slug
         lead_body = {
@@ -242,7 +234,8 @@ class TestAutoMatch:
             "email": "test_automatch@example.com",
             "phone": "5551234567",
             "zip": zip_code,
-            "serviceSlug": target_service,
+            "tradeId":trade["id"],
+            "requiredSkillIds":[skill],
             "description": "TEST_ auto-match lead",
         }
         client, _ = signed_session('client')
@@ -266,13 +259,15 @@ class TestAutoMatch:
 # ── Request Photos ───────────────────────────────────────────────────
 class TestRequestPhotos:
     def test_request_photos(self, pro_session):
-        # Need a lead with email - create one
+        # Need a lead with email - create one without automatic purchase permission.
+        client,_=signed_session("client")
+        trade,_=trade_fixture(client)
         lead_body = {
             "name": "TEST_PhotoReq Client",
             "email": "test_photoreq@example.com",
             "phone": "5559876543",
             "zip": "94016",
-            "serviceSlug": "plumbing-repair",
+            "tradeId":trade["id"],
             "description": "TEST_ photo request lead",
         }
         client, _ = signed_session('client')

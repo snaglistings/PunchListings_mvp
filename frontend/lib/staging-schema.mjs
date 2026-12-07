@@ -192,7 +192,7 @@ const appSpecs = {
     idx({receiptIntentVersion:1,fulfillmentState:1,receiptOutboxRecordedAt:1,receiptOutboxNextAt:1,verifiedAt:1},{name:'payment_receipt_recovery'}),
   ]),
   policy_versions: spec(['id'], { version: text, effectiveAt: dateOrText }, [idIndex]),
-  pricing_overrides: spec(['id', 'creditCost', 'active'], { tradeId:text,skillId:text,serviceSlug: { bsonType: ['string', 'null'] }, zip: { bsonType: ['string', 'null'] }, creditCost: number, active: { bsonType: 'bool' } }, [
+  pricing_overrides: spec(['id', 'creditCost', 'active'], { tradeId:{bsonType:['string','null']},skillId:{bsonType:['string','null']},serviceSlug: { bsonType: ['string', 'null'] }, zip: { bsonType: ['string', 'null'] }, creditCost: number, active: { bsonType: 'bool' } }, [
     idIndex,
     idx({ serviceSlug: 1, skillId:1, zip: 1 }, { unique: true, partialFilterExpression: { active: true }, name: 'uniq_active_trade_skill_pricing_override' }),
   ]),
