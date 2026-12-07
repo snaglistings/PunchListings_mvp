@@ -62,8 +62,8 @@ function parseJSON(content) {
 function validateRow(row) {
   const errors = [];
   // Imports create local credentials only, never provider identities or trusted verification.
-  const allowed=new Set(['name','email','role','password','phone','businessName','businessname','_lineNum']);
-  if(Object.keys(row).some(k=>!allowed.has(k)))errors.push('Unsupported import field');
+  // Legacy JSON exports may contain extra metadata; only the explicit fields below are used.
+  // CSV headers remain strictly allowlisted. No provider, privilege or ledger fields are copied.
   for(const field of ['name','email','role','password','phone','businessName','businessname'])if(row[field]!=null&&typeof row[field]!=='string')errors.push(field+' must be text');
   if(row.businessName!=null&&row.businessname!=null&&row.businessName!==row.businessname)errors.push('Conflicting business name fields');
   if(errors.length)return errors;
