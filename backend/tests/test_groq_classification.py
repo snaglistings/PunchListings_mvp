@@ -61,6 +61,12 @@ def test_isolated_mongo_quota_and_mock_provider():
             return httpx.AsyncClient(transport=httpx.MockTransport(handler),**kwargs)
         env={**ENV,"GROQ_MAX_REQUESTS_PER_MINUTE":"2","GROQ_MAX_ATTEMPTS_DAILY":"2"}
         try:
+            # Missing provisioned usage storage must never reach the provider.
+            from pymongo.errors import OperationFailure
+            with pytest.raises((g.ClassificationError,OperationFailure)):
+                await g.classify(db,ACTOR,"gate repair",True,env=env,client_factory=factory)
+            assert len(calls)==0
+            await db[g.COLLECTION].create_index([("scope",1),("day",1)],name="ai_usage_scope_day_review")
             r=await g.classify(db,ACTOR,"gate repair jane@example.test",True,env=env,client_factory=factory)
             assert r["tradeId"]=="t1" and "creditCost" not in r and "budget" not in r and len(calls)==2
             with pytest.raises(g.ClassificationError,match="AI_RATE_LIMIT"): await g.classify(db,ACTOR,"gate repair",True,env=env,client_factory=factory)
