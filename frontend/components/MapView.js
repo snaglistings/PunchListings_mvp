@@ -12,6 +12,8 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
   const maplibreRef   = useRef(null);
   const [mapReady, setMapReady] = useState(false);
 
+  const externalTiles = process.env.NEXT_PUBLIC_OSM_TILES_APPROVED === 'true';
+
   // Initialize map once
   useEffect(() => {
     let mounted = true;
@@ -23,19 +25,16 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
         container: containerRef.current,
         style: {
           version: 8,
-          sources: {
+          sources: externalTiles ? {
             osm: {
               type: 'raster',
-              tiles: [
-                'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png'
-              ],
+              tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
               tileSize: 256,
-              attribution: '\u00a9 OpenStreetMap'
+              attribution: '© OpenStreetMap contributors'
             }
-          },
-          layers: [{ id: 'osm', type: 'raster', source: 'osm' }]
+          } : {},
+          layers: externalTiles ? [{ id: 'osm', type: 'raster', source: 'osm' }]
+            : [{ id: 'offline-background', type: 'background', paint: { 'background-color': '#e5e7eb' } }]
         },
         center: [center?.lng || -84.388, center?.lat || 33.749],
         zoom: 11
@@ -148,7 +147,7 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
         <div class="pl-map-job-popup">
           <div class="pl-map-job-title">${escapeHtml(j.title)}</div>
           ${locked ? '<div class="pl-map-job-locked">&#128274; Reveal lead to see exact location</div>' : ''}
-          <div class="pl-map-job-skills">${(j.skills || []).join(', ') || '—'}</div>
+          <div class="pl-map-job-skills">${escapeHtml((j.skills || []).join(', ') || '—')}</div>
           <div class="pl-map-job-budget">${escapeHtml(j.budget || '')}${j.timing ? ' · ' + escapeHtml(j.timing) : ''}</div>
         </div>`);
 
