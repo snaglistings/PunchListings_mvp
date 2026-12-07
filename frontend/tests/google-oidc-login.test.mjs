@@ -6,6 +6,7 @@ import {createGoogleLoginState,consumeGoogleLoginState,readOAuthCookie,oauthCook
 import {googleIdentityKey,resolveLinkedGoogleAccount} from '../lib/google-linked-account.mjs';
 import {GOOGLE_AUTH_INDEXES,assertGoogleAuthIndexes} from '../lib/google-auth-schema.mjs';
 import {createGoogleLoginHandlers} from '../lib/google-login-handlers.mjs';
+import {createGoogleLinkHandlers} from '../lib/google-link-handlers.mjs';
 const env={APP_ENV:'production',APP_ORIGIN:'https://punchlistings.example.invalid',GOOGLE_OAUTH_MODE:'live',GOOGLE_OAUTH_LIVE_APPROVED:'true',GOOGLE_OAUTH_LOGIN_APPROVED:'true',GOOGLE_OAUTH_STORAGE_QUALIFIED:'true',GOOGLE_OAUTH_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_OAUTH_CLIENT_SECRET:'synthetic-secret'};
 const clientId=env.GOOGLE_OAUTH_CLIENT_ID;
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -17,14 +18,14 @@ function jwt(patch={},header={}){const input=enc({alg:'RS256',kid:'fixture',...h
 const options={keys:[jwk],clientId,nonce,now};
 const identity={issuer:GOOGLE_ISSUER,subject:'subject-1',email:'person@example.invalid',emailVerified:true};
 const user={_id:'user-doc',id:'user-1',email:identity.email,role:'client',status:'active',tokenVersion:0};
-const link={_id:googleIdentityKey(identity),issuer:identity.issuer,subject:identity.subject,userId:user.id,status:'linked',revokedAt:null};
+const link={_id:googleIdentityKey(identity),issuer:identity.issuer,subject:identity.subject,userId:user.id,userRecordId:user._id,accountTokenVersion:0,status:'linked',revokedAt:null};
 function fixture(overrides={}){
   const rows={users:[user],google_auth_identities:[link],client_profiles:[{id:'profile-1',userId:user.id}],pro_profiles:[],...overrides};
   const states=new Map(),limits=new Map();
-  return {states,limits,collection(name){
-    if(name==='google_oauth_states')return {listIndexes:()=>({toArray:async()=>GOOGLE_AUTH_INDEXES[name]}),insertOne:async row=>{states.set(row._id,row);},findOneAndDelete:async q=>{const r=states.get(q._id);if(!r||r.browserHash!==q.browserHash||r.purpose!==q.purpose||!(r.expiresAt>q.expiresAt.$gt))return null;states.delete(q._id);return r;}};
+  return {states,limits,rows,collection(name){
+    if(name==='google_oauth_states')return {listIndexes:()=>({toArray:async()=>GOOGLE_AUTH_INDEXES[name]}),insertOne:async row=>{states.set(row._id,row);},findOneAndDelete:async q=>{const r=states.get(q._id);if(!r||Object.entries(q).some(([k,v])=>k==='expiresAt'?!(r[k]>v.$gt):r[k]!==v))return null;states.delete(q._id);return r;}};
     if(name==='google_oauth_start_limits')return {listIndexes:()=>({toArray:async()=>GOOGLE_AUTH_INDEXES[name]}),updateOne:async(q,update)=>{if(update.$setOnInsert){if(!limits.has(q._id))limits.set(q._id,0);return {modifiedCount:0};}const n=limits.get(q._id);if(n>=q.attempts.$lt)return {modifiedCount:0};limits.set(q._id,n+1);return {modifiedCount:1};}};
-    return {listIndexes:()=>({toArray:async()=>GOOGLE_AUTH_INDEXES[name]||[]}),find:q=>({limit:n=>({toArray:async()=>rows[name].filter(r=>Object.entries(q).every(([k,v])=>r[k]===v)).slice(0,n)})})};
+    return {insertOne:async row=>{if(rows[name].some(r=>r._id===row._id||r.userId===row.userId))throw Object.assign(Error('duplicate'),{code:11000});rows[name].push(row);},listIndexes:()=>({toArray:async()=>GOOGLE_AUTH_INDEXES[name]||[]}),find:q=>({limit:n=>({toArray:async()=>rows[name].filter(r=>Object.entries(q).every(([k,v])=>r[k]===v)).slice(0,n)})})};
   }};
 }
 test('live adapter denies unapproved environments and fixes OAuth endpoints and scopes',()=>{
@@ -78,4 +79,34 @@ test('held endpoints never read database or issue cookies; same-origin and repla
   const cb=()=>new Request(env.APP_ORIGIN+'/api/auth/google/callback?state='+state+'&code=fixture',{headers:{cookie}});
   const success=await h.callback(cb());assert.equal(success.headers.get('location'),env.APP_ORIGIN+'/auth/google/complete');assert.equal(issued,1);
   const replay=await h.callback(cb());assert.equal(replay.headers.get('location'),env.APP_ORIGIN+'/login?google=unavailable');assert.equal(exchanges,1);assert.equal(issued,1);
+});
+
+test('explicit account linking requires verified current account and password, consumes state once',async()=>{
+  const existing={...user,verifiedEmail:true,password:'fixture-hash'};
+  const D=fixture({users:[existing],google_auth_identities:[]});let calls=0;
+  const linkEnv={...env,GOOGLE_OAUTH_LINK_APPROVED:'true'};
+  const h=createGoogleLinkHandlers({getDb:async()=>D,getSessionUser:async()=>existing,comparePassword:async(p,h)=>p==='correct'&&h==='fixture-hash',env:linkEnv,exchange:async({purpose})=>{assert.equal(purpose,'link');calls++;return identity;}});
+  const start=password=>h.start(new Request(env.APP_ORIGIN+'/api/auth/google/link/start',{method:'POST',headers:{origin:env.APP_ORIGIN,'content-type':'application/json'},body:JSON.stringify({password})}));
+  assert.equal((await start('wrong')).status,401);
+  const r=await start('correct');assert.equal(r.status,200);
+  const url=new URL((await r.json()).authorizationUrl);assert.equal(url.searchParams.get('redirect_uri'),env.APP_ORIGIN+'/api/auth/google/link/callback');
+  const cb=()=>new Request(env.APP_ORIGIN+'/api/auth/google/link/callback?state='+url.searchParams.get('state')+'&code=fixture',{headers:{cookie:r.headers.get('set-cookie').split(';')[0]}});
+  const result=await h.callback(cb());assert.equal(result.headers.get('location'),env.APP_ORIGIN+'/client/dashboard?google=linked');assert.equal(D.rows.google_auth_identities.length,1);
+  assert.deepEqual(await resolveLinkedGoogleAccount(D,identity,'client'),existing);
+  assert.equal((await h.callback(cb())).headers.get('location'),env.APP_ORIGIN+'/auth/google/link/result');assert.equal(calls,1);
+  D.rows.users[0]={...existing,tokenVersion:1};await assert.rejects(resolveLinkedGoogleAccount(D,identity,'client'));
+});
+test('linking rejects wrong Google email, stale session, and duplicate subject without replacing records',async()=>{
+  const existing={...user,verifiedEmail:true,password:'fixture-hash'};
+  const linkEnv={...env,GOOGLE_OAUTH_LINK_APPROVED:'true'};
+  for(const kind of ['email','stale','duplicate']){
+    const D=fixture({users:[existing],google_auth_identities:kind==='duplicate'?[{...link,userId:'other'}]:[]});let actor=existing;
+    const h=createGoogleLinkHandlers({getDb:async()=>D,getSessionUser:async()=>actor,comparePassword:async()=>true,env:linkEnv,exchange:async()=>kind==='email'?{...identity,email:'other@example.invalid'}:identity});
+    const start=await h.start(new Request(env.APP_ORIGIN+'/api/auth/google/link/start',{method:'POST',headers:{origin:env.APP_ORIGIN,'content-type':'application/json'},body:JSON.stringify({password:'fixture'})}));assert.equal(start.status,200);
+    const state=new URL((await start.json()).authorizationUrl).searchParams.get('state');
+    if(kind==='stale'){actor={...existing,tokenVersion:1};D.rows.users[0]=actor;}
+    const response=await h.callback(new Request(env.APP_ORIGIN+'/api/auth/google/link/callback?state='+state+'&code=fixture',{headers:{cookie:start.headers.get('set-cookie').split(';')[0]}}));
+    assert.equal(response.headers.get('location'),env.APP_ORIGIN+'/auth/google/link/result');assert.equal(D.rows.google_auth_identities.length,kind==='duplicate'?1:0);
+    if(kind==='duplicate')assert.equal(D.rows.google_auth_identities[0].userId,'other');
+  }
 });
