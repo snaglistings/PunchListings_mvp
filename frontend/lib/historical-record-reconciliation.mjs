@@ -10,12 +10,13 @@ export async function historicalReviewPlan(D,profile){
  const peers=await bounded(D,'pro_profiles',{$or:[{id:profile.id},{userId:profile.userId},{id:profile.userId},{userId:profile.id}]},2);
  if(peers.length!==1||!sameAccountRecordId(peers[0]._id,profile._id))throw Error('Ambiguous profile');
  const rows=await bounded(D,'reviews',{proId:profile.id},10000),seen=new Set(),authors=new Set(),findings=[];
+ if(!rows.length&&((profile.reviewsCount??0)!==0||(profile.rating??0)!==0))findings.push({reviewRecord:null,reasons:['missing-review-history']});
  let sum=0,count=0;
  for(const r of rows){
   const reasons=[];
   if(!id(r._id)||!validLogical(r.id)||seen.has(r.id))reasons.push('ambiguous-review');
   seen.add(r.id);
-  if(!sameAccountRecordId(r.proDocumentId,profile._id)||r.proUserId!==profile.userId)reasons.push('unbound-profile');
+  if(r.proId!==profile.id||!sameAccountRecordId(r.proDocumentId,profile._id)||r.proUserId!==profile.userId)reasons.push('unbound-profile');
   if(!Number.isInteger(r.rating)||r.rating<1||r.rating>5)reasons.push('invalid-rating');
   if(r.source==='google')reasons.push('external-provenance-required');
   else{
@@ -39,13 +40,14 @@ export async function historicalSkillPlan(D,profile){
  const peers=await bounded(D,'pro_profiles',{$or:[{id:profile.id},{userId:profile.userId},{id:profile.userId},{userId:profile.id}]},2);
  if(peers.length!==1||!sameAccountRecordId(peers[0]._id,profile._id))throw Error('Ambiguous profile');
  const rows=await bounded(D,'pro_skills',{proId:profile.id},200),findings=[],seen=new Set();
+ if(profile.taxonomyVersion===1)return {profileRecord:id(profile._id),profileId:profile.id,status:'canonical-preserved',findings:[],note:'Canonical qualifications are authoritative; retained legacy joins are historical evidence, not a repair target'};
  const projected=profile.skillIds??[];
  if(!Array.isArray(projected)||projected.some(v=>!validLogical(v))||new Set(projected).size!==projected.length)throw Error('Invalid historical projection');
  for(const r of rows){
   const reasons=[];
   if(!id(r._id)||!validLogical(r.skillId)||seen.has(r.skillId))reasons.push('ambiguous-join');
   seen.add(r.skillId);
-  if(!sameAccountRecordId(r.profileRecordId,profile._id)||r.profileUserId!==profile.userId)reasons.push('unbound-join');
+  if(r.proId!==profile.id||!sameAccountRecordId(r.profileRecordId,profile._id)||r.profileUserId!==profile.userId)reasons.push('unbound-join');
   if(validLogical(r.skillId)){
    const skills=await bounded(D,'skills',{id:r.skillId},2);
    if(skills.length!==1)reasons.push('catalog-identity-unresolved');
