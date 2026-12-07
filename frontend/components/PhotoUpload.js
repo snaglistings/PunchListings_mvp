@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react';
 import { ImagePlus, X, Loader2 } from 'lucide-react';
+import { safeProfileImage } from '@/lib/profile-media-safety.mjs';
 
 const MAX_PHOTOS = 3;
 const MAX_DIM    = 900;  // px
@@ -61,7 +62,7 @@ export default function PhotoUpload({ value = [], onChange, className = '' }) {
       <div className="flex flex-wrap gap-2">
         {value.map((src, idx) => (
           <div key={`${src}-${idx}`} className="relative group h-20 w-20 rounded-xl overflow-hidden border border-slate-200 shrink-0" data-testid={`photo-thumb-${idx}`}>
-            <img src={src} alt={`upload ${idx + 1}`} className="h-full w-full object-cover" />
+            {safeProfileImage(src) ? <img src={safeProfileImage(src)} alt={`upload ${idx + 1}`} className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center bg-muted text-xs text-center">Preview unavailable</span>}
             <button
               type="button"
               onClick={() => remove(idx)}
