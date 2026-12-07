@@ -9,7 +9,7 @@ import * as integrity from '../lib/core-integrity.mjs';
 import * as share from '../lib/document-share.mjs';
 import * as amounts from '../lib/document-amounts.mjs';
 function database(){
- const data={users:[{_id:'client-db',id:'c',role:'client',email:'c@example.test',verifiedEmail:true},{_id:'other-db',id:'other',role:'client'}],pro_profiles:[{_id:'profile-document',id:'p',userId:'u',businessName:'Test Pro'}],quotes:[],invoices:[],leads:[],notifications:[]};
+ const data={users:[{_id:'client-db',id:'c',role:'client',email:'c@example.test',verifiedEmail:true},{_id:'other-db',id:'other',role:'client'},{_id:'pro-user-db',id:'u',role:'pro',email:'u@example.test'}],pro_profiles:[{_id:'profile-document',id:'p',userId:'u',businessName:'Test Pro'}],quotes:[],invoices:[],leads:[],notifications:[]};
  const eq=(a,b)=>a==null&&b==null||a instanceof Date&&b instanceof Date&&+a===+b||a===b;
  const match=(d,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(d,x)):k==='notificationOutbox.userId'?(d.notificationOutbox||[]).some(e=>e.userId===v):v&&typeof v==='object'&&'$in'in v?v.$in.includes(d[k]):v&&typeof v==='object'&&'$ne'in v?!eq(d[k],v.$ne):eq(d[k],v));
  const clone=x=>structuredClone(x);
@@ -165,4 +165,20 @@ test('recipient resolution rejects duplicated accounts, emails and leads across 
  assert.equal((await call('quotes','POST','u',{...valid,leadId:'lead'})).status,400);
  data.leads.pop();
  assert.equal((await call('quotes','POST','u',{...valid,leadId:'lead'})).status,200);
+});
+
+test('both quote approval routes persist one bound email intent and reject ambiguous professional identity',async()=>{
+ for(const route of ['client/documents','quotes/[id]/accept']){
+  const {call,data}=await setup();
+  const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]});assert.equal(created.status,200);
+  const id=created.body.quote.id;
+  await call('pro/documents/deliver','POST','u',{kind:'quotes',id});
+  const revision=(await call('client/documents','GET','c')).body.quotes[0].updatedAt,body={kind:'quotes',id,action:'approve',revision};
+  data.pro_profiles.push({_id:'duplicate',id:'p',userId:'foreign'});
+  assert.equal((await call(route,'POST','c',body,id)).status,409);assert.equal(data.quotes[0].quoteEmailIntent,undefined);
+  data.pro_profiles.pop();assert.equal((await call(route,'POST','c',body,id)).status,200);
+  const intent=structuredClone(data.quotes[0].quoteEmailIntent);
+  assert.equal(intent.userId,'u');assert.equal(intent.userDocumentId,'pro-user-db');assert.equal(intent.proDocumentId,'profile-document');assert.equal(intent.clientDocumentId,'client-db');
+  await call(route,'POST','c',body,id);assert.deepEqual(data.quotes[0].quoteEmailIntent,intent);
+ }
 });

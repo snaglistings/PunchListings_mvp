@@ -1,3 +1,4 @@
+import {uniqueProfile} from './core-integrity.mjs';
 import {ownedNoteProfile} from './note-ownership.mjs';
 import {clientOwnsDocument,visibleDocument} from './client-documents.mjs';
 export async function documentOwner(D,actor,doc){
@@ -87,4 +88,16 @@ export async function flushDocumentNotifications(D,userId){
  await col.updateOne({_id:doc._id},{$pull:{notificationOutbox:{id:event.id,userId}}});
  }
  }
+}
+
+export async function documentProfessional(D,doc){
+ const p=await uniqueProfile(D,doc?.proId);
+ return p?.id===doc?.proId?p:null;
+}
+// Both quote approval routes persist the same versioned intent with the acceptance.
+export async function quoteAcceptedIntent(D,doc,client,pro,now){
+ if(!client||!pro||!client._id||!pro._id||client.id===pro.userId)return null;
+ const user=await uniqueIdentity(D,'users','id',pro.userId);
+ if(!user?._id||user.role!=='pro'||(user.status!=null&&user.status!=='active'))return null;
+ return {version:1,at:now,clientId:client.id,clientDocumentId:client._id,proId:pro.id,proDocumentId:pro._id,userId:user.id,userDocumentId:user._id};
 }

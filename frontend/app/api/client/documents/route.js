@@ -1,7 +1,7 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {clientOwnsDocument,visibleDocument,canReview,clientDocument} from '@/lib/client-documents.mjs';
-import {uniqueDocument,uniqueIdentity,recipientFor,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {uniqueDocument,uniqueIdentity,recipientFor,revisionFilter,notificationEvent,flushDocumentNotifications,documentProfessional,quoteAcceptedIntent} from '@/lib/document-workflow.mjs';
 import {v4 as uuid} from 'uuid';
 export async function GET(req) {
   try {
@@ -40,7 +40,10 @@ export async function POST(req){
     const now=new Date(),event={id:uuid(),type:action==='approve'?'accepted':'modification_requested',at:now,actorRole:'client',actorId:actor.id,...(action==='modify'?{note}:{})};
     const patch={updatedAt:now,reviewStatus:action==='approve'?'accepted':'modification_requested'};
     if(action==='approve'){Object.assign(patch,{acceptedAt:now,acceptedBy:actor.id,acceptedByRole:'client'});if(kind==='quotes')patch.status='accepted';}
-    const pro=await uniqueIdentity(D,'pro_profiles','id',doc.proId);
+    const pro=await documentProfessional(D,doc);
+    if(!pro)return json({error:'Professional identity requires review'},409);
+    const intent=kind==='quotes'&&action==='approve'?await quoteAcceptedIntent(D,doc,await recipientFor(D,doc),pro,now):null;
+    if(intent)patch.quoteEmailIntent=intent;
     const notification=notificationEvent(pro?.userId,{id:event.id,type:kind==='quotes'?'quote':'invoice',title:action==='approve'?'Document accepted':'Document modification requested',body:(kind==='quotes'?'Estimate ':'Invoice ')+id.slice(0,8),link:'/pro/dashboard?tab='+kind});
     const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
     if(!changed.matchedCount)return json({error:'Document changed; refresh and review again'},409);

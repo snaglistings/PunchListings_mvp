@@ -73,7 +73,7 @@ const appSpecs = {
   // Deterministic _id is the cross-language receipt event identity. No TTL:
   // retained accepted/uncertain records prevent accidental historical replay.
   email_outbox: spec([], { name:text,eventId:text,userId:text,status:text,attempts:number,
-    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
+    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,quoteEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
     idx({name:1,receiptVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'receipt_outbox_pending'}),
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
     idx({name:1,jobEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'job_outbox_pending'}),
@@ -84,6 +84,8 @@ const appSpecs = {
     idx({name:1,leadEventVersion:1,status:1,leaseUntil:1},{name:'lead_outbox_expired_lease'}),
     idx({name:1,photoEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'photo_outbox_pending'}),
     idx({name:1,photoEventVersion:1,status:1,leaseUntil:1},{name:'photo_outbox_expired_lease'}),
+    idx({name:1,quoteEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'quote_outbox_pending'}),
+    idx({name:1,quoteEventVersion:1,status:1,leaseUntil:1},{name:'quote_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
   // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
@@ -237,8 +239,9 @@ const appSpecs = {
     idx({ userId: 1, endpoint: 1 }, { unique: true, name: 'uniq_user_push_endpoint' }),
   ]),
   queue_jobs: spec(['id'], { type: text, status: text }, [idIndex]),
-  quotes: spec(['id'], { proId: text, status: text, total: number, lineItems: { bsonType: 'array' } }, [
+  quotes: spec(['id'], { proId: text, status: text, total: number, lineItems: { bsonType: 'array' },quoteEmailIntent:{bsonType:'object'},quoteEmailRecordedAt:dateOrText,quoteEmailNextAt:dateOrText }, [
     idIndex,
+    idx({'quoteEmailIntent.version':1,quoteEmailRecordedAt:1,quoteEmailNextAt:1,createdAt:1},{name:'quote_email_recovery'}),
     idx({ proId: 1, createdAt: -1 }),
   ]),
   recurring_invoices: spec(['id', 'proId'], { proId: text, status: text }, [idIndex]),

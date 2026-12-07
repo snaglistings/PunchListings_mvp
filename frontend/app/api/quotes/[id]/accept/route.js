@@ -1,6 +1,6 @@
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
-import {uniqueDocument,documentOwner,recipientFor,revisionFilter,notifyDocument,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
+import {uniqueDocument,documentOwner,recipientFor,revisionFilter,notifyDocument,notificationEvent,flushDocumentNotifications,documentProfessional,quoteAcceptedIntent} from '@/lib/document-workflow.mjs';
 import {clientDocument,canReview,visibleDocument} from '@/lib/client-documents.mjs';
 import {v4 as uuid} from 'uuid';
 export async function POST(req,{params}){
@@ -19,7 +19,10 @@ export async function POST(req,{params}){
  if(client&&String(body.revision??'')!==String(doc.updatedAt?new Date(doc.updatedAt).toISOString():''))return json({error:'Refresh and review the current document'},409);
  const now=new Date(),event={id:uuid(),type:'accepted',at:now,actorRole:actor.role,actorId:actor.id};
  const patch={acceptedAt:now,acceptedBy:actor.id,acceptedByRole:actor.role,updatedAt:now,reviewStatus:'accepted',status:'accepted'};
- const pro=await D.collection('pro_profiles').findOne({id:doc.proId});
+ const pro=await documentProfessional(D,doc);
+ if(!pro)return json({error:'Professional identity requires review'},409);
+ const intent=client?await quoteAcceptedIntent(D,doc,recipient,pro,now):null;
+ if(intent)patch.quoteEmailIntent=intent;
  const notification=notificationEvent(pro?.userId,{id:event.id,type:'quote',title:'Document accepted',body:'Document '+id.slice(0,8)+' accepted',link:'/pro/dashboard?tab=quotes'});
  const changed=await col.updateOne(revisionFilter(doc),{$set:patch,$push:{history:event,...(notification?{notificationOutbox:notification}:{})}});
  if(!changed.matchedCount)return json({error:'Document changed; reload'},409);
