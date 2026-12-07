@@ -7,12 +7,12 @@ const random=()=>randomBytes(32).toString('base64url');
 export const GOOGLE_ISSUER='https://accounts.google.com';
 export function googleOidcConfig(env=process.env,purpose='login'){
   if(env.APP_ENV!=='production'||env.GOOGLE_OAUTH_MODE!=='live'||env.GOOGLE_OAUTH_LIVE_APPROVED!=='true')return null;
-  if(!['login','link'].includes(purpose))reject();
+  if(!['login','link','signup'].includes(purpose))reject();
   const clientId=env.GOOGLE_OAUTH_CLIENT_ID,secret=env.GOOGLE_OAUTH_CLIENT_SECRET;
   if(typeof clientId!=='string'||! /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)||typeof secret!=='string'||!secret.trim())reject();
   let origin;try{origin=new URL(env.APP_ORIGIN);}catch{reject();}
   if(origin.protocol!=='https:'||origin.origin!==env.APP_ORIGIN||origin.username||origin.password)reject();
-  return {clientId,secret,origin:origin.origin,redirectUri:origin.origin+(purpose==='link'?'/api/auth/google/link/callback':'/api/auth/google/callback')};
+  return {clientId,secret,origin:origin.origin,redirectUri:origin.origin+(purpose==='link'?'/api/auth/google/link/callback':purpose==='signup'?'/api/auth/google/signup/callback':'/api/auth/google/callback')};
 }
 export function createOidcChallenge(){
   const state=random(),nonce=random(),verifier=random(),browserBinding=random();
