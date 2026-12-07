@@ -157,7 +157,7 @@ try{
  assert.deepEqual(await D.collection('users').findOne({_id:beforeDelete._id}),beforeDelete);
  check('unimplemented account-erasure methods remain unavailable through both HTTP entry points');
  const disposable={id:randomUUID(),email:'oauth-deletion-'+randomUUID()+'@example.invalid',role:'client',status:'active',tokenVersion:0};
- const created=await D.collection('users').insertOne(disposable);
+ const created=await D.collection('users').insertOne({...disposable});
  const user={...disposable,_id:created.insertedId};
  const profile={id:randomUUID(),userId:user.id};
  await D.collection('client_profiles').insertOne(profile);
@@ -178,6 +178,7 @@ try{
   assert.equal((await api('/api/classify-job',boundCookie,{description:''},'POST',true)).response.status,401);
  }
  await denyOrphan();
+ assert.equal(Object.hasOwn(disposable,'_id'),false);
  const replacement=await D.collection('users').insertOne({...disposable});
  assert.notEqual(String(replacement.insertedId),String(user._id));
  await denyOrphan();
