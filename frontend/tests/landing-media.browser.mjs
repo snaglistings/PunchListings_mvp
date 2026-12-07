@@ -137,6 +137,7 @@ try {
   await aiPage.getByTestId('ai-describe-toggle').click();
   await aiPage.getByTestId('ai-describe-input').fill('My kitchen sink is leaking and I need a plumber this week');
   const classified = aiPage.waitForResponse(response => response.url().endsWith('/api/classify-job'), { timeout: 60000 });
+  aiPage.once('dialog',dialog=>dialog.accept());
   await aiPage.getByTestId('ai-classify-btn').click();
   const classification = await classified;
   assert.equal(classification.status(), 503);
