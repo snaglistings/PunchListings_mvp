@@ -6,6 +6,7 @@
  */
 import { db, json } from '@/lib/api-helpers';
 import { listServices } from '@/lib/taxonomy';
+import {validateServiceCatalog,catalogErrorStatus} from '@/lib/service-catalog.mjs';
 
 export async function GET(req) {
   try {
@@ -16,9 +17,9 @@ export async function GET(req) {
       industrySlug: searchParams.get('industrySlug') || undefined,
       activeOnly: searchParams.get('all') !== '1',
     });
-    return json(rows);
+    return json(validateServiceCatalog(rows));
   } catch (err) {
-    console.error('[services catalog]',err?.name,err?.code,err?.message);
-    return json({ error: 'Service catalog unavailable' }, ['MongoServerSelectionError','MongoNetworkError','MongoNetworkTimeoutError','MongoWaitQueueTimeoutError'].includes(err?.name)?503:500);
+    console.error('[services catalog]',err?.name,err?.code);
+    return json({ error: 'Service catalog unavailable' }, catalogErrorStatus(err));
   }
 }
