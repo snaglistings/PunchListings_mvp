@@ -6,7 +6,7 @@ assert.equal(process.env.CONFIRM_ISOLATED_STAGING,'true');assert.match(name??'',
 const client=new MongoClient(uri);await client.connect();const D=client.db(name+'_dispute_email');
 try{
  const prefs={'dispute-opened':true,'dispute-resolved':true};
- await D.collection('users').insertMany([{id:'c',role:'client',email:'c@example.invalid',verifiedEmail:true,emailPreferences:prefs},{id:'u',role:'pro',email:'u@example.invalid',verifiedEmail:true,emailPreferences:prefs}]);
+ await D.collection('users').insertMany([{id:'c',role:'client',email:'c@example.invalid',verifiedEmail:true,emailPreferences:prefs},{id:'u',role:'pro',email:'u@example.invalid',verifiedEmail:true,verifiedEmailAt:new Date(),verifiedEmailDestination:'u@example.invalid',emailPreferences:prefs}]);
  await D.collection('pro_profiles').insertOne({_id:'profile-doc',id:'p',userId:'u'});
  const d={_id:'dispute-doc',id:'d',clientId:'c',proId:'p',disputeEmailVersion:1,disputeEmailProUserId:'u',disputeEmailProfileId:'profile-doc',disputeEmailEvents:[{id:'open',name:'dispute-opened',at:new Date()}]};
  await D.collection('disputes').insertOne(d);
@@ -25,6 +25,11 @@ try{
  await D.collection('disputes').updateOne({_id:d._id},{$push:{disputeEmailEvents:{id:'resolved2',name:'dispute-resolved',at:new Date()}}});
  await recoverDisputeEmails(D);await D.collection('pro_profiles').updateOne({_id:'profile-doc'},{$set:{userId:'foreign'}});
  await drainDisputeEmails(D,deliver);assert.equal(calls.length,3);
+ await D.collection('pro_profiles').updateOne({_id:'profile-doc'},{$set:{userId:'u'}});
+ await D.collection('users').updateOne({id:'u'},{$unset:{verifiedEmailAt:1,verifiedEmailDestination:1}});
+ await D.collection('disputes').updateOne({_id:d._id},{$push:{disputeEmailEvents:{id:'unverified',name:'dispute-resolved',at:new Date()}}});
+ await recoverDisputeEmails(D);await drainDisputeEmails(D,deliver);
+ assert.equal(calls.length,3);assert.equal((await D.collection('email_outbox').findOne({_id:disputeEventKey('dispute-resolved','d','unverified','u')})).status,'skipped');
  assert.equal(await D.collection('email_outbox').countDocuments({disputeId:'legacy'}),0);
  assert.equal(disputeDeliveryEnabled({APP_ENV:'staging',NODE_ENV:'production',DISPUTE_EMAIL_ENABLED:'true'}),false);
  console.log('PASS dispute outbox: concurrent pre-ack recovery, two exact recipients, opt-out, ownership change, no legacy replay');
