@@ -27,7 +27,7 @@ async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https:
    if(mode==='no-id')return {data:{}};
    return {data:{id:'fixture-message'}};
   }}}},
- },configured?{RESEND_API_KEY:'fixture-only',RESEND_FROM_EMAIL:'sender@example.test'}:{});
+ },configured?{APP_ENV:'production',NODE_ENV:'production',EMAIL_PROVIDER_ENABLED:'true',RESEND_API_KEY:'fixture-only',RESEND_FROM_EMAIL:'sender@example.test',...options.emailEnv}:{});
  const document={_id:'doc-db',id:'doc',proId:'pro',clientName:'Test',total:100};
  const profile={_id:'pro-db',id:'pro',userId:'owner',businessName:'Fixture'};
  const D={collection:name=>name==='document_deliveries'?{
@@ -160,5 +160,12 @@ for(const kind of ['invoices','quotes']){
   assert.equal((await f.send('email',{reconcileDeliveryId:id})).status,409);
   assert.equal((await f.send('email',{resendOf:id,resendKey:'deliberate-send-0002'})).status,409);
   assert.equal(f.calls.length,1);assert.equal(f.document.history,undefined);
+ });
+}
+
+for(const kind of ['invoices','quotes']){
+ test(kind+' disabled provider leaves unsent claim retryable',async()=>{
+ const f=await fixture(kind,'success',{id:'owner',role:'pro'},'https://example.test',{emailEnv:{EMAIL_PROVIDER_ENABLED:'false'}});
+ for(let i=0;i<2;i++){assert.equal((await f.send()).status,503);assert.equal(f.calls.length,0);assert.equal(f.writes.length,0);assert.equal(f.ledger.size,1);assert.equal([...f.ledger.values()][0].state,'retryable');}
  });
 }
