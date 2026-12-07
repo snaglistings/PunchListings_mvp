@@ -1,4 +1,4 @@
-import { isBuildPhase } from './build-safety.mjs';
+import { isBuildPhase, legacyMigrationAllowed } from './build-safety.mjs';
 /**
  * lib/migrate-bootstrap.js
  *
@@ -17,13 +17,13 @@ import { runMigrations } from '@/app/api/migrate/route';
 let booted = false;
 
 export function bootMigrations() {
-  if (isBuildPhase() || booted || ['staging','production'].includes(process.env.APP_ENV)) return;
+  if (isBuildPhase() || booted || !legacyMigrationAllowed(process.env)) return;
   booted = true;
 
   // Defer slightly so Next.js has finished route registration and the first
   // request (which may be seeding) is not blocked behind the migration run.
   setTimeout(async () => {
-    if (isBuildPhase()) return;
+    if (isBuildPhase() || !legacyMigrationAllowed(process.env)) return;
     try {
       const D = await db();
       const results = await runMigrations(D);
