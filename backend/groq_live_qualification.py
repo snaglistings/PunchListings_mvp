@@ -66,6 +66,15 @@ async def run_mock(D,sha,*,response_status=200,approval_receipt=None):
             "promptTokens":global_row.get("prompt_tokens",0),"completionTokens":global_row.get("completion_tokens",0),
             "unknownOutcome":not bool(global_row.get("responses")),"liveCalls":0}
 
+async def run_authorized_mock(D,sha,*,record,signature,public_key,journal,runner_id,now=None,response_status=200):
+    """Exercise the signed pre-dispatch gate with mock transport only."""
+    from groq_live_approval import consume
+    if D.name!=DB or await D.list_collection_names():
+        raise RuntimeError("Fresh disposable database required")
+    receipt=consume(record,signature,public_key,journal,commit=sha,runner_id=runner_id,
+                    database_id=D.name,fixture_hash=FIXTURE_HASH,now=now)
+    return await run_mock(D,sha,response_status=response_status,approval_receipt=receipt)
+
 async def main_mock():
     sha=check_environment(os.environ)
     from motor.motor_asyncio import AsyncIOMotorClient
