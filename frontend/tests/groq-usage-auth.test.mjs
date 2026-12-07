@@ -5,7 +5,16 @@ import {readFile} from 'node:fs/promises';
 const source=await readFile(new URL('../app/api/admin/ai-usage/route.js',import.meta.url),'utf8');
 async function fixture(actor,env={}){
  let reads=0;
- const D={collection:name=>{assert.equal(name,'ai_classification_usage');return {findOne:async q=>{reads++;assert.equal(q._id,'2026-12-06:global');assert.equal(q.scope,'global');return {attempts:3,responses:2,prompt_tokens:1000000,completion_tokens:1000000,unknown_usage_responses:1,private:'never returned'};},find:(q,options)=>{assert.equal(q.scope,'account');assert.match(q.day.$lt,/^\d{4}-\d{2}-\d{2}$/);assert.equal(options.projection._id,1);return {sort:()=>({limit:n=>{assert.equal(n,1001);return {toArray:async()=>Array.from({length:1001},(_,i)=>({_id:String(i)}))};}})};}}}};
+ const D={collection(name){
+  assert.equal(name,'ai_classification_usage');
+  return {
+   async findOne(q){reads++;assert.equal(q._id,'2026-12-06:global');assert.equal(q.scope,'global');return {attempts:3,responses:2,prompt_tokens:1000000,completion_tokens:1000000,unknown_usage_responses:1,private:'never returned'};},
+   find(q,options){
+    assert.equal(q.scope,'account');assert.match(q.day.$lt,/^\d{4}-\d{2}-\d{2}$/);assert.equal(options.projection._id,1);
+    return {sort(){return {limit(n){assert.equal(n,1001);return {toArray:async()=>Array.from({length:1001},(_,i)=>({_id:String(i)}))};}};}};
+   }
+  };
+ }};
  const deps={'@/lib/mongodb':{getDb:async()=>D},'@/lib/rbac':{requireAdmin:async()=>actor?.role==='admin'?actor:null}};
  const ctx=vm.createContext({Response,URL,process:{env}});
  const mod=new vm.SourceTextModule(source,{context:ctx});
