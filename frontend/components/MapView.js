@@ -114,7 +114,7 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
             ${avatar ? `<img src="${escapeHtml(avatar)}" class="pl-map-popup-avatar" alt=""/>` : '<span class="pl-map-popup-avatar" aria-hidden="true"></span>'}
             <div>
               <div class="pl-map-popup-title">${escapeHtml(p.businessName)}</div>
-              <div class="pl-map-popup-meta">★ ${Number(p.rating || 0).toFixed(1)} · ${escapeHtml(p.reviewsCount || 0)} reviews · ${escapeHtml(p.distanceMiles || '?')} mi</div>
+              <div class="pl-map-popup-meta">★ ${Number(p.rating || 0).toFixed(1)} · ${escapeHtml(String(p.reviewsCount || 0))} reviews · ${escapeHtml(p.distanceMiles || '?')} mi</div>
             </div>
           </div>
         </div>`);
