@@ -88,9 +88,12 @@ export async function DELETE(req, { params }) {
     const q = await uniqueDocument(D,'quotes',id);
     if (!q) return json({ error: 'not found' }, 404);
     if(!await documentOwner(D,await getUserFromRequest(req,D),q))return json({error:'not found'},404);
-    if(q.lastSentAt || q.acceptedAt)return json({error:'Delivered documents cannot be deleted'},409);
+    if(q.lastSentAt || q.acceptedAt || q.dashboardDeliveredAt || q.deliveryRetentionRequired || q.status==='accepted')return json({error:'Delivered documents cannot be deleted'},409);
     if (q.status === 'approved') return json({ error: 'Approved quotes cannot be deleted' }, 409);
-    const deleted=await D.collection('quotes').deleteOne(revisionFilter(q));
+    // Older delivery receipts may predate the retention marker. Preserve them
+    // even if historical document timestamps are absent or ambiguous.
+    if(await D.collection('document_deliveries').findOne({kind:'quotes',logicalId:q.id,proId:q.proId}))return json({error:'Delivery evidence must be retained'},409);
+    const deleted=await D.collection('quotes').deleteOne({...revisionFilter(q),lastSentAt:null,dashboardDeliveredAt:null,deliveryRetentionRequired:{$ne:true}});
     if(!deleted.deletedCount)return json({error:'Document changed; reload'},409);
     return json({ ok: true });
   } catch (err) {
