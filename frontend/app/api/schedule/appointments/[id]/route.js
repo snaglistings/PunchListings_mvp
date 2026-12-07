@@ -3,7 +3,7 @@ import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {v4 as uuid} from 'uuid';
-import {appointmentRole,validWindow,validAlarm,allowedJob,uniqueScheduleRecord,calendarProfessional} from '@/lib/schedule-security.mjs';
+import {appointmentRole,validWindow,validAlarm,allowedJob,uniqueScheduleRecord,calendarProfessional,confirmedAppointmentStart} from '@/lib/schedule-security.mjs';
 export async function PATCH(req,{params}){
  try{
   const {id}=await params,D=await db(),actor=await getUserFromRequest(req,D),body=await req.json();
@@ -62,7 +62,9 @@ export async function PATCH(req,{params}){
    const recipient=role==='client'?pro?.userId:a.clientId;
    if(recipient)await D.collection('notifications').insertOne({id:uuid(),userId:recipient,type:'appointment',title:'Appointment updated',body:'Open your schedule to review the change.',link:role==='client'?'/pro/dashboard?tab=schedule':'/client/dashboard?tab=appointments',read:false,createdAt:new Date()}).catch(()=>{});
   }
-  return json({ok:true,appointment:stripPwd(await col.findOne({_id:a._id,id,proId:a.proId??null,clientId:a.clientId??null}))});
+  const saved=await col.findOne({_id:a._id,id,proId:a.proId??null,clientId:a.clientId??null});
+  if(!saved)return json({error:'Appointment changed; reload'},409);
+  return json({ok:true,appointment:{...stripPwd(saved),confirmedStartAt:confirmedAppointmentStart(saved)}});
   },()=>json({error:'Calendar busy or requires reconciliation'},409));
  }catch{return json({error:'Appointment operation failed'},500);}
 }

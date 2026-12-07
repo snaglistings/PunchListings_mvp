@@ -2,6 +2,7 @@ import {passwordResetOrigin} from '@/lib/password-reset-origin.mjs';
 import { db } from '@/lib/api-helpers';
 import { NextResponse } from 'next/server';
 import { sendEmail } from '@/lib/email';
+import {uniqueIdentity} from '@/lib/document-workflow.mjs';
 import {
   generateResetToken, hashToken, ensureAuthIndexes, RESET_TOKEN_TTL_MS,
 } from '@/lib/auth-security';
@@ -22,12 +23,13 @@ export async function POST(req) {
       return NextResponse.json({ ok: true });
     }
 
-    const user = await D.collection('users').findOne({ email: normalizedEmail });
-    if (user) {
+    const user = await uniqueIdentity(D,'users','email',normalizedEmail);
+    const current=user&&await uniqueIdentity(D,'users','id',user.id);
+    if (user&&current&&String(current._id)===String(user._id)&&current.email===user.email&&(user.status==null||user.status==='active')) {
       // Atomic per-account cooldown; concurrent requests cannot send a burst.
       const now = new Date();
       const allowed = await D.collection('users').updateOne(
-        { id: user.id, $or: [{ resetRequestedAt: { $exists: false } }, { resetRequestedAt: null }, { resetRequestedAt: { $lte: new Date(now.getTime()-60000) } }] },
+        { _id:user._id,id: user.id,email:user.email,tokenVersion:user.tokenVersion??null,$or: [{ resetRequestedAt: { $exists: false } }, { resetRequestedAt: null }, { resetRequestedAt: { $lte: new Date(now.getTime()-60000) } }] },
         { $set: { resetRequestedAt: now } }
       );
       if (!allowed.matchedCount) return NextResponse.json({ok:true});
@@ -38,6 +40,7 @@ export async function POST(req) {
       await D.collection('password_reset_tokens').insertOne({
         tokenHash,
         userId: user.id,
+        accountDocumentId:user._id,destination:user.email,tokenVersion:user.tokenVersion??0,
         used: false,
         expiresAt,
         createdAt: new Date(),

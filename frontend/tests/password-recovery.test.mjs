@@ -45,7 +45,7 @@ async function fixture(delivery={status:'sent',msgId:'fixture-id',mock:false}){
   '@/lib/email':{sendEmail:async()=>{sends++;return delivery;}},
   '@/lib/auth-security':{generateResetToken:()=>token,hashToken:t=>'hash:'+t,ensureAuthIndexes:async()=>{},RESET_TOKEN_TTL_MS:3600000,clearFailedAttempts:async()=>{},attemptIdentifier:()=>'',clientIp:()=>''}
  };
- const forgot=await load('app/api/auth/forgot-password/route.js',{...deps,'@/lib/password-reset-origin.mjs':{passwordResetOrigin}},{APP_ORIGIN:'https://example.test',NODE_ENV:'production'});
+ const forgot=await load('app/api/auth/forgot-password/route.js',{...deps,'@/lib/password-reset-origin.mjs':{passwordResetOrigin},'@/lib/document-workflow.mjs':{uniqueIdentity}},{APP_ORIGIN:'https://example.test',NODE_ENV:'production'});
  const reset=await load('app/api/auth/reset-password/route.js',{...deps,'@/lib/document-workflow.mjs':{uniqueIdentity},bcryptjs:{default:{hash:async p=>'hashed:'+p}}});
  return {forgot:forgot.POST,reset:reset.POST,record:()=>record,user,sends:()=>sends,changes:()=>changes};
 }
@@ -79,3 +79,5 @@ test('unknown email and invalid inputs remain generic',async()=>{
  assert.equal(f.sends(),0);
  for(const body of [{token:{},newPassword:'valid-password'},{token,newPassword:{}},{token,newPassword:'x'.repeat(73)}])assert.equal((await f.reset(req(body))).status,400);
 });
+
+test('reset tokens cannot follow a replaced account, changed email or bumped version',async()=>{for(const change of [{_id:'replacement'},{email:'changed@example.test'},{tokenVersion:2}]){const f=await fixture();await f.forgot(req({email:f.user.email}));Object.assign(f.user,change);assert.equal((await f.reset(req({token,newPassword:'valid-password'}))).status,400);assert.equal(f.changes(),0);}});

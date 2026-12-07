@@ -2,7 +2,7 @@ import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {v4 as uuid} from 'uuid';
-import {validId,validWindow,ownCalendar,appointmentFilter,allowedJob,validAlarm,uniqueScheduleRecord,calendarProfessional} from '@/lib/schedule-security.mjs';
+import {validId,validWindow,ownCalendar,appointmentFilter,allowedJob,validAlarm,uniqueScheduleRecord,calendarProfessional,confirmedAppointmentStart} from '@/lib/schedule-security.mjs';
 export async function GET(req){
  try{
   const D=await db(),actor=await getUserFromRequest(req,D);
@@ -10,7 +10,7 @@ export async function GET(req){
   const q=new URL(req.url).searchParams,filter=await appointmentFilter(D,actor,q.get('proId'),q.get('clientId'));
   if(!filter)return json({error:'forbidden'},403);
   const rows=await D.collection('appointments').find(filter).sort({date:1,startTime:1}).limit(1000).toArray();
-  return Response.json(rows.map(stripPwd),{headers:{'Cache-Control':'no-store'}});
+  return Response.json(rows.map(a=>({...stripPwd(a),confirmedStartAt:confirmedAppointmentStart(a)})),{headers:{'Cache-Control':'no-store'}});
  }catch{return json({error:'Schedule unavailable'},500);}
 }
 export async function POST(req){
