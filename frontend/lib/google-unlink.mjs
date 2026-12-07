@@ -1,8 +1,9 @@
+import {sameAccountRecordId as same} from './session-record-binding.mjs';
 // Local identity unlink only. No Google token revocation; no credential or provider calls.
 import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
 import {reserveOAuthStart,readOAuthJson} from './google-oauth-state.mjs';
 const deny=()=>{throw Error('GOOGLE_UNLINK_REJECTED');};
-const same=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+
 export function googleUnlinkConfig(env=process.env){
   if(env.APP_ENV!=='production'||env.NODE_ENV!=='production'||env.GOOGLE_OAUTH_STORAGE_QUALIFIED!=='true'||env.GOOGLE_OAUTH_UNLINK_APPROVED!=='true')return null;
   try{const u=new URL(env.APP_ORIGIN);return u.protocol==='https:'&&u.origin===env.APP_ORIGIN?u.origin:null;}catch{return null;}
