@@ -88,9 +88,12 @@ export async function DELETE(req, { params }) {
     const inv = await uniqueDocument(D,'invoices',id);
     if (!inv) return json({ error: 'not found' }, 404);
     if(!await documentOwner(D,await getUserFromRequest(req,D),inv))return json({error:'not found'},404);
-    if(inv.lastSentAt || inv.acceptedAt)return json({error:'Delivered documents cannot be deleted'},409);
+    if(inv.lastSentAt || inv.acceptedAt || inv.dashboardDeliveredAt || inv.deliveryRetentionRequired || inv.status==='accepted')return json({error:'Delivered documents cannot be deleted'},409);
     if (inv.status === 'paid') return json({ error: 'Paid invoices cannot be deleted' }, 409);
-    const deleted=await D.collection('invoices').deleteOne(revisionFilter(inv));
+    // Older delivery receipts may predate the retention marker. Preserve them
+    // even if historical document timestamps are absent or ambiguous.
+    if(await D.collection('document_deliveries').findOne({kind:'invoices',logicalId:inv.id,proId:inv.proId}))return json({error:'Delivery evidence must be retained'},409);
+    const deleted=await D.collection('invoices').deleteOne({...revisionFilter(inv),lastSentAt:null,dashboardDeliveredAt:null,deliveryRetentionRequired:{$ne:true}});
     if(!deleted.deletedCount)return json({error:'Document changed; reload'},409);
     return json({ ok: true });
   } catch (err) {
