@@ -29,7 +29,7 @@ export async function POST(req) {
     }
 
     const user = await uniqueIdentity(D,'users','id',record.userId);
-    if (!user) {
+    if (!user||record.accountDocumentId==null||String(record.accountDocumentId)!==String(user._id)||record.destination!==user.email||record.tokenVersion!==(user.tokenVersion??0)||(user.status!=null&&user.status!=='active')) {
       return NextResponse.json({ error: 'User not found.' }, { status: 400 });
     }
 

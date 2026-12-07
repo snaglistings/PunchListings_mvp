@@ -44,3 +44,6 @@ export async function uniqueScheduleRecord(D,kind,id){
  return row?._id!=null&&!await c.findOne({id,_id:{$ne:row._id}})?row:null;
 }
 export async function calendarProfessional(D,id){const p=await uniqueProfile(D,id);return p?.id===id?p:null;}
+
+// Expose only the normalized confirmed instant, not the email recipient binding.
+export function confirmedAppointmentStart(a){const e=a?.lifecycleEmailIntent;return a?.status==='confirmed'&&e?.version===1&&e.date===a.date&&e.startTime===a.startTime&&e.endTime===a.endTime&&e.startAt instanceof Date&&Number.isFinite(+e.startAt)?e.startAt.toISOString():null;}

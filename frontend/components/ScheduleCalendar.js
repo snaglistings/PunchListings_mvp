@@ -68,9 +68,11 @@ function fmtTime(t) {
   return `${h > 12 ? h - 12 : h || 12}:${String(m).padStart(2,'0')}${ampm}`;
 }
 
+function appointmentInstant(appt){const v=appt.confirmedStartAt;return typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(v):new Date(appt.date+'T'+appt.startTime);}
+
 function timeUntil(appt) {
   const now = new Date();
-  const apptTime = new Date(`${appt.date}T${appt.startTime}`);
+  const apptTime = appointmentInstant(appt);
   const diff = apptTime - now;
   if (diff <= 0) return null;
   const mins = Math.floor(diff / 60000);
@@ -566,6 +568,7 @@ export default function ScheduleCalendar({
   const [reminders, setReminders]     = useState([]);
   const [remindersDismissed, setRemindersDismissed] = useState(false);
   const [notifGranted, setNotifGranted] = useState(false);
+  const reminded=useRef(new Set());
   const [draggingMonth, setDraggingMonth] = useState(null);
   const [addOpen, setAddOpen]         = useState(false);
 
@@ -592,37 +595,29 @@ export default function ScheduleCalendar({
     }
   }, []);
 
-  // Compute upcoming reminders (within 24h, not cancelled/completed)
+  // Only confirmed appointments can notify. Use the explicit appointment instant
+  // when supplied, otherwise the existing browser-local calendar display time.
   useEffect(() => {
-    const now = new Date();
-    const upcoming = appointments.filter(a => {
-      if (a.status === 'cancelled' || a.status === 'completed') return false;
-      const t = new Date(`${a.date}T${a.startTime}`);
-      const diff = t - now;
-      if (diff <= 0) return false;
-      const windowMs = (a.alarm?.enabled && a.alarm?.minutesBefore)
-        ? a.alarm.minutesBefore * 60000
-        : 24 * 60 * 60 * 1000;
-      return diff < windowMs;
-    });
-    setReminders(upcoming);
-
-    // Browser notification for ≤1h appointments
-    if ('Notification' in window && Notification.permission === 'granted') {
-      upcoming.filter(a => {
-        const diff = new Date(`${a.date}T${a.startTime}`) - now;
-        return diff > 0 && diff < 3600 * 1000;
-      }).forEach(a => {
-        try {
-          new Notification('Upcoming appointment — Punchlistings', {
-            body: `${a.service} with ${a.clientName || 'client'} at ${fmtTime(a.startTime)}`,
-            icon: '/favicon.ico',
-            tag: `appt-${a.id}`,
-          });
-        } catch (err) { console.warn('Browser notification error:', err?.message); }
+    function tick(){
+      const now=new Date();
+      const upcoming=appointments.filter(a=>{
+        if(a.status!=='confirmed')return false;
+        const diff=appointmentInstant(a)-now;
+        const windowMs=a.alarm?.enabled&&a.alarm?.minutesBefore?a.alarm.minutesBefore*60000:86400000;
+        return diff>0&&diff<=windowMs;
       });
+      setReminders(upcoming);
+      if('Notification' in window&&Notification.permission==='granted'){
+        for(const a of upcoming){
+          const diff=appointmentInstant(a)-now;
+          const key=a.id+':'+appointmentInstant(a).toISOString();
+          if(diff<=0||diff>3600000||reminded.current.has(key))continue;
+          try{new Notification('Upcoming appointment — Punchlistings',{body:(a.service||'Appointment')+' at '+fmtTime(a.startTime),icon:'/favicon.ico',tag:'appt-'+a.id});reminded.current.add(key);}catch{}
+        }
+      }
     }
-  }, [appointments]);
+    tick();const timer=setInterval(tick,60000);return ()=>clearInterval(timer);
+  },[appointments,notifGranted]);
 
   const requestNotifPermission = async () => {
     if (!('Notification' in window)) { toast.error('Browser notifications not supported'); return; }

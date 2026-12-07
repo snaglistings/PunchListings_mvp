@@ -72,6 +72,8 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
   policy_integration_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
   browser_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" node tests/calendar-reminder.browser.mjs)
+  reminder_browser_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_RECOVERY_FIXTURE=$RUN/calendar-recovery.json" node tests/calendar-staging.mjs)
   calendar_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/marketplace.browser.mjs)
@@ -99,8 +101,8 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
     recovery_status=$?
   fi
   set -e
-  echo "Full backend exit=$backend_status; marketplace browser exit=$marketplace_browser_status; policy integration exit=$policy_integration_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status; media browser exit=$media_status; referral exit=$referral_status; referral runtime exit=$referral_runtime_status; payment runtime exit=$payment_runtime_status; refund exit=$refund_status; refund runtime exit=$refund_runtime_status; administrator adjustment exit=$adjustment_status"
-  [[ "$marketplace_browser_status" == 0 && "$backend_status" == 0 && "$policy_integration_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 && "$media_status" == 0 && "$referral_status" == 0 && "$referral_runtime_status" == 0 && "$payment_runtime_status" == 0 && "$refund_status" == 0 && "$refund_runtime_status" == 0 && "$adjustment_status" == 0 ]]
+  echo "Full backend exit=$backend_status; marketplace browser exit=$marketplace_browser_status; reminder browser exit=$reminder_browser_status; policy integration exit=$policy_integration_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status; media browser exit=$media_status; referral exit=$referral_status; referral runtime exit=$referral_runtime_status; payment runtime exit=$payment_runtime_status; refund exit=$refund_status; refund runtime exit=$refund_runtime_status; administrator adjustment exit=$adjustment_status"
+  [[ "$reminder_browser_status" == 0 && "$marketplace_browser_status" == 0 && "$backend_status" == 0 && "$policy_integration_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 && "$media_status" == 0 && "$referral_status" == 0 && "$referral_runtime_status" == 0 && "$payment_runtime_status" == 0 && "$refund_status" == 0 && "$refund_runtime_status" == 0 && "$adjustment_status" == 0 ]]
 else
   wait -n "${PIDS[@]}"
 fi
