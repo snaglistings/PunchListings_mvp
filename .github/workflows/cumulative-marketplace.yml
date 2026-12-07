@@ -1,7 +1,7 @@
 name: Cumulative marketplace qualification
 on:
   push:
-    branches: [release/coordinated-production-candidate, release/cumulative-marketplace-integration]
+    branches: [release/coordinated-production-candidate, release/cumulative-marketplace-integration, release/cumulative-marketplace-finalization]
   workflow_dispatch:
 permissions:
   contents: read
