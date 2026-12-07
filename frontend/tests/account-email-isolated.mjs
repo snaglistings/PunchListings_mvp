@@ -30,9 +30,9 @@ try{
  const cut={collection:n=>n==='login_attempts'?{findOne:q=>D.collection(n).findOne(q),updateOne:async()=>{throw Error('interrupted');}}:D.collection(n)};
  await assert.rejects(recordLockoutEmail(cut,attempts[0],clock));
  await Promise.all(Array.from({length:6},()=>recoverLockoutEmails(D,10,clock)));await Promise.all(Array.from({length:6},()=>drainAccountEmails(D,deliver,5)));assert.equal(calls.filter(x=>x==='login-lockout').length,1);
- await D.collection('users').updateOne({_id:u._id},{$set:{status:'active',approvalEmailIntent:{version:1,revision:'approval-1',at:clock,role:'pro',destination:u.email,approvedBy:'admin',profileId:p.id,profileDocumentId:p._id},approvalEmailPending:true}});
+ await D.collection('users').updateOne({_id:u._id},{$set:{status:'active',approvalEmailIntent:{version:1,revision:'approval-1',at:clock,role:'pro',destination:u.email,approvedBy:'admin',profileId:p.id,profileDocumentId:p._id,tokenVersion:1},approvalEmailPending:true}});
  await Promise.all(Array.from({length:6},()=>recordAccountEmail(D,u,'approval')));await drainAccountEmails(D,deliver,5);assert.equal(calls.filter(x=>x==='pro-approved').length,1);
  assert.equal(lowCreditThreshold({}),null);assert.equal(lowCreditThreshold({LOW_CREDIT_EMAIL_THRESHOLD:'5'}),5);assert.equal(lowCreditThreshold({LOW_CREDIT_EMAIL_THRESHOLD:'1.5'}),null);
  assert.equal(accountDeliveryEnabled({APP_ENV:'staging'}),false);
- console.log('PASS account welcome/reset intent, concurrent low-credit episodes, rearm after recovery, opt-out, no financial writes and production gate');
+ console.log('PASS account welcome/reset/approval, durable lockout concurrency and interrupted recovery, cross-IP window dedup, low-credit episodes, opt-out and no financial writes');
 }finally{try{await D.dropDatabase();}finally{await client.close();}}

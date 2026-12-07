@@ -88,7 +88,7 @@ export async function PUT(req, { params }) {
     const privilegeChanged=(userPatch.role!==undefined&&userPatch.role!==user.role)||(userPatch.status!==undefined&&userPatch.status!==user.status)||(userPatch.isModerator!==undefined&&userPatch.isModerator!==user.isModerator);
     if(user.role==='pro'&&user.status==='pending'&&userPatch.status==='active'&&(userPatch.role??user.role)==='pro'){
       if(!originalProfile||emailChanged)return json({error:'Approve the existing professional profile and unchanged email separately'},409);
-      Object.assign(userPatch,{approvalEmailIntent:{version:1,revision:uuidv4(),at:new Date(),approvedBy:actor.id,role:'pro',destination:user.email,profileId:originalProfile.id,profileDocumentId:originalProfile._id},approvalEmailPending:true,approvalEmailNextAt:new Date()});
+      Object.assign(userPatch,{approvalEmailIntent:{version:1,revision:uuidv4(),at:new Date(),approvedBy:actor.id,role:'pro',destination:user.email,profileId:originalProfile.id,profileDocumentId:originalProfile._id,tokenVersion:(user.tokenVersion??0)+1},approvalEmailPending:true,approvalEmailNextAt:new Date()});
     }
     const changed=await D.collection('users').updateOne({_id:user._id,id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null},{$set:userPatch,...(emailChanged||phoneChanged||privilegeChanged?{$inc:{tokenVersion:1}}:{})});
     if(!changed.matchedCount)return json({error:'Account changed; reload'},409);

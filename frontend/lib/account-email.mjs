@@ -103,7 +103,7 @@ export async function resolveAccountRecipient(D,row,threshold=null){
 export const drainAccountEmails=(D,deliver,threshold,options)=>drainOutbox(D,{name:{$in:threshold===null?names.filter(n=>n!=='low-credit-balance'):names},accountEventVersion:1},(D,row)=>resolveAccountRecipient(D,row,threshold),deliver,options);
 
 async function approvalProfile(D,u,e){
- if(u.role!=='pro'||u.status!=='active'||e?.version!==1||e.destination!==u.email||e.role!==u.role||!valid(e.approvedBy)||!valid(e.profileId)||!valid(e.revision)||!(e.at instanceof Date))return null;
+ if(u.role!=='pro'||u.status!=='active'||e?.version!==1||e.destination!==u.email||e.role!==u.role||!valid(e.approvedBy)||e.tokenVersion!==(u.tokenVersion??0)||!valid(e.profileId)||!valid(e.revision)||!(e.at instanceof Date))return null;
  const p=await uniqueProfile(D,e.profileId,u.id);return p&&same(p._id,e.profileDocumentId)?p:null;
 }
 export async function recordLockoutEmail(D,candidate,now=new Date()){

@@ -1,6 +1,7 @@
 import {professionalVerification} from '@/lib/account-verification.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
+import {uniqueIdentity} from '@/lib/document-workflow.mjs';
 import { signAccessToken, signRefreshToken, buildAuthCookies } from '@/lib/jwt';
 import { NextResponse } from 'next/server';
 import {
@@ -35,7 +36,9 @@ export async function POST(req) {
       );
     }
 
-    const user = await D.collection('users').findOne({ email: normalizedEmail });
+    const candidate=await uniqueIdentity(D,'users','email',normalizedEmail);
+    const exact=candidate&&await uniqueIdentity(D,'users','id',candidate.id);
+    const user=exact&&String(exact._id)===String(candidate._id)&&exact.email===normalizedEmail?exact:null;
 
     // Always run bcrypt.compare to keep response timing stable
     const hash = user?.password || DUMMY_HASH;

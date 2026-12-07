@@ -4,14 +4,14 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {profilePatch,pick} from '../lib/core-integrity.mjs';
 async function fixture(actorRole,targetRole='pro',options={}){
- const writes=[],user={_id:'user-db',id:'target',role:targetRole,email:'old@example.test',tokenVersion:0,verifiedEmail:true,status:'active'};
+ const writes=[],user={_id:'user-db',id:'target',role:targetRole,email:'old@example.test',tokenVersion:0,verifiedEmail:true,status:options.status??'active'};
  const profile={_id:'profile-db',id:'profile',userId:'target',paymentGrants:{x:20},reversalSettlements:{x:{journal:[{version:1}]}}};
  const D={collection:name=>({findOne:async q=>{
   if(q._id?.$ne)return ((name==='users'&&options.duplicateUser)||(name!=='users'&&options.duplicateProfile))?{_id:'duplicate'}:null;
   return name==='users'?(q.id==='target'?user:null):profile;
  },updateOne:async(q,u)=>{writes.push({name,q,u});return {matchedCount:name!=='users'&&options.stale?0:1};}})};
  const context=vm.createContext({Date,Response});
- const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x,homeProScore:()=>0},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>['admin','subAdmin'].includes(actorRole)?{role:actorRole}:null},'@/lib/audit':{logAudit:async()=>{},ipFromReq:()=>''},uuid:{v4:()=>''},'@/lib/core-integrity.mjs':{profilePatch,pick}};
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x,homeProScore:()=>0},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>['admin','subAdmin'].includes(actorRole)?{id:'admin-actor',role:actorRole}:null},'@/lib/audit':{logAudit:async()=>{},ipFromReq:()=>''},uuid:{v4:()=>'approval-revision'},'@/lib/core-integrity.mjs':{profilePatch,pick}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/admin/users/[id]/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context}));await m.evaluate();
  return {writes,call:body=>m.namespace.PUT({json:async()=>body},{params:Promise.resolve({id:'target'})})};
@@ -49,3 +49,5 @@ test('administrator profile edit binds exact documents and cannot replace financ
  const stale=await fixture('admin','pro',{stale:true});
  assert.equal((await stale.call({businessName:'New'})).status,409);
 });
+
+test('pending professional activation alone persists exact approval intent',async()=>{for(const actor of ['admin','subAdmin']){const f=await fixture(actor,'pro',{status:'pending'});assert.equal((await f.call({status:'active'})).status,200);const w=f.writes[0];assert.equal(w.q.status,'pending');assert.equal(w.u.$inc.tokenVersion,1);const e=w.u.$set.approvalEmailIntent;assert.equal(e.approvedBy,'admin-actor');assert.equal(e.profileDocumentId,'profile-db');assert.equal(e.destination,'old@example.test');assert.equal(e.tokenVersion,1);assert.equal(w.u.$set.approvalEmailPending,true);}for(const [role,status] of [['pro','active'],['pro','suspended'],['client','pending']]){const f=await fixture('admin',role,{status});assert.equal((await f.call({status:'active'})).status,200);assert.equal(f.writes[0].u.$set.approvalEmailIntent,undefined);}const f=await fixture('admin','pro',{status:'pending'});assert.equal((await f.call({status:'active',email:'changed@example.test'})).status,409);assert.equal(f.writes.length,0);});

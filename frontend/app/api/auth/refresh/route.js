@@ -1,4 +1,5 @@
 import { db } from '@/lib/api-helpers';
+import {uniqueIdentity} from '@/lib/document-workflow.mjs';
 import { verifyToken, signAccessToken, buildAuthCookies } from '@/lib/jwt';
 import { NextResponse } from 'next/server';
 
@@ -17,7 +18,7 @@ export async function POST(req) {
     const payload = verifyToken(token);
     if (!payload || payload.type !== 'refresh') return NextResponse.json({ error: 'invalid refresh token' }, { status: 401 });
     const D = await db();
-    const user = await D.collection('users').findOne({ id: payload.sub });
+    const user = await uniqueIdentity(D,'users','id',payload.sub);
     if (!user || (user.status != null && user.status !== 'active')) return NextResponse.json({ error: 'session unavailable' }, { status: 401 });
     if ((user.tokenVersion || 0) !== (payload.tv || 0)) return NextResponse.json({ error: 'session expired' }, { status: 401 });
     const accessToken = signAccessToken(user);
