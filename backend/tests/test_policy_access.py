@@ -80,3 +80,22 @@ def test_native_account_identity_and_revocation(change, duplicate, allowed):
     assert bool(asyncio.run(policy.current_native_account({'users':Collection()},payload,'pro')))==allowed
     for bad in ({**payload,'type':'preview'},{**payload,'sub':{'$ne':None}}):
         assert asyncio.run(policy.current_native_account({},bad,'pro')) is None
+
+@pytest.mark.parametrize('record,stored_id,role,allowed', [
+    ('string:doc','doc','pro',True),
+    ('string:doc','replacement','pro',False),
+    ('string:doc','doc','admin',False),
+    ('objectid:0123456789abcdef01234567','0123456789abcdef01234567','pro',False),
+    ('string:0123456789abcdef01234567',policy.ObjectId('0123456789abcdef01234567'),'pro',False),
+    ('objectid:0123456789abcdef01234567',policy.ObjectId('0123456789abcdef01234567'),'pro',True),
+    (None,'doc','pro',False),
+])
+def test_native_oauth_record_binding(record, stored_id, role, allowed):
+    import asyncio
+    row={'_id':stored_id,'id':'u','role':role,'email':'u@example.test','tokenVersion':1}
+    class Collection:
+        def find(self, *args): return self
+        def limit(self, n): return self
+        async def to_list(self, length): return [row]
+    payload={'type':'access','sub':'u','role':role,'email':'u@example.test','tv':1,'record':record}
+    assert bool(asyncio.run(policy.current_native_account({'users':Collection()},payload)))==allowed
