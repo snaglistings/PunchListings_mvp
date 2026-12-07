@@ -13,11 +13,10 @@ from datetime import datetime, UTC
 import jwt as pyjwt
 
 from motor.motor_asyncio import AsyncIOMotorClient
-from emergentintegrations.llm.chat import LlmChat, UserMessage
 from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionRequest
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from classify import SYSTEM_PROMPT, parse_llm_response
+from groq_classification import classify, ClassificationError
 from policy_access import protected_native_route, policy_session, current_native_account
 from urllib.parse import urlsplit
 from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, record_checkout_failure, PaymentConflict, unique_payment_session
@@ -118,69 +117,27 @@ def _get_jwt_payload(request: Request):
 @app.post("/api/classify-job")
 async def classify_job(request: Request):
     user = _get_jwt_payload(request)
-    if not user:
-        return Response(
-            content='{"error":"authentication required"}',
-            status_code=401,
-            media_type="application/json",
-        )
+    def reply(body,status):
+        return Response(content=_json.dumps(body),status_code=status,media_type="application/json",headers={"Cache-Control":"no-store"})
+    if not user: return reply({"error":"authentication required"},401)
     try:
-        if not await current_native_account(await get_verified_mongo(), user):
-            return Response(content='{"error":"authentication required"}',status_code=401,media_type="application/json")
-        body = await request.json()
-        if not isinstance(body, dict) or not isinstance(body.get('description'), str) or len(body['description']) > 20000:
-            return Response(content='{"error":"invalid description"}',status_code=400,media_type="application/json")
-        description = body['description'].strip()
-        if not description:
-            return Response(
-                content='{"error":"description required"}',
-                status_code=400,
-                media_type="application/json",
-            )
-
-        groq_key = os.environ.get("GROQ_API_KEY", "")
-        if not groq_key:
-            return Response(
-                content=_json.dumps({"error": "AI classification is not configured. Please fill in your job details manually.", "retryable": False}),
-                status_code=503,
-                media_type="application/json",
-            )
-        chat = LlmChat(
-            api_key=groq_key,
-            session_id=str(uuid.uuid4()),
-            system_message=SYSTEM_PROMPT,
-        ).with_model("groq", os.environ.get("GROQ_CLASSIFICATION_MODEL", "openai/gpt-oss-20b"))
-
-        raw = await chat.send_message(UserMessage(text=description))
-        result = parse_llm_response(raw, fallback_description=description)
-        result["ok"] = True
-
-        return Response(
-            content=_json.dumps(result),
-            status_code=200,
-            media_type="application/json",
-        )
-    except Exception as e:
-        msg = str(e)
-        logger.error(f"classify-job error: {msg}")
-        msg_lower = msg.lower()
-        if "budget has been exceeded" in msg_lower or "max budget" in msg_lower or "429" in msg or "rate_limit" in msg_lower:
-            return Response(
-                content=_json.dumps({"error": "AI service is briefly rate-limited. Please try again in a moment.", "retryable": True}),
-                status_code=503,
-                media_type="application/json",
-            )
-        if "insufficient_quota" in msg_lower or "quota" in msg_lower or "billing" in msg_lower:
-            return Response(
-                content=_json.dumps({"error": "AI classification is temporarily unavailable. Please fill in your job details manually.", "retryable": False}),
-                status_code=503,
-                media_type="application/json",
-            )
-        return Response(
-            content=_json.dumps({"error": "AI classification failed. Please fill in your job details manually.", "retryable": False}),
-            status_code=500,
-            media_type="application/json",
-        )
+        D=await get_verified_mongo()
+        actor=await current_native_account(D,user)
+        if not actor: return reply({"error":"authentication required"},401)
+        try: body=await request.json()
+        except ValueError: return reply({"error":"Invalid request"},400)
+        if not isinstance(body,dict): return reply({"error":"Invalid request"},400)
+        result=await classify(D,actor,body.get("description"),body.get("consent"))
+        if not await current_native_account(D,user): return reply({"error":"authentication required"},401)
+        return reply(result,200)
+    except ClassificationError as e:
+        logger.info("AI classification outcome=%s",e.code)
+        message="AI classification is not configured. Please fill in your job details manually." if e.code=="AI_NOT_CONFIGURED" else "AI classification unavailable. Please fill in your job details manually."
+        if e.code=="AI_CONSENT_REQUIRED": message="Confirm sharing a non-identifying job description with the AI provider."
+        return reply({"error":message,"code":e.code,"retryable":e.retryable},e.status)
+    except Exception:
+        logger.warning("AI classification unavailable")
+        return reply({"error":"AI classification unavailable. Please fill in your job details manually.","retryable":False},503)
 
 
 # ── Stripe: list packages ────────────────────────────────────────────────────
