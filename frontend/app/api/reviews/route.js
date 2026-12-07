@@ -1,6 +1,7 @@
+import {uniqueProfile} from '@/lib/core-integrity.mjs';
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
-import {validId} from '@/lib/schedule-security.mjs';
+import {validId,uniqueScheduleRecord} from '@/lib/schedule-security.mjs';
 import {createHash} from 'node:crypto';
 import {recoverReview} from '@/lib/review-recovery.mjs';
 const publicReview=r=>({id:r.id,proId:r.proId,author:r.author,rating:r.rating,comment:r.comment,createdAt:r.createdAt});
@@ -29,15 +30,16 @@ export async function POST(req){
   const {proId,rating,comment}=body;
   if(!validId(proId)||!Number.isInteger(rating)||rating<1||rating>5||typeof comment!=='string'||!comment.trim()||comment.length>3000)return json({error:'Invalid review'},400);
   if(body.authorId!==undefined&&body.authorId!==actor.id)return json({error:'forbidden'},403);
-  const pro=await D.collection('pro_profiles').findOne({id:proId});
-  if(!pro)return json({error:'Professional not found'},404);
-  const completed=await D.collection('jobs').findOne({clientId:actor.id,assignedProId:proId,status:'completed'},{projection:{id:1}});
-  if(!completed)return json({error:'A completed job with this professional is required'},403);
+  const pro=await uniqueProfile(D,proId);
+  if(!pro||pro.id!==proId)return json({error:'Professional not found'},404);
+  const candidate=await D.collection('jobs').findOne({clientId:actor.id,assignedProId:proId,status:'completed'});
+  const completed=await uniqueScheduleRecord(D,'jobs',candidate?.id);
+  if(!completed||String(completed._id)!==String(candidate._id)||completed.clientId!==actor.id||completed.assignedProId!==proId||completed.status!=='completed')return json({error:'A completed job with this professional is required'},403);
   const reviews=D.collection('reviews');
   if(await reviews.findOne({proId,authorId:actor.id}))return json({error:'Already reviewed this pro'},409);
   // Stable unique Mongo _id prevents simultaneous requests from creating duplicates.
   const id=createHash('sha256').update(JSON.stringify([proId,actor.id])).digest('hex');
-  const review={_id:'client-review:'+id,id,proId,jobId:completed.id,authorId:actor.id,author:typeof actor.name==='string'?actor.name.slice(0,120):'Client',rating,comment:comment.trim(),createdAt:new Date(),summaryPending:true,notificationPending:true};
+  const review={_id:'client-review:'+id,id,proId,jobId:completed.id,jobDocumentId:completed._id,proDocumentId:pro._id,proUserId:pro.userId,authorId:actor.id,author:typeof actor.name==='string'?actor.name.slice(0,120):'Client',rating,comment:comment.trim(),createdAt:new Date(),summaryPending:true,notificationPending:true};
   try{await reviews.insertOne(review);}catch(e){if(e?.code===11000)return json({error:'Already reviewed this pro'},409);throw e;}
   const {summaryPending,notificationPending}=await recoverReview(D,review,pro).catch(()=>({summaryPending:true,notificationPending:true}));
   return json({ok:true,review:publicReview(review),summaryPending,notificationPending});
