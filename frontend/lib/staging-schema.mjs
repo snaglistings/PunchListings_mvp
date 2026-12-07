@@ -36,7 +36,13 @@ const appSpecs = {
   // Daily quota and billing evidence is not automatically expired. Review/export
   // aged records before any owner-approved disposition; never erase current quotas.
   ai_classification_usage: spec([], {
-    _id:{bsonType:'string'},day:{bsonType:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}
+    _id:{bsonType:'string'},day:{bsonType:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},
+    scope:{enum:['account','global']},attempts:{bsonType:['int','long'],minimum:0},
+    minutes:{bsonType:'object',additionalProperties:{bsonType:['int','long'],minimum:0}},
+    responses:{bsonType:['int','long'],minimum:0},prompt_tokens:{bsonType:['int','long'],minimum:0},
+    completion_tokens:{bsonType:['int','long'],minimum:0},total_tokens:{bsonType:['int','long'],minimum:0},
+    unknown_usage_responses:{bsonType:['int','long'],minimum:0},
+  },[idx({scope:1,day:1},{name:'ai_usage_scope_day_review'})]),
   appointments: spec(['id'], { proId: text, clientId: text, slotId: text, status: text,lifecycleEmailIntent:{bsonType:'object'},lifecycleEmailPending:{bsonType:'bool'} }, [
     idIndex,
     idx({lifecycleEmailPending:1,'lifecycleEmailIntent.version':1,lifecycleEmailNextAt:1,'lifecycleEmailIntent.at':1},{name:'appointment_lifecycle_email_recovery'}),
