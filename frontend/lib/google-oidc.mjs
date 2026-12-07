@@ -6,7 +6,7 @@ const hash=v=>createHash('sha256').update(v).digest('base64url');
 const random=()=>randomBytes(32).toString('base64url');
 export const GOOGLE_ISSUER='https://accounts.google.com';
 export function googleOidcConfig(env=process.env,purpose='login'){
-  if(env.APP_ENV!=='production'||env.GOOGLE_OAUTH_MODE!=='live'||env.GOOGLE_OAUTH_LIVE_APPROVED!=='true')return null;
+  if(env.APP_ENV!=='production'||env.NODE_ENV!=='production'||env.GOOGLE_OAUTH_MODE!=='live'||env.GOOGLE_OAUTH_LIVE_APPROVED!=='true')return null;
   if(!['login','link','signup'].includes(purpose))reject();
   const clientId=env.GOOGLE_OAUTH_CLIENT_ID,secret=env.GOOGLE_OAUTH_CLIENT_SECRET;
   if(typeof clientId!=='string'||! /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)||typeof secret!=='string'||!secret.trim())reject();
