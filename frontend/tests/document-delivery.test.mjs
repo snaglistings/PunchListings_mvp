@@ -169,3 +169,16 @@ for(const kind of ['invoices','quotes']){
  for(let i=0;i<2;i++){assert.equal((await f.send()).status,503);assert.equal(f.calls.length,0);assert.equal(f.writes.length,0);assert.equal(f.ledger.size,1);assert.equal([...f.ledger.values()][0].state,'retryable');}
  });
 }
+
+test('historical delivery fingerprint collision cannot transfer accepted receipt to a different BSON identity',async()=>{
+ const hex='0123456789abcdef01234567',oid={_bsontype:'ObjectId',toHexString:()=>hex,toString:()=>hex,equals:()=>true};
+ const actor={id:'owner',role:'pro'},doc={_id:hex,id:'doc',proId:'pro'},req={channel:'email',to:'recipient@example.test'};
+ const rows=new Map();
+ const D={collection:()=>({insertOne:async r=>{if(rows.has(r._id))throw Object.assign(Error('duplicate'),{code:11000});rows.set(r._id,r);},findOne:async q=>rows.get(q._id)})};
+ const first=await delivery.claimDocumentDelivery(D,'quotes',doc,actor,req);
+ first.record.state='accepted';first.record.receipt={msgId:'receipt',mock:false};first.record.acceptedAt=new Date();
+ const replacement={...doc,_id:oid};
+ await assert.rejects(delivery.claimDocumentDelivery(D,'quotes',replacement,actor,req),/identity conflict/);
+ assert.equal((await delivery.reconcileAcceptedDelivery(D,'quotes',replacement,actor,first.record._id)).status,404);
+ assert.equal(rows.size,1);
+});
