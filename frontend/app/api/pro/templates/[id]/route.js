@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedNoteProfile as ownedPrivateProfile} from '@/lib/note-ownership.mjs';
 import { db, json } from '@/lib/api-helpers';
 
 // PUT /api/pro/templates/[id] — update
@@ -20,25 +22,29 @@ export async function PUT(req, { params }) {
     }
     update.updatedAt = new Date();
     const D = await db();
-    const result = await D.collection('pro_doc_templates').findOneAndUpdate(
-      { id },
-      { $set: update },
-      { returnDocument: 'after', projection: { _id: 0 } }
-    );
-    const tpl = result?.value || result;
-    if (!tpl) return json({ error: 'not found' }, 404);
-    return json({ ok: true, template: tpl });
+    const col = D.collection('pro_doc_templates');
+    const tpl = await col.findOne({id});
+    if (!tpl || !tpl._id || !await ownedPrivateProfile(D, await actorFrom(req,D), tpl.proId)) return json({error:'not found'},404);
+    if (await col.findOne({id,_id:{$ne:tpl._id}})) return json({error:'ambiguous template identifier'},409);
+    const result = await col.updateOne({_id:tpl._id,id,proId:tpl.proId},{$set:update});
+    if (!result.matchedCount) return json({error:'not found'},404);
+    const {_id,...template} = {...tpl,...update};
+    return json({ok:true,template});
   } catch (err) {
     return json({ error: err.message }, 500);
   }
 }
 
 // DELETE /api/pro/templates/[id]
-export async function DELETE(_req, { params }) {
+export async function DELETE(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
-    const r = await D.collection('pro_doc_templates').deleteOne({ id });
+    const col = D.collection('pro_doc_templates');
+    const tpl = await col.findOne({id});
+    if (!tpl || !tpl._id || !await ownedPrivateProfile(D, await actorFrom(req,D), tpl.proId)) return json({error:'not found'},404);
+    if (await col.findOne({id,_id:{$ne:tpl._id}})) return json({error:'ambiguous template identifier'},409);
+    const r = await col.deleteOne({_id:tpl._id,id,proId:tpl.proId});
     if (r.deletedCount === 0) return json({ error: 'not found' }, 404);
     return json({ ok: true });
   } catch (err) {

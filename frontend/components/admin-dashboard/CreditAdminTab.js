@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,8 @@ export default function CreditAdminTab({ adminId }) {
   const [reason, setReason] = useState('');
   const [type, setType] = useState('admin_grant');
   const [saving, setSaving] = useState(false);
+  const pendingOperation=useRef(null);
+  const submitting=useRef(false);
 
   const loadPros = useCallback(async () => {
     setLoading(true);
@@ -51,24 +53,32 @@ export default function CreditAdminTab({ adminId }) {
 
   const grant = async () => {
     if (!selectedPro) { toast.error('Select a pro first'); return; }
-    const n = parseInt(amount);
-    if (!n || n === 0) { toast.error('Enter non-zero amount'); return; }
-    setSaving(true);
+    if(submitting.current)return;
+    const n=Number(amount);
+    if(!Number.isSafeInteger(n)||!n||!/^[-+]?\d+$/.test(amount.trim())){toast.error('Enter a non-zero whole number');return;}
+    const payload={proId:selectedPro.id,amount:n,reason,type};
+    const fingerprint=JSON.stringify(payload),storageKey='punch-credit-adjustment:'+adminId;
+    let prior;try{prior=JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{prior=pendingOperation.current;}
+    if(prior&&prior.fingerprint!==fingerprint){toast.error('An earlier adjustment needs reconciliation. Retry its original values before starting another.');return;}
+    const operation=prior||{fingerprint,operationId:crypto.randomUUID()};
+    pendingOperation.current=operation;try{sessionStorage.setItem(storageKey,JSON.stringify(operation));}catch{}
+    submitting.current=true;setSaving(true);
     try {
       const res = await fetch('/api/admin/credits', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-actor-id': adminId },
-        body: JSON.stringify({ proId: selectedPro.id, amount: n, reason, type }),
+        body: JSON.stringify({...payload,operationId:operation.operationId}),
       });
       const data = await res.json();
-      if (!res.ok) { toast.error(data.error || 'Failed'); return; }
+      if (!res.ok) { if(res.status===400||res.status===404||data.terminal===true){pendingOperation.current=null;try{sessionStorage.removeItem(storageKey);}catch{}} toast.error(data.error || 'Retry the same adjustment'); return; }
+      pendingOperation.current=null;try{sessionStorage.removeItem(storageKey);}catch{}
       toast.success(`Credits adjusted. New balance: ${data.balance}`);
       setAmount(''); setReason('');
       await loadTxns(selectedPro.id);
       // Update local pros list balance
       setPros(ps => ps.map(p => p.id === selectedPro.id ? { ...p, credits: data.balance } : p));
       setSelectedPro(sp => sp ? { ...sp, credits: data.balance } : null);
-    } finally { setSaving(false); }
+    } catch {toast.error('Adjustment outcome unavailable. Retry the same values.');} finally { submitting.current=false;setSaving(false); }
   };
 
   const filtered = pros.filter(p => !search || p.name?.toLowerCase().includes(search.toLowerCase()) || p.email?.toLowerCase().includes(search.toLowerCase()));

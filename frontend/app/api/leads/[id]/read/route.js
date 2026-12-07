@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 /**
  * POST /api/leads/[id]/read — Client marks pro's outreach as read
  */
@@ -12,6 +14,8 @@ export async function POST(req, { params }) {
   const user = await getUserFromRequest(req, D);
   const body = await req.json().catch(() => ({}));
   const proId = body.proId || null;
+  const lead=await D.collection('leads').findOne({id});
+  if(!lead||!ownsJob(user,lead)||(proId&&!lead.revealedBy?.includes(proId)))return json({error:'forbidden'},403);
   const entry = {
     id: uuidv4(), leadId: id, proId,
     event: 'read',

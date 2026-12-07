@@ -1,3 +1,5 @@
+import {professionalVerification} from './account-verification.mjs';
+import { assertRuntime } from './build-safety.mjs';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { seedDatabase } from '@/lib/seed';
@@ -5,14 +7,17 @@ import { seedDatabase } from '@/lib/seed';
 // Single-process guard against concurrent seed (Next.js dev server can
 // fire many parallel API requests on cold start; without this the seed
 // would race and insert duplicate industries/skills).
-let seedPromise = null;
+const seedSlot = Symbol.for('punchlistings.demoInitialization');
 
 export async function db() {
+  assertRuntime('Database initialization');
   const d = await getDb();
+  if(['staging','production'].includes(process.env.APP_ENV))return d;
   const count = await d.collection('settings').countDocuments();
-  if (count === 0) {
-    if (!seedPromise) seedPromise = seedDatabase(d).finally(() => { seedPromise = null; });
-    await seedPromise;
+  if (globalThis[seedSlot]) await globalThis[seedSlot];
+  else if (count === 0) {
+    globalThis[seedSlot] = seedDatabase(d).finally(() => { delete globalThis[seedSlot]; });
+    await globalThis[seedSlot];
   }
   return d;
 }
@@ -23,7 +28,7 @@ export function json(data, status = 200) {
 
 export function stripPwd(u) {
   if (!u) return u;
-  const { password, _id, ...rest } = u;
+  const { password, _id, approvalEmailIntent,approvalEmailPending,approvalEmailNextAt,welcomeEmailIntent,welcomeEmailPending,welcomeEmailNextAt,securityEmailIntent,securityEmailPending,securityEmailNextAt,lowCreditEmailState,communicationEmailIntent,communicationEmailRecordedAt,communicationEmailNextAt,communicationEmailError,lifecycleEmailIntent,lifecycleEmailPending,lifecycleEmailRecordedRevision,lifecycleEmailNextAt,lifecycleEmailError,quoteEmailIntent,quoteEmailRecordedAt,quoteEmailNextAt,quoteEmailError,guestVerification,publicationEvidence,photoEmailEvents,photoEmailPending,photoEmailRevision,photoEmailRecordedAt,photoEmailNextAt,leadEmailRecipients,leadEmailIntentVersion,leadEmailRecordedAt,leadEmailNextAt,leadEmailError, leadPurchaseGrants, leadPurchaseSlots, leadPurchaseVersion, leadPurchaseHeldCount, paymentGrants, couponGrants, refundGrants, referralGrants, adminAdjustmentGrants, reversalSettlements, boostAccountingPending, ...rest } = u;
   return rest;
 }
 
@@ -52,6 +57,7 @@ export function milesBetween(a, b) {
 }
 
 export function homeProScore(pro) {
+  pro=professionalVerification(pro);
   const ratingScore = ((pro.rating || 0) / 5) * 40;
   const verificationScore = (pro.verifiedPhone ? 15 : 0) + (pro.verifiedEmail ? 5 : 0);
   const completenessScore = ((pro.completeness || 0) / 100) * 20;

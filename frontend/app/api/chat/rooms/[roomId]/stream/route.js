@@ -10,6 +10,9 @@
  */
 
 import { chatEmitter } from '@/lib/chat-events';
+import {db,json} from '@/lib/api-helpers';
+import {getUserFromRequest} from '@/lib/jwt';
+import {chatAccount,chatRoom,roomFilter} from '@/lib/chat-security.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -23,7 +26,9 @@ function sseChunk(payload) {
 export async function GET(req, { params }) {
   const { roomId } = await params;
   const { searchParams } = new URL(req.url);
-  const userId = searchParams.get('userId') || '';
+  const D=await db(),actor=await getUserFromRequest(req,D),u=await chatAccount(D,actor,searchParams.get('userId')),r=await chatRoom(D,u,roomId);
+  if(!r)return json({error:'Forbidden'},403);
+  const allowed=async()=>{const current=await chatAccount(D,await getUserFromRequest(req,D),u.id),fresh=await chatRoom(D,current,roomId);return !!fresh&&String(fresh._id)===String(r._id)&&JSON.stringify(fresh.participants)===JSON.stringify(r.participants)&&(fresh.leadId??null)===(r.leadId??null);};
 
   let cleanup;
 
@@ -35,14 +40,14 @@ export async function GET(req, { params }) {
       } catch { return; }
 
       // Forward room events to this SSE client
-      const listener = (payload) => {
-        try { controller.enqueue(sseChunk(payload)); } catch { /* client disconnected */ }
+      const listener = async (payload) => {
+        try {if(!await allowed()){cleanup?.();return;}controller.enqueue(sseChunk(payload));} catch {cleanup?.();}
       };
       chatEmitter.on(`room:${roomId}`, listener);
 
       // Heartbeat every 25 s to prevent proxy/CDN timeouts
-      const heartbeat = setInterval(() => {
-        try { controller.enqueue(sseChunk({ type: 'ping' })); } catch { /* disconnected */ }
+      const heartbeat = setInterval(async () => {
+        try {if(!await allowed()){cleanup?.();return;}controller.enqueue(sseChunk({type:'ping'}));} catch {cleanup?.();}
       }, 25_000);
 
       cleanup = () => {

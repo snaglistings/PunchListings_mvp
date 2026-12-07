@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {needsPolicySession,policySessionDecision} from './lib/policy-boundary.mjs';
 
 /**
  * CSP-with-nonce middleware.
@@ -59,9 +60,32 @@ const isStaticAsset = (path) =>
   path === '/favicon.ico' ||
   /\.(?:png|jpg|jpeg|svg|gif|webp|ico|css|js|map|woff2?|ttf)$/i.test(path);
 
-export function middleware(request) {
-  // API routes manage their own CORS / headers; skip them entirely.
+export async function middleware(request) {
+  // Apply the authentication boundary even to legacy handlers that have not yet
+  // adopted the shared session helper. Their role/ownership checks still run.
   if (request.nextUrl.pathname.startsWith('/api')) {
+    if (needsPolicySession(request.nextUrl.pathname, request.method,process.env.APP_ENV==='production'&&process.env.GUEST_LEAD_VERIFICATION_ENABLED==='true')) {
+      let decision;
+      try {
+        // A fixed loopback target avoids trusting forwarded Host headers.
+        // /api/auth/session is explicitly excluded, so this cannot recurse.
+        const response = await fetch('http://127.0.0.1:5000/api/auth/session', {
+          headers: {
+            cookie: request.headers.get('cookie') || '',
+            authorization: request.headers.get('authorization') || '',
+          },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000),
+        });
+        decision = policySessionDecision(response.ok ? await response.json() : null);
+      } catch {
+        decision = policySessionDecision(null);
+      }
+      if (decision) {
+        const {status, ...body} = decision;
+        return NextResponse.json(body, {status, headers: {'Cache-Control': 'no-store'}});
+      }
+    }
     return NextResponse.next();
   }
   // Static assets get a relaxed (no CSP) response — they're served as-is.
@@ -128,9 +152,12 @@ export function middleware(request) {
 }
 
 export const config = {
-  // Run on every path except API + prefetched RSC requests (which would consume the nonce
+  // Include APIs regardless of prefetch headers: clients must not bypass the
+  // authentication boundary by supplying navigation-prefetch request headers.
+  // HTML prefetched RSC requests otherwise avoid consuming a fresh nonce.
   // and then re-render server-side with a different nonce → hydration mismatch).
   matcher: [
+    '/api/:path*',
     {
       source: '/((?!api|_next/static|_next/image|favicon.ico).*)',
       missing: [

@@ -1,3 +1,4 @@
+import {safeLead} from '@/lib/lead-purchase-ledger.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import { v4 as uuidv4 } from 'uuid';
@@ -11,12 +12,13 @@ export async function PATCH(req, { params }) {
     const user = await getUserFromRequest(req, D);
     if (!user) return json({ error: 'Unauthorized' }, 401);
 
-    const lead = await D.collection('leads').findOne({ id });
-    if (!lead) return json({ error: 'Lead not found' }, 404);
+    const rows=await D.collection('leads').find({id}).limit(2).toArray();
+    if(rows.length!==1)return json({error:'Lead not found or ambiguous'},404);
+    const lead=rows[0];
 
     // ── Ownership: clientId match, or email fallback for legacy anonymous leads ─
-    const isOwner = lead.clientId === user.id
-      || (!lead.clientId && (lead.email || '').toLowerCase() === (user.email || '').toLowerCase());
+    const isOwner=user.role==='client'&&typeof user.id==='string'&&lead.clientId===user.id;
+    const exact={_id:lead._id,id:lead.id,clientId:user.id};
     if (!isOwner) return json({ error: 'Forbidden' }, 403);
 
     const body = await req.json();
@@ -27,10 +29,8 @@ export async function PATCH(req, { params }) {
       // Idempotent: already cancelled → success without re-notifying
       if (lead.status === 'cancelled') return json({ ok: true });
 
-      await D.collection('leads').updateOne(
-        { id },
-        { $set: { status: 'cancelled', cancelledAt: new Date() } }
-      );
+      const cancelled=await D.collection('leads').updateOne({...exact,status:lead.status,leadPurchaseHeldCount:{$in:[null,0]}},{$set:{status:'cancelled',cancelledAt:new Date()}});
+      if(cancelled.modifiedCount!==1)return json({error:'Purchase pending or lead changed; retry'},409);
       // Notify pros who already revealed this lead (only on first cancel)
       const revealedBy = lead.revealedBy || [];
       if (revealedBy.length > 0) {
@@ -54,13 +54,13 @@ export async function PATCH(req, { params }) {
     const EDITABLE = ['details', 'budget', 'timing', 'zip'];
     const update = {};
     for (const k of EDITABLE) {
-      if (body[k] !== undefined) update[k] = body[k];
+      if(body[k]!==undefined){if(typeof body[k]!=='string'||body[k].length>10000||(k==='zip'&&!/^\d{5}$/.test(body[k])))return json({error:'Invalid lead field'},422);update[k]=body[k];}
     }
     if (Object.keys(update).length === 0) return json({ error: 'No editable fields provided' }, 400);
 
     // Atomic lock: update only succeeds when revealedBy is still empty
     const result = await D.collection('leads').updateOne(
-      { id, $or: [{ revealedBy: { $exists: false } }, { revealedBy: { $size: 0 } }] },
+      { ...exact,status:{$in:['active','new','revealed','draft']},leadPurchaseHeldCount:{$in:[null,0]},$or: [{ revealedBy: { $exists: false } }, { revealedBy: { $size: 0 } }] },
       { $set: { ...update, updatedAt: new Date() } }
     );
 
@@ -68,8 +68,8 @@ export async function PATCH(req, { params }) {
       return json({ error: 'Cannot edit after a pro has unlocked this request' }, 403);
     }
 
-    const updated = await D.collection('leads').findOne({ id });
-    return json({ ok: true, lead: stripPwd(updated) });
+    const updated = await D.collection('leads').findOne(exact);
+    return json({ ok: true, lead: safeLead(updated) });
   } catch (err) {
     return json({ error: err.message }, 500);
   }

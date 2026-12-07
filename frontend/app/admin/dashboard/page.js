@@ -26,7 +26,10 @@ import BroadcastTab from '@/components/admin-dashboard/BroadcastTab';
 import CmsTab from '@/components/admin-dashboard/CmsTab';
 import LandingMediaTab from '@/components/admin-dashboard/LandingMediaTab';
 import GuaranteesTab from '@/components/admin-dashboard/GuaranteesTab';
+import ReferralReconciliationTab from '@/components/admin-dashboard/ReferralReconciliationTab';
+import SystemStatusTab from '@/components/admin-dashboard/SystemStatusTab';
 import PricingTab from '@/components/admin-dashboard/PricingTab';
+import CreateLead from '@/components/admin-dashboard/CreateLead';
 import GuaranteeBadges from '@/components/GuaranteeBadges';
 
 export default function AdminDashboard() {
@@ -155,6 +158,8 @@ export default function AdminDashboard() {
         <Tabs defaultValue="analytics">
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="analytics">Analytics</TabsTrigger>
+            {user.role==='admin' && <TabsTrigger value="system-status">System Status</TabsTrigger>}
+            {user.role==='admin' && <TabsTrigger value="referral-reconciliation">Referral Reconciliation</TabsTrigger>}
             <TabsTrigger value="branding">Branding</TabsTrigger>
             <TabsTrigger value="theme">Theme</TabsTrigger>
             <TabsTrigger value="services" data-testid="admin-tab-services">Services</TabsTrigger>
@@ -173,6 +178,8 @@ export default function AdminDashboard() {
             <TabsTrigger value="coupons" data-testid="admin-tab-coupons">Coupons</TabsTrigger>
           </TabsList>
 
+          {user.role==='admin' && <TabsContent value="system-status" className="mt-4"><SystemStatusTab /></TabsContent>}
+          {user.role==='admin' && <TabsContent value="referral-reconciliation" className="mt-4"><ReferralReconciliationTab /></TabsContent>}
           {/* ANALYTICS */}
           <TabsContent value="analytics" className="mt-4 space-y-4" data-testid="admin-analytics">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -361,6 +368,7 @@ export default function AdminDashboard() {
 
           {/* ALL LEADS */}
           <TabsContent value="leads" className="mt-4">
+            <CreateLead onCreated={lead=>setAllLeads(old=>[lead,...old])}/>
             <Card className="p-5 card-soft">
               <h3 className="font-semibold mb-3">All leads ({allLeads.length})</h3>
               <div className="space-y-2 max-h-[500px] overflow-auto">

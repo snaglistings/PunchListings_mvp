@@ -3,22 +3,6 @@ import { headers } from 'next/headers';
 import { Toaster } from '@/components/ui/sonner';
 import ThemeProvider from '@/components/ThemeProvider';
 import ServiceWorkerRegistrar from '@/components/ServiceWorkerRegistrar';
-import { Outfit, IBM_Plex_Sans } from 'next/font/google';
-
-const outfit = Outfit({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700', '900'],
-  variable: '--font-outfit',
-  display: 'swap',
-});
-
-const ibmPlexSans = IBM_Plex_Sans({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700'],
-  variable: '--font-ibm-plex',
-  display: 'swap',
-});
-
 export const metadata = {
   title: 'Punchlistings — Hire trusted local pros nationwide',
   description: 'Find verified, top-rated home service pros across the United States.',
@@ -69,7 +53,7 @@ export default async function RootLayout({ children }) {
   const nonce = (await headers()).get('x-nonce') || undefined;
 
   return (
-    <html lang="en" suppressHydrationWarning className={`${outfit.variable} ${ibmPlexSans.variable}`}>
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* MUST be first so the shim below can read it synchronously. */}
         {nonce && <meta name="csp-nonce" content={nonce} suppressHydrationWarning />}

@@ -1,3 +1,7 @@
+import {loadCatalog,legacyQualifications,qualificationProjection,validateQualifications,validateMatch,validateFilters,CatalogError} from '@/lib/trade-catalog.mjs';
+import {professionalVerification} from '@/lib/account-verification.mjs';
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,uniqueProfile,exactProfileFilter,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile,privateProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd, homeProScore } from '@/lib/api-helpers';
 
 export async function GET(req, { params }) {
@@ -5,12 +9,12 @@ export async function GET(req, { params }) {
     const { id } = await params;
     const D = await db();
     // Support lookup by profile id OR user id (wallet page passes user.id)
-    const pro = await D.collection('pro_profiles').findOne({ $or: [{ id }, { userId: id }] });
+    const pro = await uniqueProfile(D,id);
     if (!pro) return json({ error: 'not found' }, 404);
 
     const [reviews, appointments, industry, skills] = await Promise.all([
-      D.collection('reviews').find({ proId: id }).sort({ createdAt: -1 }).toArray(),
-      D.collection('appointments').find({ proId: id }).toArray(),
+      D.collection('reviews').find({ proId: pro.id }).sort({ createdAt: -1 }).toArray(),
+      D.collection('appointments').find({ proId: pro.id }).toArray(),
       // industry — null when pro has no industryId yet (backward compat)
       pro.industryId
         ? D.collection('industries').findOne({ id: pro.industryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
@@ -21,11 +25,17 @@ export async function GET(req, { params }) {
         : Promise.resolve([]),
     ]);
 
+    const actor=await actorFrom(req,D);
+    const owner=actor?.role==='pro'&&actor.id===pro.userId;
+    const catalog=await loadCatalog(D);
+    const q=pro.taxonomyVersion===1?{qualifications:pro.qualifications??[],issues:[]}:legacyQualifications(pro,catalog,await D.collection('pro_skills').find({proId:pro.id}).toArray());
     return json({
-      ...stripPwd(pro),
+      qualifications:q.qualifications,
+      ...(owner?{legacyMatchingReview:pro.taxonomyVersion!==1,qualificationReviewIssues:q.issues}:{}),
+      ...(actor?.role==='pro'&&actor.id===pro.userId?privateProfile(professionalVerification(pro)):publicProfile(pro)),
       industry,
       skills,
-      reviews: reviews.map(stripPwd),
+      reviews: reviews.map(r=>({id:r.id,rating:r.rating,comment:r.comment,authorName:r.authorName,createdAt:r.createdAt,source:r.source})),
       homeProScore: homeProScore(pro),
       appointmentCount: appointments.length,
     });
@@ -39,7 +49,36 @@ export async function PUT(req, { params }) {
     const { id } = await params;
     const body = await req.json();
     const D = await db();
-    const update = { ...body, updatedAt: new Date() };
+    const owner=await ownedProfile(D,await actorFrom(req,D),id);
+    if(!owner)return json({error:'forbidden'},403);
+    if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid profile update'},400);
+    const update = { ...profilePatch(body), updatedAt: new Date() };
+    let canonical=false;
+    if(owner.taxonomyVersion===1&&['services','serviceIds','skillIds','industryId'].some(k=>Object.hasOwn(body,k)))return json({error:'Use canonical Trades & Skills editor'},409);
+    if(Object.hasOwn(body,'qualifications')||Object.hasOwn(body,'leadFilters')||Object.hasOwn(body,'autoMatch')){
+      canonical=true;const c=await loadCatalog(D);
+      delete update.autoMatch;delete update.services;
+      let q=owner.qualifications;
+      if(Object.hasOwn(body,'qualifications')){
+        if(owner.taxonomyVersion!==1){
+          const joins=await D.collection('pro_skills').find({proId:owner.id}).toArray();
+          const legacy=legacyQualifications(owner,c,joins);
+          if(legacy.issues.length)return json({error:'Historical qualifications require review'},409);
+          update.taxonomyLegacy={services:owner.services??null,serviceIds:owner.serviceIds??null,skillIds:owner.skillIds??null,industryId:owner.industryId??null,autoMatch:owner.autoMatch??null,joinSkillIds:joins.map(j=>j.skillId)};
+        }
+        q=validateQualifications(body.qualifications,c);
+        if(!q.length)return json({error:'Select at least one Trade'},422);
+        if((owner.autoMatch?.selections??[]).some(s=>!q.some(x=>x.tradeId===s.tradeId&&s.skillIds.every(k=>x.skillIds.includes(k)))))return json({error:'Remove affected automatic matching selections first'},409);
+        Object.assign(update,qualificationProjection(q,c),{qualifications:q,taxonomyVersion:1});
+        if(owner.taxonomyVersion!==1)update.autoMatch={...(owner.autoMatch??{}),enabled:false,selections:[]};
+      }
+      if(Object.hasOwn(body,'autoMatch')){
+        if(owner.taxonomyVersion!==1&&!update.qualifications)return json({error:'Confirm Trades & Skills first'},409);
+        const am=validateMatch(body.autoMatch,validateQualifications(q,c),c);
+        update.autoMatch={...(owner.autoMatch??{}),...am};
+      }
+      if(Object.hasOwn(body,'leadFilters'))update.leadFilters=validateFilters(body.leadFilters,c);
+    }
     delete update._id; delete update.id; delete update.userId;
 
     // sameAsHomeAddress: mirror home → business address when true
@@ -60,11 +99,15 @@ export async function PUT(req, { params }) {
       update.ownerName = `${update.firstName || ''} ${update.lastName || ''}`.trim();
     }
 
-    await D.collection('pro_profiles').updateOne({ id }, { $set: update });
-    const pro = await D.collection('pro_profiles').findOne({ id });
-    return json({ ok: true, pro: { ...stripPwd(pro), homeProScore: homeProScore(pro) } });
+    const exact=exactProfileFilter(owner);
+    const guard=canonical?{...exact,taxonomyVersion:owner.taxonomyVersion??{$exists:false},qualifications:owner.qualifications??{$exists:false},autoMatch:owner.autoMatch??{$exists:false},updatedAt:owner.updatedAt??{$exists:false}}:exact;
+    const saved=await D.collection('pro_profiles').updateOne(guard, { $set: update });
+    if(saved.matchedCount!==1)return json({error:'Profile changed; reload and retry'},409);
+    const pro=await D.collection('pro_profiles').findOne(exact);
+    if(!pro)return json({error:'Profile changed; reload and retry'},409);
+    return json({ ok: true, pro: { ...privateProfile(professionalVerification(pro)), homeProScore: homeProScore(pro) } });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: err instanceof CatalogError?err.message:'Profile update unavailable' },err instanceof CatalogError?422:503);
   }
 }
 
@@ -80,9 +123,10 @@ export async function PATCH(req, { params }) {
     const body = await req.json();
     const D = await db();
 
-    const pro = await D.collection('pro_profiles').findOne({ id });
-    if (!pro) return json({ error: 'pro not found' }, 404);
-
+    const actor=await actorFrom(req,D);
+    const pro=await ownedProfile(D,actor,id);
+    if(!pro||pro.id!==id)return json({error:'forbidden'},403);
+    if(pro.taxonomyVersion===1)return json({error:'Use canonical Trades & Skills editor'},409);
     const patch = {};
 
     // ── industryId ───────────────────────────────────────────────────────
@@ -128,9 +172,11 @@ export async function PATCH(req, { params }) {
     if (!Object.keys(patch).length) return json({ error: 'no valid fields to update (accepted: industryId, skillIds)' }, 422);
 
     patch.updatedAt = new Date();
-    await D.collection('pro_profiles').updateOne({ id }, { $set: patch });
-
-    const updated = await D.collection('pro_profiles').findOne({ id });
+    const exact=exactProfileFilter(pro);
+    const saved=await D.collection('pro_profiles').updateOne(exact, { $set: patch });
+    if(saved.matchedCount!==1)return json({error:'Profile changed; reload and retry'},409);
+    const updated=await D.collection('pro_profiles').findOne(exact);
+    if(!updated)return json({error:'Profile changed; reload and retry'},409);
     const [industry, skills] = await Promise.all([
       updated.industryId
         ? D.collection('industries').findOne({ id: updated.industryId }).then((c) => c ? (({ _id, ...r }) => r)(c) : null)
@@ -142,7 +188,7 @@ export async function PATCH(req, { params }) {
 
     return json({
       ok: true,
-      pro: { ...stripPwd(updated), industry, skills, homeProScore: homeProScore(updated) },
+      pro: { ...privateProfile(professionalVerification(updated)), industry, skills, homeProScore: homeProScore(updated) },
     });
   } catch (err) {
     return json({ error: err.message }, 500);

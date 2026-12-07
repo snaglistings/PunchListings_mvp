@@ -5,19 +5,21 @@ import pytest
 import requests
 import os
 import json
+from policy_test_support import signed_session,accept_current,trade_fixture,matching_fixture
 
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
 
 @pytest.fixture
 def client():
-    s = requests.Session()
-    s.headers.update({'Content-Type': 'application/json'})
+    s, _ = signed_session('client')
     return s
 
 @pytest.fixture
 def pro_token(client):
     r = client.post(f'{BASE_URL}/api/auth/login', json={'email': 'pro1@example.com', 'password': 'pro123'})
     assert r.status_code == 200, f"Login failed: {r.text}"
+    client.headers.update({'Authorization': f'Bearer {r.json()["token"]}'})
+    accept_current(client)
     return r.json().get('token')
 
 @pytest.fixture
@@ -25,7 +27,7 @@ def pro_profile(client, pro_token):
     client.headers.update({'Authorization': f'Bearer {pro_token}'})
     r = client.get(f'{BASE_URL}/api/auth/me')
     assert r.status_code == 200
-    user = r.json()
+    user = r.json()['user']
     # Get pro profile
     r2 = client.get(f'{BASE_URL}/api/pros?userId={user["id"]}')
     if r2.status_code == 200:
@@ -52,13 +54,14 @@ def test_leads_get_has_photos_field(client):
 
 # --- Test 2: POST /api/leads with photos ---
 def test_post_lead_with_photos(client):
+    trade,_=trade_fixture(client)
     payload = {
         'name': 'TEST_Photo Client',
         'email': 'TEST_photo@example.com',
         'phone': '555-999-0001',
         'zip': '30301',
-        'serviceId': None,
-        'serviceSlug': 'plumbing',
+        'tradeId': trade['id'],
+        'serviceSlug': trade['slug'],
         'details': 'Test photo upload',
         'budget': '$100-$200',
         'consent': True,
@@ -73,17 +76,18 @@ def test_post_lead_with_photos(client):
     assert isinstance(lead['photos'], list)
     assert len(lead['photos']) > 0
     print(f"PASS: Lead created with photos. photos count: {len(lead['photos'])}")
-    return lead.get('id')
+    assert lead.get('id')
 
 # --- Test 3: GET /api/leads verifies created lead has photos ---
 def test_lead_photos_persisted(client):
     # Create a lead with photos first
+    trade,_=trade_fixture(client,'electrical')
     payload = {
         'name': 'TEST_Photo2 Client',
         'email': 'TEST_photo2@example.com',
         'phone': '555-999-0002',
         'zip': '30301',
-        'serviceSlug': 'electrical',
+        'tradeId': trade['id'],
         'details': 'Test photo persist',
         'consent': True,
         'photos': ['data:image/jpeg;base64,/9j/testphoto1', 'data:image/jpeg;base64,/9j/testphoto2'],
@@ -109,40 +113,24 @@ def test_put_pro_services_and_automatch(client, pro_token):
     # Get pro profile id
     r = client.get(f'{BASE_URL}/api/auth/me')
     assert r.status_code == 200
-    user = r.json()
+    user = r.json()['user']
     
-    # Get pro profiles to find pro1's profile id
-    r2 = client.get(f'{BASE_URL}/api/pros')
-    if r2.status_code != 200:
-        pytest.skip("Cannot list pros")
-    data2 = r2.json()
-    pros = data2.get('pros', data2) if isinstance(data2, dict) else data2
-    pro = None
-    for p in pros:
-        if p.get('userId') == user.get('id') or p.get('email') == 'pro1@example.com':
-            pro = p
-            break
-    if not pro:
-        pytest.skip("Could not find pro1 profile")
+    # Owner data is supplied by /me, not leaked by the public pro directory.
+    pro = r.json()['profile']
+    assert pro and pro['userId'] == user['id']
     
     pro_id = pro['id']
-    payload = {
-        'services': ['plumbing', 'electrical'],
-        'autoMatch': {
-            'enabled': True,
-            'radiusMiles': 20,
-            'maxCreditCost': 10,
-            'skills': ['plumbing', 'electrical'],
-        }
-    }
-    r3 = client.put(f'{BASE_URL}/api/pros/{pro_id}', json=payload)
-    assert r3.status_code == 200
-    data = r3.json()
-    assert data.get('ok') == True
-    updated_pro = data.get('pro', {})
-    assert updated_pro.get('services') == ['plumbing', 'electrical'], f"services mismatch: {updated_pro.get('services')}"
-    assert updated_pro.get('autoMatch', {}).get('skills') == ['plumbing', 'electrical'], f"autoMatch.skills mismatch: {updated_pro.get('autoMatch')}"
-    print(f"PASS: PUT /api/pros/{pro_id} - services and autoMatch.skills saved correctly")
+    legacy={'services':['plumbing','electrical'],'autoMatch':{'enabled':True,'radiusMiles':20,'maxCreditCost':10,'skills':['plumbing','electrical']}}
+    denied=client.put(f'{BASE_URL}/api/pros/{pro_id}',json=legacy)
+    assert denied.status_code in (409,422),denied.text
+    payload=matching_fixture(client)
+    r3=client.put(f'{BASE_URL}/api/pros/{pro_id}',json=payload)
+    assert r3.status_code==200,r3.text
+    updated_pro=r3.json()['pro']
+    assert updated_pro['qualifications']==payload['qualifications']
+    assert updated_pro['autoMatch']['selections']==payload['autoMatch']['selections']
+    assert updated_pro['taxonomyVersion']==1
+    print('PASS explicit qualified automatic purchase selections; legacy implicit selection denied')
 
 # --- Test 5: Pro login returns 200 ---
 def test_pro_login(client):
@@ -154,6 +142,15 @@ def test_pro_login(client):
 
 # --- Test 6: GET /api/leads returns at least 11 leads for pro1 ---
 def test_leads_count(client, pro_token):
+    # Do not depend on how many demonstration leads a particular database had.
+    creator,_ = signed_session('client')
+    trade,_=trade_fixture(creator)
+    for i in range(11):
+        created=creator.post(f'{BASE_URL}/api/leads',json={
+            'name':'Isolated lead-count fixture','email':'lead-count@example.invalid',
+            'zip':'30301','phone':'5559990000','tradeId':trade['id'],'details':f'Fixture {i}','consent':True,
+        })
+        assert created.status_code == 200,created.text
     client.headers.update({'Authorization': f'Bearer {pro_token}'})
     r = client.get(f'{BASE_URL}/api/leads')
     assert r.status_code == 200

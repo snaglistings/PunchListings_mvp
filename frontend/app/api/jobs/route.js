@@ -1,3 +1,5 @@
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {isAdmin,ownedProfile,ownsJob,publicJob,publicLead,canSeeLead,profilePatch,publicProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { getUserFromRequest } from '@/lib/jwt';
 import { getDb } from '@/lib/mongodb';
@@ -18,7 +20,7 @@ export async function GET(req) {
     // admin → no extra filter (sees all)
     // clientId param fallback for unauthenticated client-side fetches
     const clientIdParam = searchParams.get('clientId');
-    if (clientIdParam && !user) filter.clientId = clientIdParam;
+    if (!user || (!isAdmin(user)&&!['client','pro'].includes(user.role))) filter.status='open';
 
     // ?skills=plumbing,hvac  → $in match on skills array
     const skillsParam = searchParams.get('skills');
@@ -28,7 +30,7 @@ export async function GET(req) {
     }
 
     const jobs = await D.collection('jobs').find(filter).sort({ createdAt: -1 }).limit(100).toArray();
-    return json(jobs.map(stripPwd));
+    return json(jobs.map(j=>isAdmin(user)||ownsJob(user,j)?stripPwd(j):publicJob(j)));
   } catch (err) {
     return json({ error: err.message }, 500);
   }
@@ -40,12 +42,14 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const D = await db();
+    const actor=await actorFrom(req,D);
+    if(actor&&actor.role!=='client')return json({error:'forbidden'},403);
     const services = await D.collection('services').find({}).toArray();
     const svc = services.find(s => s.id === body.serviceId || s.slug === body.serviceSlug);
 
     const job = {
       id:          uuidv4(),
-      clientId:    body.clientId    || null,
+      clientId:    actor?.id || null,
       clientName:  body.clientName  || body.name || 'Anonymous',
       title:       body.title       || (svc ? svc.name : 'Home Service Job'),
       description: body.description || body.details || '',
@@ -58,10 +62,13 @@ export async function POST(req) {
       timing:      body.timing || 'Flexible',
       status:      'open',
       assignedProId: null,
-      leadId:      body.leadId || null,
+      leadId:      null,
       createdAt:   new Date(),
     };
-    await D.collection('jobs').insertOne(job);
+    // Record the intent in the same insert as the newly created job. The
+    // independently authenticated worker recovers it after interruption.
+    // Guest jobs and lead-mirror jobs are not replayed as registered-owner mail.
+    await D.collection('jobs').insertOne({...job,...(actor?.role==='client'&&typeof actor.id==='string'&&actor.id?{jobPostedIntentVersion:1,jobPostedOwnerId:actor.id}:{})});
     return json({ ok: true, job: stripPwd(job) }, 201);
   } catch (err) {
     return json({ error: err.message }, 500);

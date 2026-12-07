@@ -33,14 +33,27 @@ export default function NotificationsPage() {
   const [user, setUser] = useState(null);
   const [notifs, setNotifs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error,setError]=useState('');
   const [pushState, setPushState] = useState({ supported: false, permission: 'default', optedIn: false });
 
   useEffect(() => {
-    const u = JSON.parse(localStorage.getItem('pl_user') || 'null');
-    if (!u) { router.push('/login'); return; }
-    setUser(u);
-    loadNotifs(u);
+    const controller = new AbortController();
+    let active = true;
+    (async () => {
+      try {
+        const r = await fetch('/api/auth/me',{signal:controller.signal,cache:'no-store'});
+        if (!active) return;
+        if (r.status === 401 || r.status === 403) {setError('Sign in to view notifications.');setLoading(false);return;}
+        if (!r.ok) throw Error('Session check failed');
+        const data = await r.json();
+        if (!active) return;
+        if(!data.user?.id)throw Error('Invalid session response');
+        setUser(data.user);
+        await loadNotifs(controller.signal);
+      } catch(e) { if(active && e.name !== 'AbortError'){setError('Could not load notifications. Refresh to retry.');setLoading(false);} }
+    })();
     setPushState({ supported: pushSupported(), permission: pushPermission(), optedIn: pushOptedIn() });
+    return () => {active=false;controller.abort();};
   }, []);
 
   const enablePush = async () => {
@@ -65,32 +78,42 @@ export default function NotificationsPage() {
     toast('Browser notifications turned off');
   };
 
-  const loadNotifs = async (u) => {
+  const loadNotifs = async (signal) => {
     setLoading(true);
-    const r = await fetch('/api/notifications?userId=' + u.id);
-    if (r.ok) setNotifs(await r.json());
-    setLoading(false);
+    try {
+      const r = await fetch('/api/notifications',{signal,cache:'no-store'});
+      if (r.status === 401 || r.status === 403) {setNotifs([]);setUser(null);setError('Session expired. Sign in again.');return;}
+      if (!r.ok) throw Error('Notifications unavailable');
+      const data = await r.json();
+      if (!signal?.aborted) setNotifs(Array.isArray(data)?data:[]);
+    } finally {if(!signal?.aborted)setLoading(false);}
   };
 
   const markRead = async (id) => {
-    await fetch('/api/notifications/' + id + '/read', { method: 'PATCH' });
-    setNotifs(notifs.map(n => n.id === id ? { ...n, read: true } : n));
+    try {
+      const r = await fetch('/api/notifications/' + id + '/read', { method: 'PATCH' });
+      if (!r.ok) throw Error('Update failed');
+      setNotifs(old=>old.map(n => n.id === id ? {...n,read:true}:n));
+    } catch {toast.error('Could not mark notification as read');}
   };
 
   const markAllRead = async () => {
-    await fetch('/api/notifications/mark-all-read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id }) });
-    setNotifs(notifs.map(n => ({ ...n, read: true })));
-    toast.success('All marked as read');
+    try {
+      const r = await fetch('/api/notifications/mark-all-read', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if (!r.ok) throw Error('Update failed');
+      setNotifs(old=>old.map(n=>({...n,read:true})));
+      toast.success('All marked as read');
+    } catch {toast.error('Could not mark notifications as read');}
   };
 
   const handleClick = (notif) => {
     markRead(notif.id);
-    if (notif.link) router.push(notif.link);
+    if (typeof notif.link==='string' && /^\/(?![\/\\])/.test(notif.link)) router.push(notif.link);
   };
 
   const unreadCount = notifs.filter(n => !n.read).length;
 
-  if (!user) return null;
+  if (!user) return <div className="min-h-screen"><Header/><main className="container mx-auto p-8"><h1 className="text-2xl font-bold">Notifications</h1><p role="status">{loading?'Checking session…':error||'Sign in to view notifications.'}</p><div className="flex gap-2 mt-3"><Button onClick={()=>router.push('/login')}>Sign in</Button><Button variant="outline" onClick={()=>window.location.reload()}>Retry</Button></div></main></div>;
 
   return (
     <div className="min-h-screen">
@@ -104,13 +127,14 @@ export default function NotificationsPage() {
             </h1>
             {unreadCount > 0 && <p className="text-sm text-muted-foreground">{unreadCount} unread</p>}
           </div>
-          {unreadCount > 0 && (
-            <Button variant="outline" size="sm" onClick={markAllRead}>
+          {user && (
+            <Button variant="outline" size="sm" disabled={loading||unreadCount===0} onClick={markAllRead}>
               <CheckCheck className="h-4 w-4 mr-2" />Mark all read
             </Button>
           )}
         </div>
 
+        {error && <p role="alert">{error} <Button variant="outline" onClick={()=>window.location.reload()}>Retry</Button></p>}
         {loading && <div className="py-8 text-center text-sm text-muted-foreground">Loading…</div>}
 
         {/* Browser push notifications opt-in card */}
@@ -140,7 +164,7 @@ export default function NotificationsPage() {
           </div>
         </Card>
 
-        {!loading && notifs.length === 0 && (
+        {!loading && !error && notifs.length === 0 && (
           <Card className="p-8 text-center">
             <Bell className="h-8 w-8 mx-auto mb-2 opacity-30" />
             <p className="text-sm text-muted-foreground">No notifications yet.</p>

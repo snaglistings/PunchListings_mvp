@@ -1,5 +1,7 @@
 import { db, json } from '@/lib/api-helpers';
 import { ZIPS } from '@/lib/zips';
+import {getUserFromRequest} from '@/lib/jwt';
+import {ownedProfile} from '@/lib/core-integrity.mjs';
 
 // GET /api/map/jobs?proId=&clientId=&radius=15&skills=plumbing,hvac
 // location_locked=true → coarse (stable ±~1 mi noise); false → exact zip centroid
@@ -7,8 +9,12 @@ export async function GET(req) {
   try {
     const D = await db();
     const { searchParams } = new URL(req.url);
-    const proId    = searchParams.get('proId')    || null;
-    const clientId = searchParams.get('clientId') || null;
+    const actor = await getUserFromRequest(req,D);
+    const requestedPro = searchParams.get('proId');
+    const requestedClient = searchParams.get('clientId');
+    const pro = actor?.role==='pro' ? await ownedProfile(D,actor,requestedPro||actor.id) : null;
+    const proId = pro?.id||null;
+    const clientId = actor?.role==='client'&&(!requestedClient||requestedClient===actor.id)?actor.id:null;
     const skillsP  = searchParams.get('skills');
     const skills   = skillsP ? skillsP.split(',').map(s => s.trim()).filter(Boolean) : [];
 
@@ -17,22 +23,23 @@ export async function GET(req) {
 
     const jobs = await D.collection('jobs').find(filter).sort({ createdAt: -1 }).limit(200).toArray();
 
-    // Build set of job IDs unlocked for this pro
-    let unlockedIds = new Set();
-    if (proId) {
-      // directly assigned
-      const assigned = await D.collection('jobs').find({ assignedProId: proId }).toArray();
-      assigned.forEach(j => unlockedIds.add(j.id));
-      // linked to revealed leads
-      const revealedLeads = await D.collection('leads').find({ revealedBy: proId }).toArray();
-      const leadIdSet = new Set(revealedLeads.map(l => l.id));
-      jobs.forEach(j => { if (j.leadId && leadIdSet.has(j.leadId)) unlockedIds.add(j.id); });
-    }
-
-    const out = jobs.map(({ _id, ...j }) => {
-      // Client always sees their own jobs unlocked
-      const ownJob    = clientId && j.clientId === clientId;
-      const unlocked  = ownJob || (proId && (unlockedIds.has(j.id) || j.clientId === proId));
+    // Caller-supplied identifiers never grant access. Duplicate logical
+    // records cannot establish unique ownership, assignment or purchase.
+    const out = (await Promise.all(jobs.map(async ({ _id, ...j }) => {
+      let unlocked = false;
+      if (_id!=null && typeof j.id==='string' && j.id.length>0 && (clientId||proId)) {
+        const ownJob = !!clientId && j.clientId===clientId;
+        let proAccess = !!proId && j.assignedProId===proId;
+        if(!proAccess&&proId&&typeof j.leadId==='string'&&j.leadId.length>0){
+          const lead=await D.collection('leads').findOne({id:j.leadId});
+          const duplicate=lead?await D.collection('leads').findOne({id:j.leadId,_id:{$ne:lead._id}}):null;
+          proAccess=!!lead&&lead._id!=null&&!duplicate&&Array.isArray(lead.revealedBy)&&lead.revealedBy.includes(proId);
+        }
+        if(ownJob||proAccess){
+          const duplicate=await D.collection('jobs').findOne({id:j.id,_id:{$ne:_id}});
+          unlocked=!duplicate;
+        }
+      }
       const base      = ZIPS[j.zip] || null;
       if (!base) return null;
 
@@ -59,7 +66,7 @@ export async function GET(req) {
         lat, lng,
         createdAt:       j.createdAt,
       };
-    }).filter(Boolean);
+    }))).filter(Boolean);
 
     return json(out);
   } catch (err) {

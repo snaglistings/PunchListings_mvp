@@ -1,0 +1,29 @@
+name: Native and shared session authorization qualification
+on:
+  push:
+    branches: [release/cumulative-native-authorization, release/coordinated-production-candidate]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pytest==8.3.5 httpx==0.28.1
+      - run: python -m pytest backend/tests/test_policy_access.py -q
+  session:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix frontend --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - run: node --experimental-vm-modules --experimental-default-type=module --test frontend/tests/registration-session.test.mjs frontend/tests/suspended-session.test.mjs frontend/tests/admin-security-regression.test.mjs

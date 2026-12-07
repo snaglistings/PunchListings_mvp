@@ -1,3 +1,6 @@
+import {verifiedGuestEmail} from '@/lib/guest-lead-verification.mjs';
+import {getUserFromRequest as actorFrom} from '@/lib/jwt';
+import {ownedProfile,ownsJob,isAdmin,publicLead} from '@/lib/core-integrity.mjs';
 /**
  * POST /api/leads/[id]/score
  * Compute or re-compute the intent score + HPS for a lead.
@@ -14,6 +17,7 @@ export async function POST(req, { params }) {
   try {
     const { id } = await params;
     const D = await db();
+    if(!isAdmin(await actorFrom(req,D)))return json({error:'forbidden'},403);
     const lead = await D.collection('leads').findOne({ id });
     if (!lead) return json({ error: 'lead not found' }, 404);
 
@@ -31,7 +35,7 @@ export async function POST(req, { params }) {
 
     // Verification status
     const verifs = await D.collection('lead_verifications').find({ leadId: id }).toArray();
-    const emailVerified = verifs.some(v => v.type === 'email' && v.verified);
+    const emailVerified = verifiedGuestEmail(lead)||verifs.some(v => v.type === 'email' && v.verified);
     const phoneVerified = verifs.some(v => v.type === 'phone' && v.verified);
 
     // Market conditions: count recent leads in same service (last 30d)

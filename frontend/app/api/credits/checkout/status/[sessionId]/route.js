@@ -1,20 +1,22 @@
-/**
- * GET /api/credits/checkout/status/[sessionId]
- * Thin proxy to the FastAPI Stripe status endpoint.
- * Needed so the Next.js frontend can call /api/credits/checkout/status/...
- * without knowing the backend port.
- */
-export async function GET(req, { params }) {
-  const { sessionId } = await params;
-  // The FastAPI backend handles this directly — same-origin (via proxy), so just forward.
-  // In production the ingress routes /api/* to FastAPI which handles this route natively.
-  // We provide this Next.js stub as a fallback for direct Next.js calls.
-  // Use BACKEND_URL (server-side only) for direct internal FastAPI calls.
-  // NEXT_PUBLIC_BACKEND_URL is the public site URL and is not appropriate here.
-  const backendUrl = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8001';
-  const res = await fetch(`${backendUrl}/api/credits/checkout/status/${sessionId}`, {
-    headers: Object.fromEntries([...req.headers.entries()].filter(([k]) => !['host', 'content-length'].includes(k))),
+/** Native FastAPI owns payment status and settlement authorization. */
+export const dynamic='force-dynamic';
+const reply=(body,status)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
+export async function GET(req,{params}){
+ const {sessionId}=await params;
+ // Only one opaque checkout identifier; never accept URL syntax or path traversal.
+ if(typeof sessionId!=='string'||! /^[A-Za-z0-9_-]{1,255}$/.test(sessionId))return reply({error:'Invalid checkout identifier'},400);
+ const headers=new Headers();
+ for(const name of ['authorization','cookie']){
+  const value=req.headers.get(name);if(value)headers.set(name,value);
+ }
+ try{
+  // Both the supervised launcher and disposable acceptance use port 8001.
+  // Never send account credentials to a configurable public origin or follow redirects.
+  const upstream=await fetch('http://127.0.0.1:8001/api/credits/checkout/status/'+sessionId,{
+   method:'GET',headers,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)
   });
-  const data = await res.json();
-  return Response.json(data, { status: res.status });
+  if(upstream.status<200||upstream.status>=600||upstream.status>=300&&upstream.status<400)return reply({error:'Payment status unavailable'},503);
+  const data=await upstream.json();
+  return reply(data,upstream.status);
+ }catch{return reply({error:'Payment status unavailable'},503);}
 }

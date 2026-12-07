@@ -2,6 +2,7 @@
 import os
 import pytest
 import requests
+from policy_test_support import signed_session,accept_current
 
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/') or \
     'https://runtime-inspector-2.preview.emergentagent.com'
@@ -12,7 +13,7 @@ PRO_PASSWORD = os.environ.get('TEST_PRO_PASSWORD', 'pro123')
 
 @pytest.fixture(scope='session')
 def session():
-    s = requests.Session()
+    s,_ = signed_session('pro')
     s.headers.update({'Content-Type': 'application/json'})
     return s
 
@@ -22,6 +23,7 @@ def pro_token(session):
     r = session.post(f'{BASE_URL}/api/auth/login',
                      json={'email': PRO_EMAIL, 'password': PRO_PASSWORD})
     assert r.status_code == 200, f'login failed: {r.status_code} {r.text}'
+    accept_current(session)
     return r.json().get('token')
 
 
@@ -31,7 +33,7 @@ def pro_id(session, pro_token):
                     headers={'Authorization': f'Bearer {pro_token}'})
     assert r.status_code == 200
     me = r.json()
-    return me.get('user', {}).get('id') or me.get('id')
+    return me['profile']['id']
 
 
 @pytest.fixture(scope='session')
@@ -75,27 +77,22 @@ def seed_quote(session, pro_token, pro_id):
 # --- Invoice send tests --------------------------------------------------
 
 class TestInvoiceSend:
-    def test_send_email_success(self, session, seed_invoice):
+    def test_unconfigured_email_does_not_fabricate_success(self, session, seed_invoice):
         inv_id = seed_invoice['id']
         r = session.post(
             f'{BASE_URL}/api/invoices/{inv_id}/send',
             json={'channel': 'email', 'to': 'someone@example.com'},
         )
-        assert r.status_code == 200, r.text
-        data = r.json()
-        assert data.get('ok') is True
-        assert data.get('channel') == 'email'
-        assert 'shareUrl' in data and f'/share/invoice/{inv_id}' in data['shareUrl']
+        assert r.status_code == 503, r.text
+        assert 'not configured' in r.json()['error']
 
-        # Verify history was appended
+        # Provider-free staging must not claim a message was sent.
         rg = session.get(f'{BASE_URL}/api/invoices/{inv_id}')
         assert rg.status_code == 200
         inv = rg.json()
-        assert inv.get('lastSentChannel') == 'email'
-        assert inv.get('lastSentAt')
+        assert inv.get('lastSentChannel') != 'email'
         sent = [h for h in (inv.get('history') or []) if h.get('type') == 'sent' and h.get('channel') == 'email']
-        assert len(sent) >= 1
-        assert sent[-1].get('provider') in ('resend', 'mock')
+        assert sent == []
 
     def test_send_sms_mock(self, session, seed_invoice):
         inv_id = seed_invoice['id']
@@ -110,9 +107,11 @@ class TestInvoiceSend:
         assert (data.get('result') or {}).get('mock') is True
 
         rg = session.get(f'{BASE_URL}/api/invoices/{inv_id}')
-        sent = [h for h in (rg.json().get('history') or []) if h.get('type') == 'sent' and h.get('channel') == 'sms']
+        sent = [h for h in (rg.json().get('history') or []) if h.get('type') == 'sms_simulated' and h.get('channel') == 'sms']
         assert len(sent) >= 1
         assert sent[-1].get('provider') == 'mock'
+        assert rg.json().get('lastSentChannel') != 'sms'
+        assert not any(h.get('type') == 'sent' and h.get('channel') == 'sms' for h in rg.json().get('history', []))
 
     def test_send_link(self, session, seed_invoice):
         inv_id = seed_invoice['id']
@@ -153,22 +152,20 @@ class TestInvoiceSend:
 # --- Quote send tests ----------------------------------------------------
 
 class TestQuoteSend:
-    def test_send_email_success(self, session, seed_quote):
+    def test_unconfigured_email_does_not_fabricate_success(self, session, seed_quote):
         qid = seed_quote['id']
         r = session.post(
             f'{BASE_URL}/api/quotes/{qid}/send',
             json={'channel': 'email', 'to': 'someone@example.com'},
         )
-        assert r.status_code == 200, r.text
-        data = r.json()
-        assert data.get('ok') is True
-        assert f'/share/estimate/{qid}' in data['shareUrl']
+        assert r.status_code == 503, r.text
+        assert 'not configured' in r.json()['error']
 
         rg = session.get(f'{BASE_URL}/api/quotes/{qid}')
         q = rg.json()
-        assert q.get('lastSentChannel') == 'email'
-        sent = [h for h in (q.get('history') or []) if h.get('type') == 'sent']
-        assert len(sent) >= 1
+        assert q.get('lastSentChannel') != 'email'
+        sent = [h for h in (q.get('history') or []) if h.get('type') == 'sent' and h.get('channel') == 'email']
+        assert sent == []
 
     def test_send_sms_mock(self, session, seed_quote):
         qid = seed_quote['id']
@@ -178,6 +175,11 @@ class TestQuoteSend:
         )
         assert r.status_code == 200
         assert (r.json().get('result') or {}).get('mock') is True
+        assert r.json().get('simulated') is True
+        rg = session.get(f'{BASE_URL}/api/quotes/{qid}')
+        assert rg.status_code == 200
+        assert rg.json().get('lastSentChannel') != 'sms'
+        assert any(h.get('type') == 'sms_simulated' for h in rg.json().get('history', []))
 
     def test_send_link(self, session, seed_quote):
         qid = seed_quote['id']
@@ -215,10 +217,11 @@ class TestSharePages:
 
 class TestRegression:
     def test_migration_idempotent(self, session):
-        r = session.post(f'{BASE_URL}/api/migrate')
+        admin,_ = signed_session('admin')
+        r = admin.post(f'{BASE_URL}/api/migrate')
         assert r.status_code in (200, 201)
         # Run again — should not error
-        r2 = session.post(f'{BASE_URL}/api/migrate')
+        r2 = admin.post(f'{BASE_URL}/api/migrate')
         assert r2.status_code in (200, 201)
 
     def test_invoice_accept_still_works(self, session, pro_token, pro_id):

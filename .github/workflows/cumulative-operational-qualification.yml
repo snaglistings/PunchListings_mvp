@@ -1,0 +1,21 @@
+name: Operational diagnostics and notification qualification
+on:
+  push:
+    branches: [release/cumulative-operational-qualification, release/coordinated-production-candidate]
+permissions:
+  contents: read
+jobs:
+  operations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-vm-modules --test frontend/tests/notification-poll.test.mjs frontend/tests/email-send-inventory.test.mjs
+      - run: bash -n start.sh
+      - run: python3 -m unittest discover -s scripts/tests -v
+      - run: python3 scripts/check-dependency-registries.py

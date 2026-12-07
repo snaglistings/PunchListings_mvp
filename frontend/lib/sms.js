@@ -24,14 +24,15 @@ function getClient() {
   return _client;
 }
 
-export async function sendSms({ to, body, from }) {
+export async function sendSms({ to, body, from, sensitive = false }) {
   const sender = from || FROM;
-  const client = getClient();
+  // Default to simulation until campaign approval and consent enforcement are ready.
+  const client = process.env.TWILIO_MODE === 'live' && process.env.SMS_LIVE_APPROVED === 'true' ? getClient() : null;
   const useMock = !client || !sender;
   const log = {
     to: to || 'unknown',
     from: sender || '+15005550006',
-    body,
+    body: sensitive ? '[verification content redacted]' : body,
     status: useMock ? 'queued' : 'pending',
     createdAt: new Date().toISOString(),
     mock: useMock,
@@ -47,14 +48,15 @@ export async function sendSms({ to, body, from }) {
     } catch (e) {
       log.status = 'error';
       log.error = e.message;
-      console.error('[SMS Twilio error]', e.message);
+      console.error('[SMS Twilio error]', sensitive ? '[redacted]' : e.message);
     }
   } else {
     sid = 'SM' + Math.random().toString(36).slice(2, 14).toUpperCase() +
                 Math.random().toString(36).slice(2, 6).toUpperCase();
-    console.log(`[SMS MOCK] To: ${log.to} | "${body?.slice(0, 80)}..." | SID: ${sid}`);
+    console.log('[SMS MOCK] Simulated message; no provider delivery');
   }
 
+  if(sensitive && log.error)log.error='Provider rejected verification message';
   log.sid = sid || null;
   try {
     const db = await getDb();
@@ -63,7 +65,7 @@ export async function sendSms({ to, body, from }) {
     console.warn('[sms] failed to persist sms_logs row:', err?.message || err);
   }
 
-  return { sid: log.sid, status: log.status, to: log.to, body, mock: log.mock };
+  return { sid: log.sid, status: log.status, to: log.to, body: sensitive ? undefined : body, mock: log.mock };
 }
 
 export async function sendAppointmentSms({ phone, clientName, proBusinessName, date, startTime, service }) {

@@ -24,10 +24,13 @@ export async function saveSubscription({ userId, endpoint, keys, ua }) {
   const D = await getDb();
   const existing = await D.collection('push_subscriptions').findOne({ userId, endpoint });
   if (existing) {
-    await D.collection('push_subscriptions').updateOne(
-      { id: existing.id },
+    const c=D.collection('push_subscriptions');
+    if(existing._id==null||await c.findOne({userId,endpoint,_id:{$ne:existing._id}}))throw Error('Subscription identity requires review');
+    const updated=await c.updateOne(
+      { _id:existing._id,id:existing.id,userId,endpoint:existing.endpoint },
       { $set: { lastSeenAt: new Date(), ua: ua || existing.ua, keys: keys || existing.keys } }
     );
+    if(updated.matchedCount!==1)throw Error('Subscription changed');
     return { id: existing.id, updated: true };
   }
   const doc = {

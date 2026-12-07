@@ -15,6 +15,7 @@ import { Progress } from '@/components/ui/progress';
 import { Search, MapPin, Star, Shield, Clock, Heart, ArrowRight, Wrench, Sparkles, Locate, CheckCircle, Users, TrendingUp, Quote, Wand2, X, CornerDownLeft, Loader2 } from 'lucide-react';
 import { resolveServiceIcon } from '@/lib/service-icons';
 import { toast } from 'sonner';
+import {readServiceCatalog} from '@/lib/service-catalog.mjs';
 
 const STATIC_SERVICES = [
   { id: 'plumbing', slug: 'plumbing', name: 'Plumbing', icon: 'Wrench', desc: 'Leaks, installs, drains' },
@@ -47,6 +48,8 @@ const TESTIMONIALS = [
 export default function HomePage() {
   const router = useRouter();
   const [services, setServices] = useState(STATIC_SERVICES);
+  const [catalogError,setCatalogError]=useState(false);
+  const [catalogRetry,setCatalogRetry]=useState(0);
   const [zip, setZip] = useState('');
   const [serviceId, setServiceId] = useState('');
   const [radius, setRadius] = useState(15);
@@ -79,14 +82,19 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/services').then(r => r.json()).then(setServices);
+    const controller=new AbortController();
+    fetch('/api/services',{signal:controller.signal,cache:'no-store'}).then(readServiceCatalog).then(rows=>{if(!controller.signal.aborted){setServices(rows);setCatalogError(false);}}).catch(e=>{if(!controller.signal.aborted){setCatalogError(true);console.warn('[service catalog]',e.message);}});
+    return ()=>controller.abort();
+  },[catalogRetry]);
+
+  useEffect(()=>{
     try { setUser(JSON.parse(localStorage.getItem('pl_user') || 'null')); } catch {}
     // Load featured pros
     fetch('/api/pros?radius=100').then(r => r.json()).then(d => {
-      setFeaturedPros((d.pros || []).slice(0, 3));
+      setFeaturedPros(Array.isArray(d.pros)?d.pros.slice(0,3):[]);
     }).catch(() => {});
     // Weekly spotlight
-    fetch('/api/pro/spotlight').then(r => r.json()).then(d => setSpotlight(d.spotlight || [])).catch(() => {});
+    fetch('/api/pro/spotlight').then(r => r.json()).then(d => setSpotlight(Array.isArray(d.spotlight)?d.spotlight:[])).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -111,32 +119,33 @@ export default function HomePage() {
   }, [aiMode]);
 
   const classifyJob = async () => {
-    if (!aiDesc.trim()) { toast.error('Describe your job first'); return; }
+    if (!aiDesc.trim() || aiLoading) return;
+    if (!window.confirm('Send this non-identifying job description to Groq for trade suggestions? Remove names, addresses, contact details and secrets first.')) return;
     setAiLoading(true);
     setAiMatch(null);
     try {
       const res = await fetch('/api/classify-job', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ description: aiDesc })
+        body: JSON.stringify({ description: aiDesc, consent: true })
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Classification failed');
       // Find matching service by slug
-      const matched = services.find(s => s.slug === data.industry || s.id === data.industry);
+      const matched = services.find(s => s.id === data.tradeId);
       if (matched) {
         setServiceId(matched.id);
         setAiMatch(matched);
         // Store full enrichment data for the modal
         setAiPrefill({
           serviceId: matched.id,
-          budget: data.budget,
+          budget: '',
           timing: data.timing,
-          details: data.details,
+          details: aiDesc,
           followUp: data.followUp || null,
         });
         setAiMode(false);
-        toast.success(`Matched: ${matched.name}`, { description: `Budget: ${data.budget} · Timing: ${data.timing}` });
+        toast.success(`Matched: ${matched.name}`, { description: 'Review the suggested trade before continuing.' });
       } else {
         toast.error('Could not match a service industry. Try selecting manually.');
       }
@@ -157,7 +166,7 @@ export default function HomePage() {
     setZip(v);
     if (v.length >= 2) {
       const r = await fetch('/api/zips/suggest?q=' + encodeURIComponent(v));
-      if (r.ok) setZipSuggest(await r.json());
+      if (r.ok) {const rows=await r.json();setZipSuggest(Array.isArray(rows)?rows:[]);}
     } else setZipSuggest([]);
   };
 
@@ -171,7 +180,7 @@ export default function HomePage() {
   const pickService = s => { setServiceId(s.id); setShowSearchSection(true); setTimeout(() => document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' }), 50); };
 
   const center = useMemo(() => results?.center || null, [results]);
-  const pros = useMemo(() => results?.pros || [], [results]);
+  const pros = useMemo(() => Array.isArray(results?.pros)?results.pros:[], [results]);
 
   return (
     <div className="min-h-screen">
@@ -192,6 +201,7 @@ export default function HomePage() {
 
             {/* Search card */}
             <div className="space-y-2" data-testid="hero-search-card">
+              {catalogError&&<div role="status" className="bg-background text-foreground rounded-lg p-3 text-sm">Live service catalog unavailable. Showing available fallback categories. <button type="button" className="underline font-semibold" onClick={()=>setCatalogRetry(n=>n+1)}>Retry</button></div>}
               {/* AI describe row — slides in above when active */}
               {aiMode && (
                 <div className="hero-input-group items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
@@ -200,7 +210,7 @@ export default function HomePage() {
                     ref={aiInputRef}
                     value={aiDesc}
                     onChange={e => setAiDesc(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && !aiLoading && classifyJob()}
+                    
                     placeholder="Describe your problem… e.g. my AC stopped working, basement flooded, need kitchen tiles replaced"
                     className="flex-1 bg-transparent border-0 outline-none text-foreground text-sm placeholder:text-muted-foreground px-2 py-2 min-w-0"
                     data-testid="ai-describe-input"
@@ -211,7 +221,7 @@ export default function HomePage() {
                     className="btn-primary rounded-xl px-4 h-9 text-sm font-semibold shrink-0"
                     data-testid="ai-classify-btn"
                   >
-                    {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CornerDownLeft className="h-3.5 w-3.5 mr-1.5" />Match service</>}
+                    {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CornerDownLeft className="h-3.5 w-3.5 mr-1.5" />Send to Groq</>}
                   </Button>
                   <Button variant="ghost" size="icon" onClick={() => { setAiMode(false); setAiDesc(''); }} className="shrink-0 h-9 w-9 text-muted-foreground hover:text-foreground">
                     <X className="h-4 w-4" />

@@ -1,4 +1,5 @@
-import { db, json, round2, homeProScore, stripPwd } from '@/lib/api-helpers';
+import { db, json, round2, homeProScore } from '@/lib/api-helpers';
+import {requireRole,PERMISSIONS} from '@/lib/rbac';
 
 function startOfDayUTC(d) {
   const x = new Date(d);
@@ -14,8 +15,8 @@ function pct(curr, prev) {
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const days = Math.max(1, Math.min(365, parseInt(searchParams.get('days') || '30', 10)));
-    const D = await db();
+    const D=await db();if(!await requireRole(req,D,PERMISSIONS['analytics.view']))return json({error:'forbidden'},403);
+    const raw=Number.parseInt(searchParams.get('days')||'30',10),days=Number.isFinite(raw)?Math.max(1,Math.min(365,raw)):30;
     const now = new Date();
     const periodStart = startOfDayUTC(new Date(now.getTime() - (days - 1) * 86400000));
     const prevPeriodStart = startOfDayUTC(new Date(periodStart.getTime() - days * 86400000));
@@ -140,7 +141,7 @@ export async function GET(req) {
         { $limit: 8 },
       ]).toArray(),
       // Recent users (sorted, limited at the DB)
-      D.collection('users').find({}, { projection: { password: 0, _id: 0 } })
+      D.collection('users').find({}, { projection: { _id:0,id:1,name:1,email:1,role:1 } })
         .sort({ createdAt: -1 }).limit(8).toArray(),
       // Top pros (all profiles needed for homeProScore — small collection)
       D.collection('pro_profiles').find({}, { projection: { _id: 0 } })
@@ -236,10 +237,10 @@ export async function GET(req) {
       byRole: ['client', 'pro', 'admin'].map((role) => ({ role, count: roleCounts[role] })),
       byStatus: statusAgg,
       topZips: topZipsAgg,
-      recentUsers: recentUsers.map(stripPwd),
-      topPros: topPros.map((p) => ({ ...stripPwd(p), homeProScore: homeProScore(p) })),
+      recentUsers: recentUsers.map(u=>({id:u.id,name:u.name,email:u.email,role:u.role})),
+      topPros: topPros.map(p=>({id:p.id,avatarUrl:p.avatarUrl,businessName:p.businessName,hireCount:p.hireCount,homeProScore:homeProScore(p)})),
     });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Analytics unavailable' }, 500);
   }
 }

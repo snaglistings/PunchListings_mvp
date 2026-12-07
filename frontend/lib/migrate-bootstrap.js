@@ -1,8 +1,9 @@
+import { isBuildPhase } from './build-safety.mjs';
 /**
  * lib/migrate-bootstrap.js
  *
- * Module-side-effect: kicks off the pending DB migrations on cold-start.
- * Imported once from a hot API route — Next.js caches modules per-process so
+ * Runtime-only: schedules pending DB migrations on server startup.
+ * Called from server instrumentation — Next.js caches modules per-process so
  * the trigger runs exactly once per server instance.
  *
  * We run the migration runner IN-PROCESS rather than POSTing to /api/migrate:
@@ -16,12 +17,13 @@ import { runMigrations } from '@/app/api/migrate/route';
 let booted = false;
 
 export function bootMigrations() {
-  if (booted) return;
+  if (isBuildPhase() || booted || ['staging','production'].includes(process.env.APP_ENV)) return;
   booted = true;
 
   // Defer slightly so Next.js has finished route registration and the first
   // request (which may be seeding) is not blocked behind the migration run.
   setTimeout(async () => {
+    if (isBuildPhase()) return;
     try {
       const D = await db();
       const results = await runMigrations(D);

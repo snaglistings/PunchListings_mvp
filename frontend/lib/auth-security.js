@@ -19,6 +19,7 @@ export function attemptIdentifier(email, ip) {
 export async function checkLockout(D, identifier) {
   const rec = await D.collection('login_attempts').findOne({ identifier });
   if (!rec) return { locked: false, failedCount: 0 };
+  if(await D.collection('login_attempts').findOne({identifier,_id:{$ne:rec._id}}))throw Error('Ambiguous login attempt identity');
   if (rec.lockedUntil && new Date(rec.lockedUntil).getTime() > Date.now()) {
     return { locked: true, retryAfterMs: new Date(rec.lockedUntil).getTime() - Date.now(), failedCount: rec.failedCount || 0 };
   }
@@ -29,24 +30,28 @@ export async function checkLockout(D, identifier) {
   return { locked: false, failedCount: rec.failedCount || 0 };
 }
 
-export async function recordFailedAttempt(D, identifier) {
-  const rec = await D.collection('login_attempts').findOne({ identifier });
-  const inWindow = rec?.lastFailedAt && Date.now() - new Date(rec.lastFailedAt).getTime() <= ATTEMPT_WINDOW_MS;
-  const failedCount = (inWindow ? (rec?.failedCount || 0) : 0) + 1;
-  const update = { identifier, failedCount, lastFailedAt: new Date() };
-  if (failedCount >= MAX_FAILED_ATTEMPTS) {
-    update.lockedUntil = new Date(Date.now() + LOCKOUT_MS);
+export async function recordFailedAttempt(D, identifier, account=null, now=new Date()) {
+  const c=D.collection('login_attempts');
+  for(let i=0;i<32;i++){
+    const rec=await c.findOne({identifier});
+    if(rec&&await c.findOne({identifier,_id:{$ne:rec._id}}))throw Error('Ambiguous login attempt identity');
+    if(rec?.lockedUntil&&+new Date(rec.lockedUntil)>+now)return {failedCount:rec.failedCount,locked:true,lockedUntil:rec.lockedUntil};
+    const inWindow=rec?.lastFailedAt&&+now-+new Date(rec.lastFailedAt)<=ATTEMPT_WINDOW_MS;
+    const failedCount=(inWindow?(rec.failedCount||0):0)+1,locked=failedCount>=MAX_FAILED_ATTEMPTS;
+    const update={identifier,failedCount,lastFailedAt:now,lockedUntil:locked?new Date(+now+LOCKOUT_MS):null,attemptRevision:crypto.randomUUID()};
+    if(locked&&!rec?.lockoutEmailPending&&account?._id!=null&&typeof account.id==='string'&&typeof account.email==='string'&&(account.status==null||account.status==='active')){
+      update.lockoutEmailIntent={version:1,revision:crypto.randomUUID(),bucket:Math.floor(+now/LOCKOUT_MS),at:now,userId:account.id,userDocumentId:account._id,role:account.role,destination:account.email,tokenVersion:account.tokenVersion??0};
+      update.lockoutEmailPending=true;update.lockoutEmailNextAt=now;
+    }
+    if(!rec){try{await c.insertOne({_id:'login-attempt:'+crypto.createHash('sha256').update(identifier).digest('hex'),...update});return {failedCount,locked,lockedUntil:update.lockedUntil};}catch(e){if(e.code!==11000)throw e;continue;}}
+    const saved=await c.updateOne({_id:rec._id,identifier,attemptRevision:rec.attemptRevision??null,failedCount:rec.failedCount??null,lastFailedAt:rec.lastFailedAt??null,lockedUntil:rec.lockedUntil??null},{$set:update});
+    if(saved.matchedCount===1)return {failedCount,locked,lockedUntil:update.lockedUntil};
   }
-  await D.collection('login_attempts').updateOne(
-    { identifier },
-    { $set: update },
-    { upsert: true }
-  );
-  return { failedCount, locked: failedCount >= MAX_FAILED_ATTEMPTS, lockedUntil: update.lockedUntil };
+  throw Error('Login attempt contention');
 }
-
 export async function clearFailedAttempts(D, identifier) {
-  await D.collection('login_attempts').deleteOne({ identifier });
+  const c=D.collection('login_attempts'),rec=await c.findOne({identifier});
+  if(rec&&!await c.findOne({identifier,_id:{$ne:rec._id}}))await c.updateOne({_id:rec._id,identifier,attemptRevision:rec.attemptRevision??null,failedCount:rec.failedCount??null,lastFailedAt:rec.lastFailedAt??null},{$set:{failedCount:0,lastFailedAt:null,lockedUntil:null,attemptRevision:crypto.randomUUID()}});
 }
 
 // Reset-token helpers — store SHA-256 hash, not the raw token

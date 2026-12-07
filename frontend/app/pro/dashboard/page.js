@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Header from '@/components/Header';
+import AccountVerification from '@/components/AccountVerification';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -97,8 +98,8 @@ export default function ProDashboard() {
       bio: p.bio || '',
       hourlyRate: p.hourlyRate || 75,
       avatarUrl: p.avatarUrl || '',
-      industryId: p.industryId || null,
-      skillIds: Array.isArray(p.skillIds) ? p.skillIds : [],
+      qualifications: p.qualifications??[],
+      confirmTaxonomy:false,
     });
     refresh(p, u);
     fetch('/api/services').then(r => r.json()).then(setServices);
@@ -201,43 +202,13 @@ export default function ProDashboard() {
   };
 
   const saveProfile = async () => {
-    const { industryId, skillIds, ...basics } = profileForm;
-
-    // 1) Save basic profile fields (bio, hourlyRate, avatarUrl, ...)
-    const res = await fetch('/api/pros/' + profile.id, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(basics),
-    });
-    if (!res.ok) { toast.error('Failed to save'); return; }
-    let data = await res.json();
-    let nextPro = data.pro;
-
-    // 2) Save industry + skills via PATCH (validates IDs server-side, syncs pro_skills)
-    const currentCatId   = profile.industryId || null;
-    const currentSkillIds = Array.isArray(profile.skillIds) ? profile.skillIds : [];
-    const skillsChanged =
-      currentSkillIds.length !== skillIds.length ||
-      currentSkillIds.some(id => !skillIds.includes(id));
-    if (industryId !== currentCatId || skillsChanged) {
-      const r2 = await fetch('/api/pros/' + profile.id, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ industryId, skillIds }),
-      });
-      if (!r2.ok) {
-        const err = await r2.json().catch(() => ({}));
-        toast.error(err.error || 'Failed to save industry/skills');
-        return;
-      }
-      const patchData = await r2.json();
-      nextPro = patchData.pro;
-    }
-
-    setProfile(nextPro);
-    localStorage.setItem('pl_profile', JSON.stringify(nextPro));
-    setProfileEdit(false);
-    toast.success('Profile updated');
+    const {qualifications,confirmTaxonomy,email,phone,...basics}=profileForm;
+    const changed=JSON.stringify(qualifications??[])!==JSON.stringify(profile.qualifications??[]);
+    const payload={...basics,...((changed||confirmTaxonomy)?{qualifications}: {})};
+    const res=await fetch('/api/pros/'+profile.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok){toast.error(data.error||'Failed to save');return;}
+    setProfile(data.pro);localStorage.setItem('pl_profile',JSON.stringify(data.pro));setProfileEdit(false);toast.success('Profile updated');
   };
 
   const updateApptStatus = async (id, status) => {
@@ -301,7 +272,7 @@ export default function ProDashboard() {
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-xl font-bold">{profile.businessName}</h1>
                 {(profile.badges || []).map(b => <Badge key={b} variant="secondary">{b}</Badge>)}
-                {profile.verifiedPhone && <Badge variant="outline" className="text-green-600 border-green-300"><Shield className="h-3 w-3 mr-1" />Verified</Badge>}
+                {profile.verifiedPhone && <Badge variant="outline" className="text-green-600 border-green-300"><Shield className="h-3 w-3 mr-1" />Phone verified</Badge>}
               </div>
               <div className="text-sm text-muted-foreground flex flex-wrap items-center gap-3 mt-1">
                 <span className="flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />{profile.rating?.toFixed?.(1) || '—'} &middot; {profile.reviewsCount} reviews</span>
@@ -523,7 +494,7 @@ export default function ProDashboard() {
                           compact
                         />
                       </div>
-                      <p className="text-sm mt-2 line-clamp-2 text-muted-foreground">{l.details}</p>
+                      <p className="text-sm mt-2 line-clamp-2 text-muted-foreground">{l.details || 'Purchase this lead to view request details.'}</p>
                       {/* Photos strip */}
                       {Array.isArray(l.photos) && l.photos.length > 0 && (
                         <div className="flex gap-1.5 mt-2 flex-wrap" data-testid={`lead-photos-${l.id}`}>
@@ -624,7 +595,7 @@ export default function ProDashboard() {
                                     method: 'POST',
                                     headers: { Authorization: `Bearer ${token}` },
                                   });
-                                  toast.success(r.ok ? 'Photo request sent to client' : 'Failed to send');
+                                  if(r.ok)toast.success('Photo request sent to client');else toast.error('Purchase the lead before requesting photos');
                                 } catch { toast.error('Failed to send'); }
                               }}
                               title="Ask client for more photos"
@@ -925,6 +896,7 @@ export default function ProDashboard() {
 
           {/* PROFILE EDIT */}
           <TabsContent value="profile" className="mt-4">
+            <AccountVerification onVerified={async()=>{try{const r=await fetch('/api/pros/'+profile.id,{cache:'no-store'});if(r.ok){const p=await r.json();setProfile(p);localStorage.setItem('pl_profile',JSON.stringify(p));}}catch{toast.error('Reload your profile to see updated verification status.');}}}/>
             <Card className="p-5 card-soft">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-semibold">Public profile</h3>
@@ -941,8 +913,8 @@ export default function ProDashboard() {
                         bio: profile.bio || '',
                         hourlyRate: profile.hourlyRate || 75,
                         avatarUrl: profile.avatarUrl || '',
-                        industryId: profile.industryId || null,
-                        skillIds: Array.isArray(profile.skillIds) ? profile.skillIds : [],
+                        qualifications:profile.qualifications??[],
+                        confirmTaxonomy:false,
                         firstName: profile.firstName || '',
                         lastName: profile.lastName || '',
                         businessName: profile.businessName || '',
@@ -987,17 +959,19 @@ export default function ProDashboard() {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <Label>Email</Label>
-                      <Input type="email" value={profileEdit ? profileForm.email : profile.email || ''} readOnly={!profileEdit}
+                      <Input type="email" value={profile.email || ''} readOnly
                         onChange={e => setProfileForm({ ...profileForm, email: e.target.value })}
                         className={!profileEdit ? 'bg-muted/30' : ''}
                         data-testid="profile-email" />
+                       <p className="text-xs text-muted-foreground">Verify your sign-in email above. Contact support to change it.</p>
                     </div>
                     <div>
                       <Label>Phone</Label>
-                      <Input type="tel" value={profileEdit ? profileForm.phone : profile.phone || ''} readOnly={!profileEdit}
+                      <Input type="tel" value={profile.phone || ''} readOnly
                         onChange={e => setProfileForm({ ...profileForm, phone: e.target.value })}
                         className={!profileEdit ? 'bg-muted/30' : ''}
                         data-testid="profile-phone" />
+                       <p className="text-xs text-muted-foreground">Update and verify your phone in the contact verification section above.</p>
                     </div>
                   </div>
                   <div>
@@ -1058,16 +1032,17 @@ export default function ProDashboard() {
                     <Input value={profileEdit ? profileForm.avatarUrl : profile.avatarUrl || ''} readOnly={!profileEdit} onChange={e => setProfileForm({ ...profileForm, avatarUrl: e.target.value })} placeholder="https://..." className={!profileEdit ? 'bg-muted/30' : ''} />
                   </div>
 
+                  {profileEdit&&profile.taxonomyVersion!==1&&<label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={!!profileForm.confirmTaxonomy} onChange={e=>setProfileForm(f=>({...f,confirmTaxonomy:e.target.checked}))}/>Confirm reviewed Trades &amp; Skills (automatic matching still requires separate selections)</label>}
                   {/* Industry + Skills */}
                   <div className="pt-2" data-testid="profile-industry-skills-section">
                     {profileEdit ? (
                       <IndustrySkillsEditor
-                        value={{ industryId: profileForm.industryId, skillIds: profileForm.skillIds }}
+                        value={{qualifications:profileForm.qualifications??[]}}
                         onChange={(next) => setProfileForm(f => ({ ...f, ...next }))}
                       />
                     ) : (
                       <IndustrySkillsEditor
-                        value={{ industryId: profile.industryId, skillIds: profile.skillIds || [] }}
+                        value={{qualifications:profile.qualifications??[]}}
                         readOnly
                       />
                     )}

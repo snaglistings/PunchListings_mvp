@@ -1,0 +1,263 @@
+[
+  {
+    "label": "managed staging",
+    "valid": true,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "local development",
+    "valid": true,
+    "env": {
+      "APP_ENV": "development",
+      "NODE_ENV": "development",
+      "DB_NAME": "punchlistings",
+      "MONGO_URL": "mongodb://127.0.0.1:27017"
+    }
+  },
+  {
+    "label": "isolated",
+    "valid": true,
+    "env": {
+      "APP_ENV": "isolated",
+      "NODE_ENV": "production",
+      "CONFIRM_ISOLATED_STAGING": "true",
+      "DB_NAME": "policy_staging_mdb_test",
+      "MONGO_URL": "mongodb://127.0.0.1:42491/policy_staging_mdb_test",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "missing",
+    "valid": false,
+    "env": {}
+  },
+  {
+    "label": "production fallback",
+    "valid": false,
+    "env": {
+      "APP_ENV": "development",
+      "NODE_ENV": "production",
+      "DB_NAME": "punchlistings",
+      "MONGO_URL": "mongodb://127.0.0.1:27017"
+    }
+  },
+  {
+    "label": "staging wrong database",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_prod",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "staging wrong hostname",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "other.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "staging wrong path",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_prod?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "tls bypass",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&tls=false",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "duplicate option",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&w=1",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "provider credential",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "STRIPE_API_KEY": "fixture"
+    }
+  },
+  {
+    "label": "wrong isolated port",
+    "valid": false,
+    "env": {
+      "APP_ENV": "isolated",
+      "NODE_ENV": "production",
+      "CONFIRM_ISOLATED_STAGING": "true",
+      "DB_NAME": "policy_staging_mdb_test",
+      "MONGO_URL": "mongodb://127.0.0.1:27017/policy_staging_mdb_test",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "missing isolated confirmation",
+    "valid": false,
+    "env": {
+      "APP_ENV": "isolated",
+      "NODE_ENV": "production",
+      "CONFIRM_ISOLATED_STAGING": "false",
+      "DB_NAME": "policy_staging_mdb_test",
+      "MONGO_URL": "mongodb://127.0.0.1:42491/policy_staging_mdb_test",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "build phase",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "PUNCHLISTINGS_BUILD": "1"
+    }
+  },
+  {
+    "label": "wrong scheme",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "production local",
+    "valid": false,
+    "env": {
+      "APP_ENV": "production",
+      "NODE_ENV": "development",
+      "DB_NAME": "punchlistings",
+      "MONGO_URL": "mongodb://127.0.0.1:27017"
+    }
+  },
+  {
+    "label": "missing instance",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "staging cashapp enabled",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "STRIPE_ENABLE_CASHAPP": "1"
+    }
+  },
+  {
+    "label": "staging inherited media",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "LANDING_MEDIA_BUCKET_ID": "fixture"
+    }
+  },
+  {
+    "label": "staging AI provider key",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "GROQ_API_KEY": "fixture"
+    }
+  },
+  {
+    "label": "staging missing auth source",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  }
+]
