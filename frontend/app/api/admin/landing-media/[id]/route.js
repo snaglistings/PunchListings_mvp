@@ -74,16 +74,16 @@ export async function PATCH(req, { params }) {
     const collection = D.collection(LANDING_MEDIA_COLLECTION);
     const current = await collection.findOne({ id });
     if (!current) return json({ error: 'Media not found' }, 404);
-    if(!current._id||current.deletePending||current.replacePending||!validLandingAsset(current,id)||await collection.findOne({id,_id:{$ne:current._id}}))return json({error:'Media requires reconciliation'},409);
+    if(!current._id||current.uploadPending||current.deletePending||current.replacePending||!validLandingAsset(current,id)||await collection.findOne({id,_id:{$ne:current._id}}))return json({error:'Media requires reconciliation'},409);
     const parsed = validatePatch(await req.json(), current);
     if (parsed.error) return json({ error: parsed.error }, 400);
     if (!Object.keys(parsed.update).length) return json({ error: 'No supported changes were provided.' }, 400);
 
     parsed.update.updatedAt = new Date();
-    const guard={_id:current._id,id,storageKey:current.storageKey,updatedAt:current.updatedAt??null,deletePending:null,replacePending:null};
+    const guard={_id:current._id,id,storageKey:current.storageKey,updatedAt:current.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null};
     const changed=await collection.updateOne(guard,{ $set: parsed.update });
     if(changed.matchedCount!==1)return json({error:'Media changed; reload'},409);
-    const updated = await collection.findOne({_id:current._id,id,storageKey:current.storageKey,deletePending:null,replacePending:null});
+    const updated = await collection.findOne({_id:current._id,id,storageKey:current.storageKey,uploadPending:null,deletePending:null,replacePending:null});
     if(!updated)return json({error:'Media changed; reload'},409);
     const { _id, ...media } = updated;
     return json({ ok: true, media });
@@ -102,12 +102,12 @@ export async function DELETE(req, { params }) {
     const collection = D.collection(LANDING_MEDIA_COLLECTION);
     const media = await collection.findOne({ id });
     if (!media) return json({ error: 'Media not found' }, 404);
-    if(!media._id||media.deletePending||media.replacePending||!validLandingAsset(media,id)||await collection.findOne({id,_id:{$ne:media._id}})||await collection.findOne({storageKey:media.storageKey,_id:{$ne:media._id}}))return json({error:'Media requires reconciliation'},409);
+    if(!media._id||media.uploadPending||media.deletePending||media.replacePending||!validLandingAsset(media,id)||await collection.findOne({id,_id:{$ne:media._id}})||await collection.findOne({storageKey:media.storageKey,_id:{$ne:media._id}}))return json({error:'Media requires reconciliation'},409);
 
     const storage = getLandingMediaStorage();
     // Claim this exact revision before touching storage; failed/ambiguous removal retains evidence.
     const claimedAt=new Date();
-    const guard={_id:media._id,id,storageKey:media.storageKey,updatedAt:media.updatedAt??null,deletePending:null,replacePending:null};
+    const guard={_id:media._id,id,storageKey:media.storageKey,updatedAt:media.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null};
     const claimed=await collection.updateOne(guard,{$set:{deletePending:claimedAt,isActive:false,updatedAt:claimedAt}});
     if(claimed.matchedCount!==1)return json({error:'Media changed; reload'},409);
     const deleted = await storage.delete(media.storageKey, { ignoreNotFound: true });
