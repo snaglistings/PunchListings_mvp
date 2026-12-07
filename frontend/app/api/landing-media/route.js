@@ -1,4 +1,5 @@
 import { db, json } from '@/lib/api-helpers';
+import { validLandingAsset } from '@/lib/landing-media-safety.mjs';
 import {
   DEFAULT_LANDING_MEDIA_SETTINGS,
   LANDING_MEDIA_COLLECTION,
@@ -21,7 +22,7 @@ export async function GET() {
     const settings = normalizeSettings(savedSettings || DEFAULT_LANDING_MEDIA_SETTINGS);
     return json({
       settings: publicLandingSettings(settings),
-      media: media.map(publicLandingMedia),
+      media: media.filter(item => item.isActive === true && validLandingAsset(item)).map(publicLandingMedia),
     });
   } catch (err) {
     console.error('[landing-media] public read failed:', err?.message);
