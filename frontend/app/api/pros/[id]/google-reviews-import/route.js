@@ -3,7 +3,7 @@ import {ownsPro} from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
-import { fetchPlacesReviews, PlacesError } from '@/lib/google-places-provider.mjs';
+import { fetchPlacesReviews, PlacesError, placesConfig } from '@/lib/google-places-provider.mjs';
 
 export async function POST(req, { params }) {
   try {
@@ -15,6 +15,9 @@ export async function POST(req, { params }) {
     const pro = await D.collection('pro_profiles').findOne({ id });
     if (!ownsPro(await getUserFromRequest(req,D),pro)) return json({ error: 'not found' }, 404);
 
+    // Permanent copying of third-party reviews and business ownership have not been qualified.
+    // No environment flag can bypass this hold. Existing records are left intact.
+    if (placesConfig().mode === 'live') throw new PlacesError('PLACES_REVIEW_IMPORT_NOT_QUALIFIED');
     const { mocked, reviews } = await fetchPlacesReviews(placeId);
     // A mock is a preview only: synthetic reviews must never enter the review ledger.
     if (mocked) return json({ ok: true, imported: 0, mocked: true, message: 'Synthetic preview only; no reviews saved' });
