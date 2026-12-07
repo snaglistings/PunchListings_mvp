@@ -1,4 +1,5 @@
 import { useRouter } from 'next/navigation';
+import { safeProfileImage } from '@/lib/profile-media-safety.mjs';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +15,7 @@ export default function ProfileStrip({ profile }) {
     <Card className="p-4 card-soft mb-5">
       <div className="flex flex-wrap items-center gap-4">
         <div className="relative">
-          <img src={profile.avatarUrl} alt="" className="h-16 w-16 rounded-2xl object-cover" />
+          {safeProfileImage(profile.avatarUrl) ? <img src={safeProfileImage(profile.avatarUrl)} alt="" className="h-16 w-16 rounded-2xl object-cover" /> : <span aria-hidden="true" className="block h-16 w-16 rounded-2xl bg-muted" />}
           {score >= 80 && (
             <div className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-green-500 flex items-center justify-center">
               <CheckCircle2 className="h-3 w-3 text-white" />
