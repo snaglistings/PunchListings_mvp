@@ -70,3 +70,14 @@ test('guest verification exception is narrowly enabled and lead worker exact POS
 test('lifecycle worker exception applies to exact independently authenticated POST only',()=>{const p='/api/internal/lifecycle-email-worker';assert.equal(needsPolicySession(p,'POST'),false);for(const m of ['GET','PATCH','PUT','DELETE'])assert.equal(needsPolicySession(p,m),true);assert.equal(needsPolicySession(p+'/other','POST'),true);});
 
 test('account worker exception is exact POST only',()=>{const p='/api/internal/account-email-worker';assert.equal(needsPolicySession(p,'POST'),false);for(const m of ['GET','PATCH','PUT','DELETE'])assert.equal(needsPolicySession(p,m),true);assert.equal(needsPolicySession(p+'/other','POST'),true);});
+
+test('Google pre-session endpoints are narrowly reachable while linking, unlink and business stay private',()=>{
+ const publicMethods={'/api/auth/google/status':'GET','/api/auth/google/callback':'GET','/api/auth/google/signup/callback':'GET','/api/auth/google/start':'POST','/api/auth/google/signup/start':'POST'};
+ for(const [path,allowed] of Object.entries(publicMethods)){
+  for(const method of ['GET','POST','PUT','PATCH','DELETE'])assert.equal(needsPolicySession(path,method),method!==allowed,path+' '+method);
+  assert.equal(needsPolicySession(path+'/unexpected',allowed),true);
+ }
+ for(const path of ['/api/auth/google/link/start','/api/auth/google/link/callback','/api/auth/google/unlink','/api/auth/google/business/start','/api/auth/google/business/callback','/api/auth/google/business/status','/api/auth/google/unknown']){
+  for(const method of ['GET','POST','PUT','PATCH','DELETE'])assert.equal(needsPolicySession(path,method),true,path+' '+method);
+ }
+});
