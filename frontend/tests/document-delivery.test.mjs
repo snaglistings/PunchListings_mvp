@@ -38,7 +38,9 @@ async function fixture(kind, mode, actor={id:'owner',role:'pro'}, origin='https:
   if(q._id?.$ne)return name==='pro_profiles'?(options.duplicateProfile?{...profile,_id:'other-pro'}:null):(options.duplicateDocument?{...document,_id:'other-doc'}:null);
   if(name==='pro_profiles')return q.userId&&q.userId!==profile.userId?null:profile;
   return document;
- },updateOne:async(...args)=>{writes.push(args);const [query,update]=args;
+ },updateOne:async(...args)=>{const [query,update]=args;
+ if(update.$set?.deliveryRetentionRequired===true){if(options.removedBeforeClaim)return {matchedCount:0};document.deliveryRetentionRequired=true;return {matchedCount:1};}
+ writes.push(args);
  if(stale||document.history?.some(h=>h.id===query['history.id']?.$ne))return {matchedCount:0};
  Object.assign(document,update.$set||{});if(update.$push?.history)(document.history??=[]).push(update.$push.history);
  return {matchedCount:1};}})};
@@ -174,7 +176,7 @@ test('historical delivery fingerprint collision cannot transfer accepted receipt
  const hex='0123456789abcdef01234567',oid={_bsontype:'ObjectId',toHexString:()=>hex,toString:()=>hex,equals:()=>true};
  const actor={id:'owner',role:'pro'},doc={_id:hex,id:'doc',proId:'pro'},req={channel:'email',to:'recipient@example.test'};
  const rows=new Map();
- const D={collection:()=>({insertOne:async r=>{if(rows.has(r._id))throw Object.assign(Error('duplicate'),{code:11000});rows.set(r._id,r);},findOne:async q=>rows.get(q._id)})};
+ const D={collection:()=>({updateOne:async()=>({matchedCount:1}),insertOne:async r=>{if(rows.has(r._id))throw Object.assign(Error('duplicate'),{code:11000});rows.set(r._id,r);},findOne:async q=>rows.get(q._id)})};
  const first=await delivery.claimDocumentDelivery(D,'quotes',doc,actor,req);
  first.record.state='accepted';first.record.receipt={msgId:'receipt',mock:false};first.record.acceptedAt=new Date();
  const replacement={...doc,_id:oid};
@@ -182,3 +184,14 @@ test('historical delivery fingerprint collision cannot transfer accepted receipt
  assert.equal((await delivery.reconcileAcceptedDelivery(D,'quotes',replacement,actor,first.record._id)).status,404);
  assert.equal(rows.size,1);
 });
+
+for(const kind of ['quotes','invoices']){
+ test(kind+' deleted before retention claim cannot dispatch or create receipt',async()=>{
+  const f=await fixture(kind,'success',{id:'owner',role:'pro'},'https://example.test',{removedBeforeClaim:true});
+  assert.equal((await f.send()).status,409);assert.equal(f.calls.length,0);assert.equal(f.ledger.size,0);
+ });
+ test(kind+' uncertain delivery retains document for reconciliation',async()=>{
+  const f=await fixture(kind,'thrown');assert.equal((await f.send()).status,502);
+  assert.equal(f.document.deliveryRetentionRequired,true);assert.equal(f.ledger.size,1);
+ });
+}
