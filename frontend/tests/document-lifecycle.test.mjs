@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
 import * as workflow from '../lib/document-workflow.mjs';
+import * as communication from '../lib/communication-email.mjs';
 import * as clients from '../lib/client-documents.mjs';
 import * as integrity from '../lib/core-integrity.mjs';
 import * as share from '../lib/document-share.mjs';
@@ -29,7 +30,7 @@ async function setup(){
  const helperSource=await readFile(new URL('../lib/api-helpers.js',import.meta.url),'utf8');
  const totalsSource=helperSource.slice(helperSource.indexOf('export function quoteTotals'),helperSource.indexOf('// Haversine distance'));
  const totalsModule=new vm.SourceTextModule(totalsSource,{context});await totalsModule.link(()=>{});await totalsModule.evaluate();
- const deps={'@/lib/review-recovery.mjs':{flushReviewRecovery:async()=>{}},'@/lib/api-helpers':{db:async()=>fixture.db,json:(b,s=200)=>Response.json(b,{status:s}),stripPwd:d=>{const {_id,...rest}=d;return rest;},quoteTotals:totalsModule.namespace.quoteTotals},'@/lib/jwt':{getUserFromRequest:async req=>{const id=req.headers.get('x-fixture-actor');return id==='u'?{id,role:'pro'}:id==='c'||id==='other'?{id,role:'client'}:null;}},'@/lib/document-amounts.mjs':amounts,'@/lib/document-workflow.mjs':workflow,'@/lib/client-documents.mjs':clients,'@/lib/core-integrity.mjs':integrity,'@/lib/document-share.mjs':share,uuid:{v4:randomUUID},'node:crypto':{createHash}};
+ const deps={'@/lib/review-recovery.mjs':{flushReviewRecovery:async()=>{}},'@/lib/api-helpers':{db:async()=>fixture.db,json:(b,s=200)=>Response.json(b,{status:s}),stripPwd:d=>{const {_id,...rest}=d;return rest;},quoteTotals:totalsModule.namespace.quoteTotals},'@/lib/jwt':{getUserFromRequest:async req=>{const id=req.headers.get('x-fixture-actor');return id==='u'?{id,role:'pro'}:id==='c'||id==='other'?{id,role:'client'}:null;}},'@/lib/document-amounts.mjs':amounts,'@/lib/document-workflow.mjs':workflow,'@/lib/communication-email.mjs':communication,'@/lib/client-documents.mjs':clients,'@/lib/core-integrity.mjs':integrity,'@/lib/document-share.mjs':share,uuid:{v4:randomUUID},'node:crypto':{createHash}};
  const cache=new Map();
  async function call(path,method,actor,body,id){
  if(!cache.has(path)){const src=await readFile(new URL('../app/api/'+path+'/route.js',import.meta.url),'utf8');const m=new vm.SourceTextModule(src,{context});await m.link(s=>{const d=deps[s];if(!d)throw Error('Missing mock '+s);return new vm.SyntheticModule(Object.keys(d),function(){for(const [k,v] of Object.entries(d))this.setExport(k,v);},{context});});await m.evaluate();cache.set(path,m.namespace);}
@@ -182,3 +183,5 @@ test('both quote approval routes persist one bound email intent and reject ambig
   await call(route,'POST','c',body,id);assert.deepEqual(data.quotes[0].quoteEmailIntent,intent);
  }
 });
+
+test('first dashboard quote delivery records a recipient-bound email intent once',async()=>{const {call,data}=await setup();const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]});const id=created.body.quote.id;assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,200);const intent=structuredClone(data.quotes[0].communicationEmailIntent);assert.equal(intent.name,'quote-received');assert.equal(intent.userDocumentId,'client-db');await call('pro/documents/deliver','POST','u',{kind:'quotes',id});assert.deepEqual(data.quotes[0].communicationEmailIntent,intent);});

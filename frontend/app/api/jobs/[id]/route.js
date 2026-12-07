@@ -24,12 +24,13 @@ async function change(req,params,deleting=false){
   const {status,proId}=body;
   if(!['accepted','hired','completed','cancelled','open','assigned'].includes(status))return json({error:'invalid status'},400);
   if(['completed','cancelled'].includes(job.status))return json({error:'Job closed'},deleting?400:409);
-  const assigned=proId||job.assignedProId;
-  const pro=assigned?await calendarProfessional(D,assigned):null;
-  if(proId&&(!pro||typeof proId!=='string'))return json({error:'invalid professional'},400);
-  if(assigned&&!pro)return json({error:'Professional identity requires review'},409);
+  if(proId!==undefined&&proId!==null&&(typeof proId!=='string'||!proId.trim()))return json({error:'invalid professional'},400);
   if(status==='completed'&&(!['assigned','accepted','hired','in_progress'].includes(job.status)||!job.assignedProId||(proId&&proId!==job.assignedProId)))return json({error:'Completion requires an existing assigned job'},409);
   if(job.assignedProId&&proId&&proId!==job.assignedProId)return json({error:'Cannot change assigned professional'},409);
+  const assigned=proId||job.assignedProId;
+  const pro=assigned?await calendarProfessional(D,assigned):null;
+  if(proId&&!pro)return json({error:'invalid professional'},400);
+  if(assigned&&!pro)return json({error:'Professional identity requires review'},409);
   if([...HIRE,'assigned'].includes(status)&&!assigned)return json({error:'Professional required'},400);
   if(status==='open'&&assigned)return json({error:'Assigned job cannot be reopened'},409);
   if(status===job.status)return json({ok:true,job:stripPwd(job),alreadyApplied:true});

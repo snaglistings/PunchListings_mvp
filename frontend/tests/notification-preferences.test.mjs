@@ -5,8 +5,9 @@ import {readFile} from 'node:fs/promises';
 import * as prefs from '../lib/notification-preferences.mjs';
 import * as receipts from '../lib/payment-receipt-email.mjs';
 import * as templates from '../lib/transactional-templates.mjs';
-test('all 20 templates render only HTTPS same-origin links and escape supplied names',()=>{
- assert.equal(Object.keys(templates.templates).length,20);
+test('all 22 templates render only HTTPS same-origin links and escape supplied names',()=>{
+ assert.equal(Object.keys(templates.templates).length,22);
+ for(const name of ['job-hired','job-cancelled','appointment-confirmed','appointment-reminder','job-completed','review-request','quote-received','job-match','new-message'])assert.ok(Object.hasOwn(templates.templates,name));
  for(const name of Object.keys(templates.templates)){
   const m=templates.renderTemplate(name,{firstName:'<script>',path:'/account'},'https://example.test');
   assert.ok(m.subject&&m.text.includes('https://example.test/account'));

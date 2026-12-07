@@ -14,6 +14,7 @@ import * as verification from '../lib/account-verification.mjs';
 import * as chat from '../lib/chat-security.mjs';
 import * as schedule from '../lib/schedule-security.mjs';
 import * as lifecycle from '../lib/lifecycle-email.mjs';
+import * as communication from '../lib/communication-email.mjs';
 
 async function route(path,actor,records={},options={}){
  const writes=[];
@@ -35,6 +36,7 @@ async function route(path,actor,records={},options={}){
  '@/lib/chat-security.mjs':chat,
  '@/lib/schedule-security.mjs':schedule,
  '@/lib/lifecycle-email.mjs':lifecycle,
+ '@/lib/communication-email.mjs':communication,
  '@/lib/chat-events':{broadcastToRoom:()=>{},chatEmitter:{on(){},off(){}}},
  '@/lib/zips':{ZIPS:{'30301':{lat:33.75,lng:-84.39}}},
  '@/lib/trade-catalog.mjs':catalog,
@@ -285,3 +287,5 @@ test('job mutations reject duplicate job and professional identity and persist c
  for(const bad of [{...records,jobs:[...records.jobs,{id:'j',clientId:'other'}]},{...records,pro_profiles:[...records.pro_profiles,{id:'p',userId:'other'}]}]){const x=await route('jobs/[id]',actor,bad);assert.ok([404,409].includes((await x.api.PATCH(req({status:'completed'}),params('j'))).status));assert.equal(x.writes.length,0);}
  const good=await route('jobs/[id]',actor,records);assert.equal((await good.api.PATCH(req({status:'completed'}),params('j'))).status,200);const write=good.writes[0];assert.equal(write[1]._id,'jobs-0');assert.equal(write[2].$set.status,'completed');assert.deepEqual(write[2].$set.lifecycleEmailIntent.names,['job-completed','review-request']);assert.equal(write[2].$set.lifecycleEmailIntent.proDocumentId,'pro_profiles-0');
 });
+
+test('authenticated chat send persists exact email intent without exposing it in the message',async()=>{const records={users:[{id:'a',role:'client'},{id:'b',role:'pro'}],chat_rooms:[{id:'r',participants:['a','b'],leadId:null}]};const x=await route('chat/messages',{id:'a',role:'client'},records);const r=await x.api.POST(req({roomId:'r',senderId:'a',text:'fixture'}));assert.equal(r.status,200);assert.equal(r.body.message.communicationEmailIntent,undefined);const m=x.writes.find(w=>w[0]==='chat_messages')[1];assert.equal(m.communicationEmailIntent.userDocumentId,'users-1');assert.equal(m.communicationEmailIntent.roomDocumentId,'chat_rooms-0');});
