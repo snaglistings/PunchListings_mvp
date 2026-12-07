@@ -35,3 +35,12 @@ test('all durable notification scopes have claim, lease and source recovery inde
 test('lead publication outbox indexes retain deterministic delivery history',()=>{const s=STAGING_COLLECTION_SPECS;for(const name of ['lead_outbox_pending','lead_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===name));assert.ok(s.leads.indexes.some(i=>i.options.name==='lead_email_recovery'));});
 
 test('photo request durable outbox and recovery indexes exist',()=>{const s=STAGING_COLLECTION_SPECS;for(const n of ['photo_outbox_pending','photo_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===n));assert.ok(s.leads.indexes.some(i=>i.options.name==='photo_email_recovery'));});
+
+test('OAuth ephemeral state and rate indexes expire; account, referral and business evidence do not',()=>{
+ const s=STAGING_COLLECTION_SPECS;
+ for(const name of ['google_oauth_states','google_oauth_start_limits'])assert.ok(s[name].indexes.some(i=>i.key.expiresAt===1&&i.options.expireAfterSeconds===0));
+ for(const name of ['google_auth_identities','google_registration_referrals','google_business_associations'])assert.ok(s[name].indexes.every(i=>!Object.hasOwn(i.options,'expireAfterSeconds')));
+ assert.ok(s.google_auth_identities.indexes.some(i=>i.key.userId===1&&i.options.unique===true));
+ assert.ok(s.google_business_associations.indexes.some(i=>i.key.profileId===1&&i.options.unique===true));
+ assert.ok(s.google_registration_referrals.indexes.some(i=>i.options.name==='google_registration_referral_recovery'));
+});
