@@ -48,7 +48,8 @@ export default function PostJobPage() {
   const [selectedSvcId, setSelectedSvcId] = useState('');
   const [skillIds, setSkillIds] = useState([]);
   const [skills, setSkills] = useState([]);
-  const [skillsReady, setSkillsReady] = useState(false);
+  const [loadedSkillTrade, setLoadedSkillTrade] = useState('');
+  const skillsReady = !!selectedSvcId && loadedSkillTrade === selectedSvcId;
   const [aiConsent, setAiConsent] = useState(false);
   const [budget, setBudget]     = useState('');
   const [timing, setTiming]     = useState('Flexible');
@@ -77,11 +78,11 @@ export default function PostJobPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setSkills([]); setSkillsReady(false);
+    setSkills([]); setLoadedSkillTrade('');
     if (!selectedSvcId) return () => controller.abort();
     fetch('/api/skills?serviceId='+encodeURIComponent(selectedSvcId), {signal:controller.signal})
       .then(r => {if(!r.ok) throw Error('Skills unavailable'); return r.json();})
-      .then(rows => {if(controller.signal.aborted || !Array.isArray(rows)) return; setSkills(rows); setSkillsReady(true); setSkillIds(prev=>prev.filter(id=>rows.some(s=>s.id===id)));})
+      .then(rows => {if(controller.signal.aborted || !Array.isArray(rows)) return; setSkills(rows); setLoadedSkillTrade(selectedSvcId); setSkillIds(prev=>prev.filter(id=>rows.some(s=>s.id===id)));})
       .catch(()=>{});
     return () => controller.abort();
   },[selectedSvcId]);
@@ -283,7 +284,7 @@ export default function PostJobPage() {
                 </Select>
               </div>
 
-              {selectedSvcId && <div><Label className="font-semibold mb-1.5 block">Required skills (review and confirm)</Label>{!skillsReady ? <p className="text-sm text-muted-foreground">Skills unavailable or loading.</p> : skills.map(s=><label key={s.id} className="flex items-center gap-2 text-sm py-1"><Checkbox checked={skillIds.includes(s.id)} onCheckedChange={v=>setSkillIds(prev=>v===true?[...new Set([...prev,s.id])]:prev.filter(id=>id!==s.id))}/>{s.name}</label>)}</div>}
+              {selectedSvcId && <div><Label className="font-semibold mb-1.5 block">Required skills (review and confirm)</Label>{!skillsReady ? <p className="text-sm text-muted-foreground">Skills unavailable or loading.</p> : skills.map(s=><label key={s.id} className="flex items-center gap-2 text-sm py-1"><Checkbox data-testid={'job-skill-'+s.id} checked={skillIds.includes(s.id)} onCheckedChange={v=>setSkillIds(prev=>v===true?[...new Set([...prev,s.id])]:prev.filter(id=>id!==s.id))}/>{s.name}</label>)}</div>}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label className="font-semibold mb-1.5 block">Your budget (optional)</Label>
