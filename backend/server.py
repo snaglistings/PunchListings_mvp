@@ -127,7 +127,10 @@ async def classify_job(request: Request):
         try: body=await request.json()
         except ValueError: return reply({"error":"Invalid request"},400)
         if not isinstance(body,dict): return reply({"error":"Invalid request"},400)
-        result=await classify(D,actor,body.get("description"),body.get("consent"))
+        description=body.get("description")
+        if not isinstance(description,str) or not description.strip() or len(description)>4000:
+            return reply({"error":"Provide a non-empty job description of at most 4000 characters","code":"AI_INVALID_DESCRIPTION"},400)
+        result=await classify(D,actor,description,body.get("consent"))
         if not await current_native_account(D,user): return reply({"error":"authentication required"},401)
         return reply(result,200)
     except ClassificationError as e:
