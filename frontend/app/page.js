@@ -119,32 +119,33 @@ export default function HomePage() {
   }, [aiMode]);
 
   const classifyJob = async () => {
-    if (!aiDesc.trim()) { toast.error('Describe your job first'); return; }
+    if (!aiDesc.trim() || aiLoading) return;
+    if (!window.confirm('Send this non-identifying job description to Groq for trade suggestions? Remove names, addresses, contact details and secrets first.')) return;
     setAiLoading(true);
     setAiMatch(null);
     try {
       const res = await fetch('/api/classify-job', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ description: aiDesc })
+        body: JSON.stringify({ description: aiDesc, consent: true })
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Classification failed');
       // Find matching service by slug
-      const matched = services.find(s => s.slug === data.industry || s.id === data.industry);
+      const matched = services.find(s => s.id === data.tradeId);
       if (matched) {
         setServiceId(matched.id);
         setAiMatch(matched);
         // Store full enrichment data for the modal
         setAiPrefill({
           serviceId: matched.id,
-          budget: data.budget,
+          budget: '',
           timing: data.timing,
-          details: data.details,
+          details: aiDesc,
           followUp: data.followUp || null,
         });
         setAiMode(false);
-        toast.success(`Matched: ${matched.name}`, { description: `Budget: ${data.budget} · Timing: ${data.timing}` });
+        toast.success(`Matched: ${matched.name}`, { description: 'Review the suggested trade before continuing.' });
       } else {
         toast.error('Could not match a service industry. Try selecting manually.');
       }
@@ -209,7 +210,7 @@ export default function HomePage() {
                     ref={aiInputRef}
                     value={aiDesc}
                     onChange={e => setAiDesc(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && !aiLoading && classifyJob()}
+                    
                     placeholder="Describe your problem… e.g. my AC stopped working, basement flooded, need kitchen tiles replaced"
                     className="flex-1 bg-transparent border-0 outline-none text-foreground text-sm placeholder:text-muted-foreground px-2 py-2 min-w-0"
                     data-testid="ai-describe-input"
@@ -220,7 +221,7 @@ export default function HomePage() {
                     className="btn-primary rounded-xl px-4 h-9 text-sm font-semibold shrink-0"
                     data-testid="ai-classify-btn"
                   >
-                    {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CornerDownLeft className="h-3.5 w-3.5 mr-1.5" />Match service</>}
+                    {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CornerDownLeft className="h-3.5 w-3.5 mr-1.5" />Send to Groq</>}
                   </Button>
                   <Button variant="ghost" size="icon" onClick={() => { setAiMode(false); setAiDesc(''); }} className="shrink-0 h-9 w-9 text-muted-foreground hover:text-foreground">
                     <X className="h-4 w-4" />
