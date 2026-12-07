@@ -99,15 +99,16 @@ export async function DELETE(req, { params }) {
     const admin = await requireAdminOrSubAdmin(req, D);
     if (!admin) return json({ error: 'forbidden' }, 403);
     const { id } = await params;
+    if(!validLandingMediaId(id))return json({error:'Media not found'},404);
     const collection = D.collection(LANDING_MEDIA_COLLECTION);
     const media = await collection.findOne({ id });
     if (!media) return json({ error: 'Media not found' }, 404);
-    if(!media._id||media.uploadPending||media.deletePending||media.replacePending||!validLandingAsset(media,id)||await collection.findOne({id,_id:{$ne:media._id}})||await collection.findOne({storageKey:media.storageKey,_id:{$ne:media._id}}))return json({error:'Media requires reconciliation'},409);
+    if(!media._id||media.uploadPending||media.deletePending||media.replacePending||media.retainedReplacementObject||!validLandingAsset(media,id)||await collection.findOne({id,_id:{$ne:media._id}})||await collection.findOne({storageKey:media.storageKey,_id:{$ne:media._id}}))return json({error:'Media requires reconciliation'},409);
 
     const storage = getLandingMediaStorage();
     // Claim this exact revision before touching storage; failed/ambiguous removal retains evidence.
     const claimedAt=new Date();
-    const guard={_id:media._id,id,storageKey:media.storageKey,updatedAt:media.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null};
+    const guard={_id:media._id,id,storageKey:media.storageKey,updatedAt:media.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null,retainedReplacementObject:null};
     const claimed=await collection.updateOne(guard,{$set:{deletePending:claimedAt,isActive:false,updatedAt:claimedAt}});
     if(claimed.matchedCount!==1)return json({error:'Media changed; reload'},409);
     const deleted = await storage.delete(media.storageKey, { ignoreNotFound: true });
