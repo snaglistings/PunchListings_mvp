@@ -127,6 +127,7 @@ export async function PATCH(req, { params }) {
     const pro=await ownedProfile(D,actor,id);
     if(!pro||pro.id!==id)return json({error:'forbidden'},403);
     if(pro.taxonomyVersion===1)return json({error:'Use canonical Trades & Skills editor'},409);
+    if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid profile update'},400);
     const patch = {};
 
     // ── industryId ───────────────────────────────────────────────────────
@@ -134,6 +135,7 @@ export async function PATCH(req, { params }) {
       if (body.industryId === null) {
         patch.industryId = null;
       } else {
+        if(typeof body.industryId!=='string'||!body.industryId.trim())return json({error:'Invalid industry'},422);
         const cat = await D.collection('industries').findOne({ id: body.industryId });
         if (!cat) return json({ error: `industry '${body.industryId}' not found` }, 422);
         patch.industryId = cat.id;
@@ -142,7 +144,7 @@ export async function PATCH(req, { params }) {
 
     // ── skillIds ─────────────────────────────────────────────────────────
     if ('skillIds' in body) {
-      if (!Array.isArray(body.skillIds)) return json({ error: 'skillIds must be an array' }, 422);
+      if (!Array.isArray(body.skillIds)||body.skillIds.length>100||new Set(body.skillIds).size!==body.skillIds.length||body.skillIds.some(s=>typeof s!=='string'||!s.trim()||s.length>255)) return json({ error: 'Invalid skill identifiers' }, 422);
 
       // Validate all IDs exist
       if (body.skillIds.length) {
@@ -155,26 +157,20 @@ export async function PATCH(req, { params }) {
 
       patch.skillIds = body.skillIds;
 
-      // Sync pro_skills join collection
-      await D.collection('pro_skills').deleteMany({ proId: id });
-      if (body.skillIds.length) {
-        await D.collection('pro_skills').insertMany(
-          body.skillIds.map((skillId) => ({
-            id: require('crypto').randomUUID(),
-            proId: id,
-            skillId,
-            createdAt: new Date(),
-          }))
-        );
-      }
+
     }
 
     if (!Object.keys(patch).length) return json({ error: 'no valid fields to update (accepted: industryId, skillIds)' }, 422);
 
     patch.updatedAt = new Date();
     const exact=exactProfileFilter(pro);
-    const saved=await D.collection('pro_profiles').updateOne(exact, { $set: patch });
-    if(saved.matchedCount!==1)return json({error:'Profile changed; reload and retry'},409);
+    // No standalone fallback: either the profile, original join journal and
+    // replacement joins commit together, or the transaction rolls back.
+    try{
+      const {withGoogleRegistrationTransaction}=await import('@/lib/mongodb');
+      const {writeLegacyQualifications}=await import('@/lib/legacy-skill-write.mjs');
+      await withGoogleRegistrationTransaction(D,session=>writeLegacyQualifications(D,session,pro,patch));
+    }catch{return json({error:'Legacy qualification change requires transactional reconciliation; use canonical editor or reload'},409);}
     const updated=await D.collection('pro_profiles').findOne(exact);
     if(!updated)return json({error:'Profile changed; reload and retry'},409);
     const [industry, skills] = await Promise.all([
