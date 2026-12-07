@@ -8,8 +8,9 @@ import { isBuildPhase, legacyMigrationAllowed } from './build-safety.mjs';
  *
  * We run the migration runner IN-PROCESS rather than POSTing to /api/migrate:
  * that endpoint is admin-only, so an unauthenticated internal self-call would
- * just 403. The runner is idempotent (tracked by the `migrations` collection),
- * so running it on every cold start is safe.
+ * just 403. Legacy migrations can rewrite or delete catalog records. The runner is
+ * therefore restricted to the confirmed disposable database, not original or
+ * managed runtime data; migration markers alone do not make it safe.
  */
 import { db } from '@/lib/api-helpers';
 import { runMigrations } from '@/app/api/migrate/route';
