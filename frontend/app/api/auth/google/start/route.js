@@ -5,5 +5,5 @@ import {createGoogleLoginHandlers} from '@/lib/google-login-handlers.mjs';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function POST(req){
-  return createGoogleLoginHandlers({getDb:db,getSessionUser,issueCookies:user=>buildAuthCookies(signAccessToken(user),signRefreshToken(user))}).start(req);
+  return createGoogleLoginHandlers({getDb:db,getSessionUser,issueCookies:user=>buildAuthCookies(signAccessToken(user,{bindRecord:true}),signRefreshToken(user,{bindRecord:true}))}).start(req);
 }
