@@ -43,10 +43,14 @@ def test_disabled_or_unconsented_never_calls_db_or_provider():
 def test_isolated_mongo_quota_and_mock_provider():
     from motor.motor_asyncio import AsyncIOMotorClient
     async def exercise():
-        assert os.environ.get("GITHUB_ACTIONS")=="true"
+        from groq_live_qualification import check_environment
+        check_environment(os.environ)
         assert os.environ["GROQ_TEST_MONGO_URI"]=="mongodb://127.0.0.1:27017"
         client=AsyncIOMotorClient("mongodb://127.0.0.1:27017",serverSelectionTimeoutMS=3000)
         db=client["groq_qualification_disposable"]
+        if await db.list_collection_names():
+            client.close()
+            raise RuntimeError("Fresh disposable database required")
         await db["services"].insert_many(TRADES)
         await db["skills"].insert_many(SKILLS)
         calls=[]
@@ -82,11 +86,14 @@ def test_isolated_mongo_quota_and_mock_provider():
             assert "leads" not in await db.list_collection_names()
             # Concurrent reservations on a distinct date cannot exceed either bound.
             moment=datetime(2020,1,1,tzinfo=timezone.utc)
-            cfg={"minute":3,"daily":3,"global_daily":3}
+            cfg={"minute":20,"daily":20,"global_daily":20,"max_attempt_cost_microusd":1000,"daily_budget_microusd":3500}
             async def attempt():
                 try: await g.reserve(db,ACTOR,cfg,now=moment); return True
                 except g.ClassificationError: return False
             assert sum(await asyncio.gather(*(attempt() for _ in range(20))))==3
+            reserved=await db[g.COLLECTION].find_one({"_id":"2020-01-01:global"})
+            assert reserved["attempts"]==3 and reserved["reserved_cost_microusd"]==3000
+            assert await attempt() is False
         finally:
             await client.drop_database("groq_qualification_disposable")
             client.close()
