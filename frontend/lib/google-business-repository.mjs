@@ -1,9 +1,10 @@
+import {sameAccountRecordId as same} from './session-record-binding.mjs';
 // Server-side durable association repository; no Google requests or token storage.
 // Only a qualified server-owned verifier may provide Google ownership evidence.
 import {randomUUID,createHash} from 'node:crypto';
 const deny=()=>{throw Error('GOOGLE_BUSINESS_ASSOCIATION_REJECTED');};
 const valid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,255}$/.test(v);
-const same=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+
 const key=id=>'google-business:'+createHash('sha256').update(id).digest('hex');
 const collection='google_business_associations';
 export function googleBusinessStorageApproved(env=process.env){
