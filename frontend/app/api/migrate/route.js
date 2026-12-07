@@ -1,4 +1,4 @@
-import { assertRuntime } from '@/lib/build-safety.mjs';
+import { assertRuntime, legacyMigrationAllowed } from '@/lib/build-safety.mjs';
 import {updateMigratedProfile} from '@/lib/profile-migration.mjs';
 /**
  * POST /api/migrate
@@ -668,6 +668,7 @@ const MIGRATIONS = [
  */
 export async function runMigrations(D) {
   assertRuntime('Database migrations');
+  if(!legacyMigrationAllowed(process.env,D?.databaseName))throw Error('Legacy migrations require a confirmed disposable database');
   const results = [];
   for (const migration of MIGRATIONS) {
     const already = await D.collection('migrations').findOne({ name: migration.name });
@@ -688,10 +689,10 @@ export async function runMigrations(D) {
 
 export async function POST(req) {
   try {
+    if(!legacyMigrationAllowed(process.env))return json({error:'Legacy migrations require a separately approved migration procedure'},409);
     const D = await db();
     const user = await getUserFromRequest(req, D);
     if (!user || user.role !== 'admin') return json({ error: 'admin only' }, 403);
-    if(['staging','production'].includes(process.env.APP_ENV))return json({error:'Managed migrations require a separately approved migration procedure'},409);
     const results = await runMigrations(D);
     return json({ ok: true, results });
   } catch (err) {
