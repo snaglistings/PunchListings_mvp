@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import jwt from 'jsonwebtoken';
+import {uniqueIdentity} from '../lib/document-workflow.mjs';
 async function load(path,deps,extra={}){
  const context=vm.createContext({URL,Response,Date,Buffer,process:{env:{JWT_SECRET:'fixture-only-secret'}},...extra});
  const m=new vm.SourceTextModule(await readFile(new URL('../'+path,import.meta.url),'utf8'),{context});
@@ -33,7 +34,7 @@ test('signed preview token expires after five minutes and cannot authenticate or
  const request={headers:{get:k=>k.toLowerCase()==='authorization'?'Bearer '+token:null},json:async()=>({refreshToken:token})};
  const db={collection:()=>{throw Error('preview must not query account');}};
  assert.equal(await auth.getSessionUser(request,db),null);assert.equal(await auth.getUserFromRequest(request,db),null);
- const refresh=await load('app/api/auth/refresh/route.js',{'@/lib/api-helpers':{db:async()=>db},'@/lib/jwt':{verifyToken:auth.verifyToken,signAccessToken:auth.signAccessToken,buildAuthCookies:auth.buildAuthCookies},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}}});
+ const refresh=await load('app/api/auth/refresh/route.js',{'@/lib/api-helpers':{db:async()=>{throw Error('preview must not acquire database');}},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/jwt':{verifyToken:auth.verifyToken,signAccessToken:auth.signAccessToken,buildAuthCookies:auth.buildAuthCookies},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}}});
  assert.equal((await refresh.POST(request)).status,401);
 });
 test('CSV neutralizes formula prefixes and JSON excludes private fields',async()=>{
