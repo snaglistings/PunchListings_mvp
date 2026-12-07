@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { safePortfolioImages } from '@/lib/profile-media-safety.mjs';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,13 +9,16 @@ import { Button } from '@/components/ui/button';
 export default function PortfolioGallery({ images = [], alt = 'Portfolio image' }) {
   const [openIdx, setOpenIdx] = useState(-1);
   const [mounted, setMounted] = useState(false);
+  const visibleImages = useMemo(() => safePortfolioImages(images), [images]);
+  const activeImage = visibleImages[openIdx];
+  useEffect(() => { if (openIdx !== -1 && !activeImage) setOpenIdx(-1); }, [openIdx, activeImage]);
 
   useEffect(() => { setMounted(true); }, []);
 
   const open = useCallback((i) => setOpenIdx(i), []);
   const close = useCallback(() => setOpenIdx(-1), []);
-  const next = useCallback(() => setOpenIdx((i) => (i + 1) % images.length), [images.length]);
-  const prev = useCallback(() => setOpenIdx((i) => (i - 1 + images.length) % images.length), [images.length]);
+  const next = useCallback(() => setOpenIdx((i) => visibleImages.length ? (i + 1) % visibleImages.length : -1), [visibleImages.length]);
+  const prev = useCallback(() => setOpenIdx((i) => visibleImages.length ? (i - 1 + visibleImages.length) % visibleImages.length : -1), [visibleImages.length]);
 
   useEffect(() => {
     if (openIdx === -1) return;
@@ -41,16 +45,16 @@ export default function PortfolioGallery({ images = [], alt = 'Portfolio image' 
     };
   }, [openIdx, close, next, prev]);
 
-  if (!images.length) {
-    return <p className="text-sm text-muted-foreground">No portfolio images yet.</p>;
+  if (!visibleImages.length) {
+    return <p className="text-sm text-muted-foreground">No locally renderable portfolio images.</p>;
   }
 
   return (
     <>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3" data-testid="portfolio-gallery">
-        {images.map((url, i) => (
+        {visibleImages.map((url, i) => (
           <button
-            key={url}
+            key={`${i}-${url}`}
             onClick={() => open(i)}
             className="group relative aspect-square overflow-hidden rounded-xl bg-muted focus:outline-none focus:ring-2 focus:ring-primary"
             data-testid={`portfolio-thumb-${i}`}
@@ -60,7 +64,7 @@ export default function PortfolioGallery({ images = [], alt = 'Portfolio image' 
               alt={`${alt} ${i + 1}`}
               loading="lazy"
               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-              onError={(e) => { e.currentTarget.src = 'https://images.unsplash.com/photo-1505691938895-1758d7feb511?w=600&q=80'; }}
+              onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-2 text-[10px] text-white font-medium">
               View larger
@@ -69,7 +73,7 @@ export default function PortfolioGallery({ images = [], alt = 'Portfolio image' 
         ))}
       </div>
 
-      {openIdx !== -1 && mounted && createPortal((
+      {activeImage && mounted && createPortal((
         <div
           className="fixed inset-0 z-[200] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={close}
@@ -107,20 +111,19 @@ export default function PortfolioGallery({ images = [], alt = 'Portfolio image' 
 
           <div className="max-w-5xl w-full max-h-[85vh] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
             <img
-              src={images[openIdx]}
+              src={activeImage}
               alt={`${alt} ${openIdx + 1}`}
               className="max-h-[80vh] w-auto rounded-xl shadow-2xl object-contain"
             />
             <div className="mt-3 flex items-center gap-3 text-white/90 text-sm">
-              <span className="tabular-nums">{openIdx + 1} / {images.length}</span>
+              <span className="tabular-nums">{openIdx + 1} / {visibleImages.length}</span>
               <a
-                href={images[openIdx]}
-                target="_blank"
+                href={activeImage}
                 rel="noopener noreferrer"
                 download
                 className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
               >
-                <Download className="h-3 w-3" /> Open original
+                <Download className="h-3 w-3" /> Download image
               </a>
             </div>
           </div>
