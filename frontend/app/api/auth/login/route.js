@@ -18,7 +18,10 @@ const DUMMY_HASH = '$2a$10$abcdefghijklmnopqrstuv0123456789AbCdEfGhIjKlMnOpQrSt'
 export async function POST(req) {
   try {
     const body = await req.json().catch(()=>null);
-    if(!body||typeof body.email!=='string'||typeof body.password!=='string'||!body.email.trim()||!body.password)return NextResponse.json({error:'Email and password required'},{status:400});
+    if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.email!=='string'||typeof body.password!=='string'||!body.email.trim()||!body.password)return NextResponse.json({error:'Email and password required'},{status:400});
+    // Validate the optional role before database, lockout or password work.
+    // Omitted role remains supported for existing clients.
+    if(Object.hasOwn(body,'role')&&!['client','pro','admin','subAdmin','moderator'].includes(body.role))return NextResponse.json({error:'Invalid account role'},{status:400});
     const { email, password, role } = body || {};
     const D = await db();
     await ensureAuthIndexes(D);
