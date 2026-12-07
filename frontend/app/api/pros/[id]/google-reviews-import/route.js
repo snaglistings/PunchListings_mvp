@@ -3,44 +3,21 @@ import {ownsPro} from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
-async function fetchGoogleReviews(placeId, apiKey) {
-  const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${encodeURIComponent(placeId)}&fields=reviews,rating,user_ratings_total&key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('google api request failed');
-  const data = await res.json();
-  if (data.status !== 'OK') throw new Error(data.error_message || data.status || 'google api error');
-  return (data.result?.reviews || []).map((r) => ({
-    author_name: r.author_name,
-    rating: r.rating,
-    text: r.text,
-    profile_photo_url: r.profile_photo_url || '',
-    time_relative: r.relative_time_description || ''
-  }));
-}
+import { fetchPlacesReviews, PlacesError } from '@/lib/google-places-provider.mjs';
 
 export async function POST(req, { params }) {
   try {
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
-    const placeId = (body.placeId || '').toString().trim();
+    const placeId = typeof body?.placeId === 'string' ? body.placeId.trim() : '';
 
     const D = await db();
     const pro = await D.collection('pro_profiles').findOne({ id });
     if (!ownsPro(await getUserFromRequest(req,D),pro)) return json({ error: 'not found' }, 404);
 
-    const apiKey = process.env.GOOGLE_PLACES_API_KEY || '';
-    let mocked = false;
-    let reviews = [];
-
-    if (apiKey && placeId) {
-      try {
-        reviews = await fetchGoogleReviews(placeId, apiKey);
-      } catch (err) {
-        return json({ error: 'Google API error: ' + err.message }, 502);
-      }
-    } else {
-      return json({ error: 'Google review import is not configured or place ID is missing' }, 503);
-    }
+    const { mocked, reviews } = await fetchPlacesReviews(placeId);
+    // A mock is a preview only: synthetic reviews must never enter the review ledger.
+    if (mocked) return json({ ok: true, imported: 0, mocked: true, message: 'Synthetic preview only; no reviews saved' });
 
     if (!reviews.length) return json({ ok: true, imported: 0, mocked, message: 'No reviews returned for that place' });
 
@@ -52,12 +29,13 @@ export async function POST(req, { params }) {
     for (const r of reviews) {
       const key = `${r.author_name}|${(r.text || '').slice(0, 60)}`;
       if (seen.has(key)) continue;
+      seen.add(key);
       docs.push({
         id: uuidv4(),
         proId: id,
         authorId: null,
         author: r.author_name,
-        rating: Number(r.rating) || 5,
+        rating: r.rating,
         comment: r.text || '',
         source: 'google',
         googleProfilePhotoUrl: r.profile_photo_url || '',
@@ -77,7 +55,8 @@ export async function POST(req, { params }) {
 
     return json({ ok: true, imported: docs.length, totalReviews: all.length, newAvgRating: Math.round(avg * 10) / 10, mocked });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    if (err instanceof PlacesError) return json({ error: 'Google review import unavailable', code: err.code }, err.status);
+    return json({ error: 'Google review import unavailable' }, 500);
   }
 }
 
