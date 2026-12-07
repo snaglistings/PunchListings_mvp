@@ -1,3 +1,4 @@
+import {accountRecordBinding,sameAccountRecordId} from '@/lib/session-record-binding.mjs';
 import {db,json} from '@/lib/api-helpers';
 import {extractToken,getSessionUser} from '@/lib/jwt';
 import {currentPolicies,acceptanceStatus,acceptancePatch,archivePolicies,hasCurrentAcceptance,acceptanceEvidenceToPreserve,POLICY_FIELDS} from '@/lib/legal-policies.mjs';
@@ -15,8 +16,8 @@ export async function GET(req){
 // Compatibility endpoint for explicit, voluntary acceptance; never a login gate.
 export async function POST(req){
  try{
-  const D=await db(),user=await getSessionUser(req,D);
-  if(!user)return json({error:'Sign in to accept policies'},401);
+  const D=await db(),user=await getSessionUser(req,D,{includeRecordId:true});
+  if(!user||!accountRecordBinding(user))return json({error:'Sign in to accept policies'},401);
   const body=await req.json().catch(()=>null),policies=await currentPolicies(D);
   const patch=acceptancePatch(body?.agreements,policies);
   if(!patch)return json({error:'Policies changed or acceptance is incomplete. Review all three again.'},409);
@@ -28,14 +29,14 @@ export async function POST(req){
   ];
   // Compare-and-set all previous fields. A concurrent acceptance cannot replace
   // the originals before this same atomic write has preserved their exact data.
-  const filter={id:user.id,tokenVersion:user.tokenVersion??null};
+  const filter={_id:user._id,id:user.id,email:user.email,role:user.role,status:user.status??null,tokenVersion:user.tokenVersion??null};
   for(const field of Object.values(POLICY_FIELDS)){
    filter[field]=Object.hasOwn(user,field)?{$eq:user[field]}:{$exists:false};
   }
   const result=await D.collection('users').updateOne(filter,{$set:patch,$push:{policyAcceptanceHistory:{$each:history}}});
   if(!result.matchedCount){
-   const latest=await getSessionUser(req,D);
-   if(latest&&hasCurrentAcceptance(latest,await currentPolicies(D)))return json({ok:true});
+   const latest=await getSessionUser(req,D,{includeRecordId:true});
+   if(latest&&sameAccountRecordId(latest._id,user._id)&&hasCurrentAcceptance(latest,await currentPolicies(D)))return json({ok:true});
    return json({error:'Session or policies changed. Reload and retry.'},409);
   }
   return json({ok:true});
