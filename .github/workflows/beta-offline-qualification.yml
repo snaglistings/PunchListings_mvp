@@ -116,6 +116,31 @@ jobs:
       - name: Remove only the disposable replica container
         if: always()
         run: docker rm -f pl-beta-auth-mongo || true
+  offline-operator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund
+      - name: Start dedicated offline Mongo
+        run: |
+          docker run -d --rm --name pl-beta-offline-operator --network host mongo:7.0 mongod --bind_ip 127.0.0.1 --port 42491
+          for attempt in $(seq 1 45); do
+            if docker exec pl-beta-offline-operator mongosh --quiet --port 42491 --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -qx 1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Actual offline media and historical reconciliation commands
+        working-directory: frontend
+        run: env -i PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS=true OFFLINE_OPERATOR_DISPOSABLE=true node tests/offline-operator-disposable.integration.mjs
+      - name: Remove dedicated offline Mongo
+        if: always()
+        run: docker rm -f pl-beta-offline-operator || true
   acceptance:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
