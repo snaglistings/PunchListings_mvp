@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {placesConfig,fetchPlacesReviews,normalizeReviews,PlacesError,mockPlacesLocation} from '../lib/google-places-provider.mjs';
-const live={APP_ENV:'production',GOOGLE_PLACES_MODE:'live',GOOGLE_PLACES_ENABLED:'true',GOOGLE_PLACES_LIVE_APPROVED:'true',GOOGLE_PLACES_KEY_RESTRICTIONS_CONFIRMED:'true',GOOGLE_PLACES_API_KEY:'synthetic-not-a-secret'};
+const live={APP_ENV:'production',GOOGLE_PLACES_MODE:'live',GOOGLE_PLACES_ENABLED:'true',GOOGLE_PLACES_LIVE_APPROVED:'true',GOOGLE_PLACES_KEY_RESTRICTIONS_CONFIRMED:'true',GOOGLE_PLACES_API_KEY:'synthetic-not-a-secret',GOOGLE_PLACES_BUDGET_BOUND_APPROVED:'true',GOOGLE_PLACES_MAX_ATTEMPTS_DAILY:'5',GOOGLE_PLACES_MAX_ATTEMPT_COST_MICROUSD:'100',GOOGLE_PLACES_DAILY_BUDGET_MICROUSD:'500'};
 const mock={APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',GOOGLE_PLACES_MODE:'mock',GOOGLE_PLACES_ENABLED:'false',GOOGLE_PLACES_LIVE_APPROVED:'false'};
+const ledger=(allowed=true)=>({collection:()=>({listIndexes:()=>({toArray:async()=>[{name:'places_usage_day_review',key:{day:1}}]}),updateOne:async(query,update)=>({modifiedCount:update.$inc?(allowed?1:0):0})})});
 const forbidden=()=>{throw new Error('unexpected network or database write');};
 test('disabled and invalid configurations fail before dispatch, even with a key',async()=>{
   for(const env of [{},{GOOGLE_PLACES_API_KEY:live.GOOGLE_PLACES_API_KEY},...[
@@ -25,7 +26,7 @@ test('mock only works in explicitly confirmed isolated environment, never dispat
 });
 test('only fixed legacy details endpoint and reviews field, no redirects or retries',async()=>{
   let calls=0;
-  const result=await fetchPlacesReviews('fixture',{env:live,reserveAttempt:async()=>true,fetchImpl:async(url,options)=>{
+  const result=await fetchPlacesReviews('fixture',{env:live,D:ledger(),fetchImpl:async(url,options)=>{
     calls++;assert.equal(url.origin,'https://maps.googleapis.com');
     assert.equal(url.pathname,'/maps/api/place/details/json');
     assert.equal(url.searchParams.get('fields'),'reviews');
@@ -43,7 +44,7 @@ test('invalid IDs and malformed review responses are rejected, not converted to 
 });
 test('transport and provider errors are sanitized and never retried',async()=>{
   for(const handler of [()=>{throw new Error(live.GOOGLE_PLACES_API_KEY);},()=>({ok:false}),()=>({ok:true,json:async()=>({status:'REQUEST_DENIED',error_message:live.GOOGLE_PLACES_API_KEY})})]){
-    let calls=0;await assert.rejects(fetchPlacesReviews('fixture',{env:live,reserveAttempt:async()=>true,fetchImpl:async()=>{calls++;return handler();}}),e=>e.code==='PLACES_UNAVAILABLE'&&!String(e).includes(live.GOOGLE_PLACES_API_KEY));
+    let calls=0;await assert.rejects(fetchPlacesReviews('fixture',{env:live,D:ledger(),fetchImpl:async()=>{calls++;return handler();}}),e=>e.code==='PLACES_UNAVAILABLE'&&!String(e).includes(live.GOOGLE_PLACES_API_KEY));
     assert.equal(calls,1);
   }
 });
@@ -76,9 +77,9 @@ test('offline location fixture is synthetic and rejects live or staging executio
   assert.throws(()=>mockPlacesLocation('',mock),e=>e.code==='PLACES_INVALID_QUERY');
 });
 test('live transport fails closed without successful usage reservation',async()=>{
-  for(const [reserveAttempt,code] of [[undefined,'PLACES_USAGE_UNQUALIFIED'],[async()=>false,'PLACES_QUOTA_EXHAUSTED'],[async()=>{throw Error('storage unavailable')},'PLACES_USAGE_UNQUALIFIED']]){
+  for(const [D,code] of [[undefined,'PLACES_USAGE_UNQUALIFIED'],[ledger(false),'PLACES_QUOTA_EXHAUSTED'],[{collection:()=>{throw Error('storage unavailable')}},'PLACES_USAGE_UNQUALIFIED']]){
     let calls=0;
-    await assert.rejects(fetchPlacesReviews('fixture',{env:live,reserveAttempt,fetchImpl:async()=>{calls++;}}),e=>e.code===code);
+    await assert.rejects(fetchPlacesReviews('fixture',{env:live,D,fetchImpl:async()=>{calls++;}}),e=>e.code===code);
     assert.equal(calls,0);
   }
 });
