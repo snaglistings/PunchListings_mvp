@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { safeMapAvatar } from '@/lib/map-avatar-safety.mjs';
 
 export default function MapView({ center, pros = [], radius = 15, onPickPro, height = 480,
                                    jobs = [], onPickJob = null, ownPro = null }) {
@@ -99,7 +100,9 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
       const el = document.createElement('div');
       el.className = 'pl-map-marker';
       const img = document.createElement('img');
-      img.src = p.avatarUrl || '';
+      const avatar = safeMapAvatar(p.avatarUrl);
+      if (avatar) img.src = avatar;
+      else { img.style.display = 'none'; el.classList.add('pl-map-marker-fallback'); }
       img.className = 'pl-map-marker-img';
       img.onerror = () => { img.style.display = 'none'; el.classList.add('pl-map-marker-fallback'); };
       el.appendChild(img);
@@ -108,10 +111,10 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
       const popup = new maplibregl.Popup({ offset: 22, closeButton: false }).setHTML(`
         <div class="pl-map-popup-wrap">
           <div class="pl-map-popup-row">
-            <img src="${escapeHtml(p.avatarUrl)}" class="pl-map-popup-avatar"/>
+            ${avatar ? `<img src="${escapeHtml(avatar)}" class="pl-map-popup-avatar" alt=""/>` : '<span class="pl-map-popup-avatar" aria-hidden="true"></span>'}
             <div>
               <div class="pl-map-popup-title">${escapeHtml(p.businessName)}</div>
-              <div class="pl-map-popup-meta">★ ${Number(p.rating || 0).toFixed(1)} · ${p.reviewsCount || 0} reviews · ${p.distanceMiles || '?'} mi</div>
+              <div class="pl-map-popup-meta">★ ${Number(p.rating || 0).toFixed(1)} · ${escapeHtml(p.reviewsCount || 0)} reviews · ${escapeHtml(p.distanceMiles || '?')} mi</div>
             </div>
           </div>
         </div>`);
@@ -170,7 +173,9 @@ export default function MapView({ center, pros = [], radius = 15, onPickPro, hei
     const el = document.createElement('div');
     el.className = 'pl-map-own-marker';
     const img = document.createElement('img');
-    img.src = ownPro.avatarUrl || '';
+    const avatar = safeMapAvatar(ownPro.avatarUrl);
+    if (avatar) img.src = avatar;
+    else { img.style.display = 'none'; el.classList.add('pl-map-own-fallback'); }
     img.className = 'pl-map-marker-img';
     img.onerror = () => { img.style.display = 'none'; el.classList.add('pl-map-own-fallback'); };
     el.appendChild(img);
