@@ -1,3 +1,4 @@
+import {sameAccountRecordId} from './session-record-binding.mjs';
 import {uniqueProfile} from './core-integrity.mjs';
 import {ownedNoteProfile} from './note-ownership.mjs';
 import {clientOwnsDocument,visibleDocument} from './client-documents.mjs';
@@ -29,9 +30,9 @@ export async function verifiedHomeownerEmail(D,value){
  if(typeof value!=='string')return null;
  const email=value.trim().toLowerCase();
  const client=await uniqueIdentity(D,'users','email',email);
- if(client?.role!=='client'||client.verifiedEmail!==true)return null;
+ if(client?.role!=='client'||client.verifiedEmail!==true||(client.status!=null&&client.status!=='active'))return null;
  const identity=await uniqueIdentity(D,'users','id',client.id);
- return identity?.role==='client'&&identity.email===email&&identity.verifiedEmail===true?identity:null;
+ return identity?.role==='client'&&sameAccountRecordId(identity._id,client._id)&&identity.email===email&&identity.verifiedEmail===true&&(identity.status==null||identity.status==='active')?identity:null;
 }
 export async function recipientFor(D,doc){
  if(!doc)return null;
