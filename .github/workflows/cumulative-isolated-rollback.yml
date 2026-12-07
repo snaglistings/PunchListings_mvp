@@ -1,7 +1,7 @@
 name: Cumulative isolated rollback and outage recovery
 on:
   push:
-    branches: [release/coordinated-production-candidate]
+    branches: [release/coordinated-production-candidate, fix/groq-classification-safeguards]
   workflow_dispatch:
 permissions:
   contents: read
