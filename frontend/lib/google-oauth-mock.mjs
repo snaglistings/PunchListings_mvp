@@ -36,7 +36,7 @@ export function createMockOAuthHarness({env,now=Date.now,policies}={}){
     if(purpose==='signup'&&(!agreements||Object.keys(agreements).length!==3||!Object.entries(required).every(([k,v])=>agreements[k]===v)))deny();
     if(purpose==='business'&&!id(placeId))deny();
     const state=token(),nonce=token(),verifier=token();
-    states.set(hash(state),{purpose,role,bound,nonce,verifier,expiresAt:t+300000,placeId,agreements:purpose==='signup'?{...required}:null});
+    states.set(hash(state),{purpose,role,bound,nonce,verifier,expiresAt:t+300000,placeId,associationRevision:purpose==='business'?(associations.get(bound.profileId)?.revision??null):null,agreements:purpose==='signup'?{...required}:null});
     return {state,nonce,challenge:hash(verifier),scope:scopes[purpose],mocked:true};
   }
   // Synthetic provider only: no actual Google tokens are accepted or generated.
@@ -62,7 +62,7 @@ export function createMockOAuthHarness({env,now=Date.now,policies}={}){
     const c=grant.claims;
     if(!c||c.iss!=='mock-google.invalid'||c.aud!=='punchlistings-mock'||!id(c.sub)||!equal(c.nonce,s.nonce)||!Number.isSafeInteger(c.exp)||c.exp<=t||c.exp>t+300000)deny();
     if(purpose==='business'){
-      if(c.scope!==scopes.business||!Array.isArray(c.locations))deny();
+      if(c.scope!==scopes.business||!Array.isArray(c.locations)||(associations.get(bound.profileId)?.revision??null)!==s.associationRevision)deny();
       const matches=c.locations.filter(x=>x?.placeId===s.placeId&&x.verified===true&&['OWNER','PRIMARY_OWNER'].includes(x.role)&&typeof x.name==='string'&&/^locations\/[0-9]+$/.test(x.name));
       if(matches.length!==1)deny();
       const record={source:'mock-google-business-profile-oauth',status:'synthetic-verified',profileId:bound.profileId,userId:bound.userId,placeId:s.placeId,locationName:matches[0].name,verifiedAt:t,expiresAt:t+86400000,revokedAt:null,revision:randomUUID()};
