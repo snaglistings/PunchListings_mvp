@@ -30,6 +30,28 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   useEffect(()=>{if(mode==='signup')loadPolicies();},[mode]);
   const allAccepted=policies.length===3&&policies.every(p=>agreements[p.slug]===p.version);
   const [loading, setLoading] = useState(false);
+  const [googleEnabled,setGoogleEnabled]=useState(false);
+  const [googleBusy,setGoogleBusy]=useState(false);
+  useEffect(()=>{
+    setGoogleEnabled(false);
+    if(mode!=='login'||!['client','pro'].includes(role))return;
+    const controller=new AbortController();
+    fetch('/api/auth/google/status',{cache:'no-store',signal:controller.signal})
+      .then(r=>r.ok?r.json():null).then(d=>{if(!controller.signal.aborted)setGoogleEnabled(d?.loginEnabled===true);}).catch(()=>{});
+    return ()=>controller.abort();
+  },[mode,role]);
+  async function googleLogin(){
+    if(!googleEnabled||googleBusy||mode!=='login')return;
+    setGoogleBusy(true);
+    try{
+      const r=await fetch('/api/auth/google/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
+      const d=await r.json();
+      if(!r.ok||typeof d.authorizationUrl!=='string')throw Error();
+      const u=new URL(d.authorizationUrl);
+      if(u.origin!=='https://accounts.google.com'||u.pathname!=='/o/oauth2/v2/auth')throw Error();
+      window.location.assign(u.href);
+    }catch{toast.error('Google sign-in unavailable. Use email and password.');setGoogleBusy(false);}
+  }
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -216,10 +238,10 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
 
             {role !== 'admin' && (
               <div className="space-y-2" data-testid="google-signin-option">
-                <Button type="button" variant="outline" disabled className="w-full h-11" aria-describedby="google-signin-hold">
+                <Button type="button" variant="outline" disabled={!googleEnabled||googleBusy||loading||mode!=='login'} onClick={googleLogin} className="w-full h-11" aria-describedby="google-signin-hold">
                   {mode === 'signup' ? 'Sign up with Google' : 'Sign in with Google'}
                 </Button>
-                <p id="google-signin-hold" className="text-xs text-muted-foreground text-center">Google account access is not yet available. Continue with email and password.</p>
+                <p id="google-signin-hold" className="text-xs text-muted-foreground text-center">{googleEnabled && mode==='login' ? 'Use a previously linked Google account.' : 'Google account access is not yet available. Continue with email and password.'}</p>
               </div>
             )}
 
