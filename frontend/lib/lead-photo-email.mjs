@@ -6,7 +6,7 @@ import {drainOutbox} from './transactional-outbox.mjs';
 import {assertRuntime} from './build-safety.mjs';
 const NAME='lead-photo-request',path='/client/dashboard?tab=jobs',guestPath='/jobs/new';
 const valid=v=>typeof v==='string'&&v.length>0&&v.length<=255;
-const same=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+import {sameAccountRecordId as same} from './session-record-binding.mjs';
 const one=async(D,n,q)=>{const rows=await D.collection(n).find(q).limit(2).toArray();return rows.length===1?rows[0]:null;};
 const key=(l,p)=>createHash('sha256').update(JSON.stringify([NAME,l,p])).digest('hex');
 const active=l=>['active','new','revealed'].includes(l?.status)&&(!l.expiresAt||+new Date(l.expiresAt)>Date.now());
