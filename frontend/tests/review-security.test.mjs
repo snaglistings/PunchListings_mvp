@@ -3,18 +3,19 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {validId} from '../lib/schedule-security.mjs';
+import {validId,uniqueScheduleRecord} from '../lib/schedule-security.mjs';
+import {uniqueProfile} from '../lib/core-integrity.mjs';
 async function fixture(actor,options={}){
  const rows=[],writes=[],reads=[];
  const D={collection:name=>({
- findOne:async q=>{reads.push({name,q});return name==='jobs'?(options.ineligible?null:{id:'completed-job'}):name==='pro_profiles'?(q.id==='p1'?{id:'p1',userId:'pro-user'}:null):rows.find(x=>x.proId===q.proId&&x.authorId===q.authorId)||null;},
+ findOne:async q=>{reads.push({name,q});if(name==='jobs'){if(options.ineligible)return null;if(q._id?.$ne)return options.duplicateJob?{_id:'duplicate-job'}:null;return {id:'completed-job',_id:'job-doc',clientId:'c1',assignedProId:'p1',status:'completed'};}if(name==='pro_profiles'){if(q._id?.$ne)return options.duplicateProfile?{_id:'duplicate-pro'}:null;return q.$or?.some(x=>x.id==='p1')?{_id:'pro-doc',id:'p1',userId:'pro-user'}:null;}return rows.find(x=>x.proId===q.proId&&x.authorId===q.authorId)||null;},
  insertOne:async d=>{if(name==='reviews'){if(rows.some(x=>x._id===d._id))throw Object.assign(Error('duplicate'),{code:11000});rows.push(d);}if(name==='notifications'&&options.fail)throw Error('private');writes.push({name,d});},
  aggregate:()=>({toArray:async()=>[{avg:5,count:rows.length}]}),
  updateOne:async()=>{if(options.fail)throw Error('private');},
  find:(q,o)=>{reads.push({name,q,o});const cursor={sort:()=>cursor,limit:()=>cursor,toArray:async()=>[{id:'r',proId:'p1',author:'Client',rating:5,comment:'Good',authorId:'private',email:'private'}]};return cursor;}
  })};
  const context=vm.createContext({URL,Response,Date});
- const deps={'@/lib/review-recovery.mjs':{recoverReview:async()=>({summaryPending:!!options.fail,notificationPending:!!options.fail})},'@/lib/api-helpers':{db:async()=>D,json:(b,s=200)=>Response.json(b,{status:s})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':{validId},'node:crypto':{createHash}};
+ const deps={'@/lib/review-recovery.mjs':{recoverReview:async()=>({summaryPending:!!options.fail,notificationPending:!!options.fail})},'@/lib/api-helpers':{db:async()=>D,json:(b,s=200)=>Response.json(b,{status:s})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/schedule-security.mjs':{validId,uniqueScheduleRecord},'@/lib/core-integrity.mjs':{uniqueProfile},'node:crypto':{createHash}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/reviews/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context}));await m.evaluate();
  return {rows,writes,reads,post:body=>m.namespace.POST({json:async()=>body}),get:q=>m.namespace.GET({url:'https://example.test/api?'+q})};
@@ -44,3 +45,5 @@ test('review eligibility requires a completed job belonging to the authenticated
  const g=await fixture(client);assert.equal((await g.post({...body,jobId:'forged'})).status,200);assert.equal(g.rows[0].jobId,'completed-job');
  const q=g.reads.find(x=>x.name==='jobs').q;assert.equal(q.clientId,'c1');assert.equal(q.assignedProId,'p1');assert.equal(q.status,'completed');
 });
+
+test('review eligibility rejects ambiguous professional and completed job identities',async()=>{for(const [options,status] of [[{duplicateProfile:true},404],[{duplicateJob:true},403]]){const f=await fixture(client,options);assert.equal((await f.post(body)).status,status);assert.equal(f.writes.length,0);}});

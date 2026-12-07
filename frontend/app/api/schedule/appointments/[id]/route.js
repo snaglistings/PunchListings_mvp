@@ -2,12 +2,12 @@ import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {v4 as uuid} from 'uuid';
-import {appointmentRole,validWindow,validAlarm,allowedJob} from '@/lib/schedule-security.mjs';
+import {appointmentRole,validWindow,validAlarm,allowedJob,uniqueScheduleRecord,calendarProfessional} from '@/lib/schedule-security.mjs';
 export async function PATCH(req,{params}){
  try{
   const {id}=await params,D=await db(),actor=await getUserFromRequest(req,D),body=await req.json();
   if(!actor)return json({error:'unauthorized'},401);
-  const col=D.collection('appointments'),a=await col.findOne({id}),role=await appointmentRole(D,actor,a);
+  const col=D.collection('appointments'),a=await uniqueScheduleRecord(D,'appointments',id),role=await appointmentRole(D,actor,a);
   if(!role)return json({error:'not found'},404);
   return await withCalendarLock(D,a.proId||'client:'+actor.id,async()=>{
   if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request'},400);
@@ -40,15 +40,17 @@ export async function PATCH(req,{params}){
    else Object.assign(upd,{date:d,startTime:s,endTime:e,...(resolution?{status:'confirmed',pendingDate:null,pendingStartTime:null,pendingEndTime:null}:{})});
   }else if(status==='reschedule_rejected')Object.assign(upd,{status:'confirmed',pendingDate:null,pendingStartTime:null,pendingEndTime:null});
   else if(status){upd.status=status;if(status==='cancelled')upd.cancelledAt=new Date();if(status==='completed')upd.completedAt=new Date();}
-  const result=await col.updateOne({id,proId:a.proId??null,clientId:a.clientId??null,status:a.status,updatedAt:a.updatedAt??null},{$set:upd});
+  const slot=status==='cancelled'&&a.slotId?await uniqueScheduleRecord(D,'schedule_slots',a.slotId):null;
+  if(status==='cancelled'&&a.slotId&&(!slot||slot.proId!==a.proId||slot.appointmentId!==a.id))return json({error:'Booking identity requires reconciliation'},409);
+  const result=await col.updateOne({_id:a._id,id,proId:a.proId??null,clientId:a.clientId??null,status:a.status,updatedAt:a.updatedAt??null},{$set:upd});
   if(!result.matchedCount)return json({error:'Appointment changed; reload'},409);
-  if(status==='cancelled'&&a.slotId)await D.collection('schedule_slots').updateOne({id:a.slotId,proId:a.proId,appointmentId:id},{$set:{isBooked:false,appointmentId:null}}).catch(()=>{});
+  if(slot)await D.collection('schedule_slots').updateOne({_id:slot._id,id:a.slotId,proId:a.proId,appointmentId:id},{$set:{isBooked:false,appointmentId:null}}).catch(()=>{});
   if(upd.status||changeTime){
-   const pro=a.proId?await D.collection('pro_profiles').findOne({id:a.proId}):null;
+   const pro=a.proId?await calendarProfessional(D,a.proId):null;
    const recipient=role==='client'?pro?.userId:a.clientId;
    if(recipient)await D.collection('notifications').insertOne({id:uuid(),userId:recipient,type:'appointment',title:'Appointment updated',body:'Open your schedule to review the change.',link:role==='client'?'/pro/dashboard?tab=schedule':'/client/dashboard?tab=appointments',read:false,createdAt:new Date()}).catch(()=>{});
   }
-  return json({ok:true,appointment:stripPwd(await col.findOne({id,proId:a.proId??null,clientId:a.clientId??null}))});
+  return json({ok:true,appointment:stripPwd(await col.findOne({_id:a._id,id,proId:a.proId??null,clientId:a.clientId??null}))});
   },()=>json({error:'Calendar busy or requires reconciliation'},409));
  }catch{return json({error:'Appointment operation failed'},500);}
 }
