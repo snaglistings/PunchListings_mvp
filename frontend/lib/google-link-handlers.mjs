@@ -34,7 +34,7 @@ export function createGoogleLinkHandlers({getDb,getSessionUser,comparePassword,e
       if(!cfg)return json({error:'Google linking unavailable'},503);
       if(req.headers.get('origin')!==cfg.origin||!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Google linking rejected'},403);
       const b=await req.json();
-      if(typeof b?.password!=='string'||b.password.length<1||b.password.length>1024||Object.keys(b).length!==1)return json({error:'Google linking rejected'},400);
+      if(typeof b?.password!=='string'||b.password.length<1||Buffer.byteLength(b.password,'utf8')>72||Object.keys(b).length!==1)return json({error:'Google linking rejected'},400);
       const D=await getDb();await assertGoogleAuthIndexes(D);
       const actor=await getSessionUser(req,D),u=await currentAccount(D,actor);
       const now=Date.now();
