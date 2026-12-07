@@ -5,13 +5,14 @@ const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
 const hash=v=>createHash('sha256').update(v).digest('base64url');
 const random=()=>randomBytes(32).toString('base64url');
 export const GOOGLE_ISSUER='https://accounts.google.com';
-export function googleOidcConfig(env=process.env){
+export function googleOidcConfig(env=process.env,purpose='login'){
   if(env.APP_ENV!=='production'||env.GOOGLE_OAUTH_MODE!=='live'||env.GOOGLE_OAUTH_LIVE_APPROVED!=='true')return null;
+  if(!['login','link'].includes(purpose))reject();
   const clientId=env.GOOGLE_OAUTH_CLIENT_ID,secret=env.GOOGLE_OAUTH_CLIENT_SECRET;
   if(typeof clientId!=='string'||! /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)||typeof secret!=='string'||!secret.trim())reject();
   let origin;try{origin=new URL(env.APP_ORIGIN);}catch{reject();}
   if(origin.protocol!=='https:'||origin.origin!==env.APP_ORIGIN||origin.username||origin.password)reject();
-  return {clientId,secret,origin:origin.origin,redirectUri:origin.origin+'/api/auth/google/callback'};
+  return {clientId,secret,origin:origin.origin,redirectUri:origin.origin+(purpose==='link'?'/api/auth/google/link/callback':'/api/auth/google/callback')};
 }
 export function createOidcChallenge(){
   const state=random(),nonce=random(),verifier=random(),browserBinding=random();
@@ -58,9 +59,9 @@ async function boundedJson(response){
   finally{await reader.cancel().catch(()=>{});}
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export async function exchangeGoogleCode({code,verifier,nonce,env=process.env,fetchImpl=globalThis.fetch}={}){
+export async function exchangeGoogleCode({code,verifier,nonce,purpose='login',env=process.env,fetchImpl=globalThis.fetch}={}){
   try{
-    const cfg=googleOidcConfig(env);
+    const cfg=googleOidcConfig(env,purpose);
     if(!cfg||typeof code!=='string'||!code.length||code.length>2048||/[\s\x00-\x1f]/.test(code)||!opaque(verifier)||!opaque(nonce))reject();
     const body=new URLSearchParams({code,client_id:cfg.clientId,client_secret:cfg.secret,redirect_uri:cfg.redirectUri,grant_type:'authorization_code',code_verifier:verifier});
     const tokens=await boundedJson(await fetchImpl('https://oauth2.googleapis.com/token',{method:'POST',body,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)}));
