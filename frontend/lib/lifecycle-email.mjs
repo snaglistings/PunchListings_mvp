@@ -38,6 +38,7 @@ export async function lifecycleIntent(D,kind,record,status,now=new Date(),startA
  const b=await binding(D,kind,record);if(!b)return null;
  const previous=record.lifecycleEmailIntent;
  if(kind==='jobs'&&previous?.version===1&&previous.names?.includes('job-hired')&&eventNames.includes('job-hired')&&same(previous.proDocumentId,b.proDocumentId)&&same(previous.clientDocumentId,b.clientDocumentId)&&same(previous.proUserDocumentId,b.proUserDocumentId))return previous;
+ if(kind==='appointments'&&previous?.version===1&&record.status==='confirmed'&&previous.date===record.date&&previous.startTime===record.startTime&&previous.endTime===record.endTime&&((previous.startAt==null&&startAt==null)||(previous.startAt instanceof Date&&startAt instanceof Date&&+previous.startAt===+startAt))&&same(previous.proDocumentId,b.proDocumentId)&&same(previous.clientDocumentId,b.clientDocumentId)&&same(previous.proUserDocumentId,b.proUserDocumentId))return previous;
  return {version:1,revision:randomUUID(),at:now,names:eventNames,...b,...(kind==='appointments'?{date:record.date,startTime:record.startTime,endTime:record.endTime,startAt: startAt??null}: {})};
 }
 async function source(D,kind,id,documentId){

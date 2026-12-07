@@ -38,7 +38,8 @@ const appSpecs = {
     idx({lifecycleEmailPending:1,'lifecycleEmailIntent.version':1,lifecycleEmailNextAt:1,'lifecycleEmailIntent.at':1},{name:'appointment_lifecycle_email_recovery'}),
   ]),
   audit_logs: spec(['id'], { actorId: text, action: text }, [idIndex]),
-  chat_messages: spec(['id'], { roomId: text, senderId: text, text }, [
+  chat_messages: spec(['id'], { roomId: text, senderId: text, text ,communicationEmailIntent:{bsonType:'object'},communicationEmailRecordedAt:dateOrText,communicationEmailNextAt:dateOrText}, [
+    idx({'communicationEmailIntent.version':1,communicationEmailRecordedAt:1,communicationEmailNextAt:1,'communicationEmailIntent.at':1},{name:'chat_email_recovery'}),
     idIndex,
     idx({ roomId: 1, createdAt: 1 }),
   ]),
@@ -74,7 +75,7 @@ const appSpecs = {
   // Deterministic _id is the cross-language receipt event identity. No TTL:
   // retained accepted/uncertain records prevent accidental historical replay.
   email_outbox: spec([], { name:text,eventId:text,userId:text,status:text,attempts:number,
-    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,quoteEventVersion:number,lifecycleEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
+    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,quoteEventVersion:number,lifecycleEventVersion:number,communicationEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
     idx({name:1,receiptVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'receipt_outbox_pending'}),
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
     idx({name:1,jobEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'job_outbox_pending'}),
@@ -89,6 +90,8 @@ const appSpecs = {
     idx({name:1,quoteEventVersion:1,status:1,leaseUntil:1},{name:'quote_outbox_expired_lease'}),
     idx({name:1,lifecycleEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'lifecycle_outbox_pending'}),
     idx({name:1,lifecycleEventVersion:1,status:1,leaseUntil:1},{name:'lifecycle_outbox_expired_lease'}),
+    idx({name:1,communicationEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'communication_outbox_pending'}),
+    idx({name:1,communicationEventVersion:1,status:1,leaseUntil:1},{name:'communication_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
   // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
@@ -102,7 +105,8 @@ const appSpecs = {
   financial_review_runs: spec([], {actorId:text,version:number}, [
     idx({createdAt:-1},{name:'financial_review_recent'}),
   ]),
-  lead_purchase_claims: spec([], {leadId:text,proId:text,userId:text,state:text,cost:number,bonus:number,mode:text,nextAttemptAt:dateOrText,guaranteeDueAt:dateOrText}, [
+  lead_purchase_claims: spec([], {leadId:text,proId:text,userId:text,state:text,cost:number,bonus:number,mode:text,nextAttemptAt:dateOrText,guaranteeDueAt:dateOrText,communicationEmailIntent:{bsonType:'object'},communicationEmailRecordedAt:dateOrText,communicationEmailNextAt:dateOrText}, [
+    idx({'communicationEmailIntent.version':1,communicationEmailRecordedAt:1,communicationEmailNextAt:1,'communicationEmailIntent.at':1},{name:'match_email_recovery'}),
     idx({state:1,nextAttemptAt:1,createdAt:1},{name:'lead_claim_recovery'}),
     idx({state:1,guaranteeDueAt:1},{name:'lead_claim_guarantee_due'}),
   ]),
@@ -243,7 +247,8 @@ const appSpecs = {
     idx({ userId: 1, endpoint: 1 }, { unique: true, name: 'uniq_user_push_endpoint' }),
   ]),
   queue_jobs: spec(['id'], { type: text, status: text }, [idIndex]),
-  quotes: spec(['id'], { proId: text, status: text, total: number, lineItems: { bsonType: 'array' },quoteEmailIntent:{bsonType:'object'},quoteEmailRecordedAt:dateOrText,quoteEmailNextAt:dateOrText }, [
+  quotes: spec(['id'], { proId: text, status: text, total: number, lineItems: { bsonType: 'array' },quoteEmailIntent:{bsonType:'object'},quoteEmailRecordedAt:dateOrText,quoteEmailNextAt:dateOrText ,communicationEmailIntent:{bsonType:'object'},communicationEmailRecordedAt:dateOrText,communicationEmailNextAt:dateOrText}, [
+    idx({'communicationEmailIntent.version':1,communicationEmailRecordedAt:1,communicationEmailNextAt:1,'communicationEmailIntent.at':1},{name:'quote_received_email_recovery'}),
     idIndex,
     idx({'quoteEmailIntent.version':1,quoteEmailRecordedAt:1,quoteEmailNextAt:1,createdAt:1},{name:'quote_email_recovery'}),
     idx({ proId: 1, createdAt: -1 }),

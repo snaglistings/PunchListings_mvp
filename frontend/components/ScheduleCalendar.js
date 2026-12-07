@@ -652,11 +652,22 @@ export default function ScheduleCalendar({
 
   const updateStatus = async (id, status) => {
     try {
-      await fetch(`/api/schedule/appointments/${id}`, {
+      const a=appointments.find(x=>x.id===id),body={status};
+      if(a&&['confirmed','reschedule_approved'].includes(status)){
+        const day=status==='reschedule_approved'?a.pendingDate:a.date,time=status==='reschedule_approved'?a.pendingStartTime:a.startTime;
+        const offset=window.prompt('Optional: enter the appointment location UTC offset for a 24-hour email reminder (for example -05:00). Leave blank to confirm without email reminder.','');
+        if(offset===null)return;
+        if(offset.trim()){
+          if(!/^(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.test(offset.trim()))throw Error('Enter a valid UTC offset');
+          body.confirmedStartAt=day+'T'+time+':00'+offset.trim();
+        }
+      }
+      const response=await fetch(`/api/schedule/appointments/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(body),
       });
+      if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||'Update failed');
       toast.success(`Appointment ${status}`);
       setSelectedAppt(null);
       loadAppts();

@@ -28,7 +28,7 @@ export function json(data, status = 200) {
 
 export function stripPwd(u) {
   if (!u) return u;
-  const { password, _id, lifecycleEmailIntent,lifecycleEmailPending,lifecycleEmailRecordedRevision,lifecycleEmailNextAt,lifecycleEmailError,quoteEmailIntent,quoteEmailRecordedAt,quoteEmailNextAt,quoteEmailError,guestVerification,publicationEvidence,photoEmailEvents,photoEmailPending,photoEmailRevision,photoEmailRecordedAt,photoEmailNextAt,leadEmailRecipients,leadEmailIntentVersion,leadEmailRecordedAt,leadEmailNextAt,leadEmailError, leadPurchaseGrants, leadPurchaseSlots, leadPurchaseVersion, leadPurchaseHeldCount, paymentGrants, couponGrants, refundGrants, referralGrants, adminAdjustmentGrants, reversalSettlements, boostAccountingPending, ...rest } = u;
+  const { password, _id, communicationEmailIntent,communicationEmailRecordedAt,communicationEmailNextAt,communicationEmailError,lifecycleEmailIntent,lifecycleEmailPending,lifecycleEmailRecordedRevision,lifecycleEmailNextAt,lifecycleEmailError,quoteEmailIntent,quoteEmailRecordedAt,quoteEmailNextAt,quoteEmailError,guestVerification,publicationEvidence,photoEmailEvents,photoEmailPending,photoEmailRevision,photoEmailRecordedAt,photoEmailNextAt,leadEmailRecipients,leadEmailIntentVersion,leadEmailRecordedAt,leadEmailNextAt,leadEmailError, leadPurchaseGrants, leadPurchaseSlots, leadPurchaseVersion, leadPurchaseHeldCount, paymentGrants, couponGrants, refundGrants, referralGrants, adminAdjustmentGrants, reversalSettlements, boostAccountingPending, ...rest } = u;
   return rest;
 }
 

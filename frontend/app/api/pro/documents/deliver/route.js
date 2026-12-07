@@ -1,3 +1,4 @@
+import {quoteReceivedIntent} from '@/lib/communication-email.mjs';
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {verifiedHomeownerEmail,uniqueDocument,documentOwner,recipientFor,notifyDocument,revisionFilter,notificationEvent,flushDocumentNotifications} from '@/lib/document-workflow.mjs';
@@ -19,7 +20,8 @@ export async function POST(req){
  if(['cancelled','void','declined'].includes(doc.status))return json({error:'Document cannot be delivered'},409);
  const now=new Date(),eventId=uuid(),event={id:eventId,type:'sent',channel:'dashboard',actorRole:'pro',actorId:actor.id,at:now};
  const notification=notificationEvent(recipient.id,{id:eventId,type:kind==='quotes'?'quote':'invoice',title:kind==='quotes'?'Estimate received':'Invoice received',body:(pro.businessName||'Your professional')+' sent a document for review',link:'/client/dashboard?tab='+(kind==='quotes'?'estimates':'invoices')});
- const changed=await col.updateOne({...revisionFilter(doc),clientId:doc.clientId??null,leadId:doc.leadId??null},{$set:{clientId:recipient.id,clientEmail:recipient.email,clientName:recipient.name||doc.clientName,lastSentAt:now,lastSentChannel:'dashboard',dashboardDeliveredAt:now,updatedAt:now,reviewStatus:doc.acceptedAt?'accepted':'awaiting_review'},$push:{history:event,notificationOutbox:notification}});
+ const intent=kind==='quotes'?await quoteReceivedIntent(D,doc,recipient,pro,now):null;
+ const changed=await col.updateOne({...revisionFilter(doc),clientId:doc.clientId??null,leadId:doc.leadId??null},{$set:{...(intent?{communicationEmailIntent:intent}:{}),clientId:recipient.id,clientEmail:recipient.email,clientName:recipient.name||doc.clientName,lastSentAt:now,lastSentChannel:'dashboard',dashboardDeliveredAt:now,updatedAt:now,reviewStatus:doc.acceptedAt?'accepted':'awaiting_review'},$push:{history:event,notificationOutbox:notification}});
  if(!changed.matchedCount)return json({error:'Document changed; reload before sending'},409);
  let notified=false;try{await flushDocumentNotifications(D,recipient.id);notified=true;}catch{}
  return json({ok:true,notified});
