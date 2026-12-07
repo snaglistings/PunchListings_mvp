@@ -14,7 +14,7 @@ export async function reconcileGoogleRegistrationReferrals(D,redeem,{env=process
   for(const row of rows){
     // A lease is only scheduling control. The existing referral ledger protects grants
     // from duplicate issuance even when a crashed or slow worker overlaps another.
-    const attempts=row.attempts??0;
+    const attempts=row.attempts;
     if(!Number.isSafeInteger(attempts)||attempts<0||attempts>=10||row.userRecordId==null||row.profileRecordId==null){
       const r=await c.updateOne({_id:row._id,...due,attempts:row.attempts??null},{$set:{status:'review_required',lastError:'manual_reconciliation_required',reviewedAt:now}});
       review+=r.modifiedCount===1?1:0;continue;
