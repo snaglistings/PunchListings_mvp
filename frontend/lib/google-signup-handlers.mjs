@@ -9,7 +9,7 @@ const hash=v=>createHash('sha256').update(v).digest('hex');
 const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
 const deny=()=>{throw Error('GOOGLE_SIGNUP_REJECTED');};
 export function googleSignupConfig(env=process.env){
-  if(env.GOOGLE_OAUTH_SIGNUP_APPROVED!=='true'||env.GOOGLE_OAUTH_STORAGE_QUALIFIED!=='true'||env.GOOGLE_OAUTH_REGISTRATION_QUALIFIED!=='true')return null;
+  if(env.GOOGLE_OAUTH_SIGNUP_APPROVED!=='true'||env.GOOGLE_OAUTH_LOGIN_APPROVED!=='true'||env.GOOGLE_OAUTH_STORAGE_QUALIFIED!=='true'||env.GOOGLE_OAUTH_REGISTRATION_QUALIFIED!=='true')return null;
   return googleOidcConfig(env,'signup');
 }
 const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'};
