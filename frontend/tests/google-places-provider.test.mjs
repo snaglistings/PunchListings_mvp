@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import {placesConfig,fetchPlacesReviews,normalizeReviews,PlacesError} from '../lib/google-places-provider.mjs';
+const live={APP_ENV:'production',GOOGLE_PLACES_MODE:'live',GOOGLE_PLACES_ENABLED:'true',GOOGLE_PLACES_LIVE_APPROVED:'true',GOOGLE_PLACES_KEY_RESTRICTIONS_CONFIRMED:'true',GOOGLE_PLACES_API_KEY:'synthetic-not-a-secret'};
+const mock={APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',GOOGLE_PLACES_MODE:'mock',GOOGLE_PLACES_ENABLED:'false',GOOGLE_PLACES_LIVE_APPROVED:'false'};
+const forbidden=()=>{throw new Error('unexpected network or database write');};
+test('disabled and invalid configurations fail before dispatch, even with a key',async()=>{
+  for(const env of [{},{GOOGLE_PLACES_API_KEY:live.GOOGLE_PLACES_API_KEY},...[
+    {APP_ENV:'development'},{APP_ENV:'staging'},{APP_ENV:'isolated'},
+    {GOOGLE_PLACES_ENABLED:'false'},{GOOGLE_PLACES_LIVE_APPROVED:'false'},
+    {GOOGLE_PLACES_KEY_RESTRICTIONS_CONFIRMED:'false'},{GOOGLE_PLACES_MODE:'disabled'},
+    {GOOGLE_PLACES_API_KEY:''}
+  ].map(v=>({...live,...v}))]){
+    await assert.rejects(fetchPlacesReviews('test_id',{env,fetchImpl:forbidden}),e=>e.code==='PLACES_DISABLED');
+  }
+  assert.equal(placesConfig(live).mode,'live');
+});
+test('mock only works in explicitly confirmed isolated environment, never dispatches',async()=>{
+  const result=await fetchPlacesReviews('fixture',{env:mock,fetchImpl:forbidden});
+  assert.equal(result.mocked,true);assert.match(result.reviews[0].author_name,/Synthetic/);
+  for(const patch of [{APP_ENV:'staging'},{APP_ENV:'production'},{CONFIRM_ISOLATED_STAGING:'false'},{GOOGLE_PLACES_API_KEY:'fixture'}])
+    await assert.rejects(fetchPlacesReviews('fixture',{env:{...mock,...patch},fetchImpl:forbidden}),e=>e.code==='PLACES_DISABLED');
+});
+test('only fixed legacy details endpoint and reviews field, no redirects or retries',async()=>{
+  let calls=0;
+  const result=await fetchPlacesReviews('fixture',{env:live,fetchImpl:async(url,options)=>{
+    calls++;assert.equal(url.origin,'https://maps.googleapis.com');
+    assert.equal(url.pathname,'/maps/api/place/details/json');
+    assert.equal(url.searchParams.get('fields'),'reviews');
+    assert.equal(url.searchParams.get('place_id'),'fixture');
+    assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');assert.ok(options.signal);
+    return {ok:true,json:async()=>({status:'OK',result:{reviews:[{author_name:'Fixture',rating:4,text:'Test'}]}})};
+  }});
+  assert.equal(calls,1);assert.equal(result.mocked,false);assert.equal(result.reviews[0].rating,4);
+});
+test('invalid IDs and malformed review responses are rejected, not converted to 5 stars',async()=>{
+  for(const id of ['', 'https://example.test', {}, 'x'.repeat(513)])
+    await assert.rejects(fetchPlacesReviews(id,{env:live,fetchImpl:forbidden}),e=>e.code==='PLACES_INVALID_ID');
+  for(const rating of [undefined,0,6,'5',4.5])assert.throws(()=>normalizeReviews([{author_name:'Test',rating}]),PlacesError);
+  assert.equal(normalizeReviews([{author_name:'Test',rating:4,profile_photo_url:'javascript:alert(1)'}])[0].profile_photo_url,'');
+});
+test('transport and provider errors are sanitized and never retried',async()=>{
+  for(const handler of [()=>{throw new Error(live.GOOGLE_PLACES_API_KEY);},()=>({ok:false}),()=>({ok:true,json:async()=>({status:'REQUEST_DENIED',error_message:live.GOOGLE_PLACES_API_KEY})})]){
+    let calls=0;await assert.rejects(fetchPlacesReviews('fixture',{env:live,fetchImpl:async()=>{calls++;return handler();}}),e=>e.code==='PLACES_UNAVAILABLE'&&!String(e).includes(live.GOOGLE_PLACES_API_KEY));
+    assert.equal(calls,1);
+  }
+});
+async function route(env,authorized=true){
+  const path=new URL('../app/api/pros/[id]/google-reviews-import/route.js',import.meta.url);
+  const context=vm.createContext({});
+  const modules={
+    '@/lib/jwt':{getUserFromRequest:async()=>({id:'owner'})},
+    '@/lib/core-integrity.mjs':{ownsPro:()=>authorized},
+    '@/lib/api-helpers':{db:async()=>({collection:name=>{assert.equal(name,'pro_profiles');return {findOne:async()=>({id:'p'}),updateOne:forbidden};}}),json:(body,status=200)=>({body,status})},
+    'uuid':{v4:forbidden},
+    '@/lib/google-places-provider.mjs':{PlacesError,fetchPlacesReviews:(id)=>fetchPlacesReviews(id,{env,fetchImpl:forbidden})}
+  };
+  const mod=new vm.SourceTextModule(await readFile(path,'utf8'),{context});
+  await mod.link(async spec=>{const exports=modules[spec];assert.ok(exports,spec);
+    return new vm.SyntheticModule(Object.keys(exports),function(){for(const [key,value] of Object.entries(exports))this.setExport(key,value);},{context});});
+  await mod.evaluate();return mod.namespace.POST({json:async()=>({placeId:'fixture'})},{params:{id:'p'}});
+}
+test('actual route mock preview cannot write reviews or update aggregate ratings',async()=>{
+  const res=await route(mock);assert.equal(res.status,200);assert.equal(res.body.mocked,true);assert.equal(res.body.imported,0);
+});
+test('actual route disabled and unauthorized requests stop before mutation',async()=>{
+  const disabled=await route({});assert.equal(disabled.status,503);assert.equal(disabled.body.code,'PLACES_DISABLED');
+  const denied=await route(mock,false);assert.equal(denied.status,404);
+});
