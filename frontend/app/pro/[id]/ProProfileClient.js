@@ -15,6 +15,7 @@ import { Progress } from '@/components/ui/progress';
 import { Star, MapPin, Clock, Shield, Phone, Mail, Heart, MessageSquare, Calendar, Briefcase, Award, ChevronLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import PortfolioGallery from '@/components/PortfolioGallery';
+import { safeProfileImage } from '@/lib/profile-media-safety.mjs';
 import ShareButton from '@/components/ShareButton';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
 
@@ -129,7 +130,7 @@ export default function ProProfileClient() {
         {/* Hero */}
         <Card className="p-5 card-soft mb-5">
           <div className="flex flex-wrap gap-5">
-            <img src={pro.avatarUrl} alt={pro.businessName} className="h-24 w-24 rounded-2xl object-cover shrink-0" />
+            {safeProfileImage(pro.avatarUrl) ? <img src={safeProfileImage(pro.avatarUrl)} alt={pro.businessName} className="h-24 w-24 rounded-2xl object-cover shrink-0" /> : <span aria-hidden="true" className="h-24 w-24 rounded-2xl bg-muted shrink-0" />}
             <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -260,7 +261,7 @@ export default function ProProfileClient() {
                   <Card key={r.id} className="p-4 card-soft">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0">
-                        {r.googleProfilePhotoUrl && <img src={r.googleProfilePhotoUrl} alt="" className="h-9 w-9 rounded-full object-cover shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
+                        {safeProfileImage(r.googleProfilePhotoUrl) && <img src={safeProfileImage(r.googleProfilePhotoUrl)} alt="" className="h-9 w-9 rounded-full object-cover shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
                         <div className="min-w-0">
                           <div className="font-semibold flex items-center gap-2 flex-wrap">
                             {r.author}
