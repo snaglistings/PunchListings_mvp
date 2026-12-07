@@ -140,6 +140,61 @@ jobs:
           npm run build
       - name: Report preview only
         run: git diff -- package-lock.json
+  dependency-review:
+    if: contains(github.event.head_commit.message, '[dependency-review]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect committed npm runtime dependency advisories
+        run: |
+          set +e
+          npm --prefix frontend audit --omit=dev --json --registry=https://registry.npmjs.org/ > /tmp/pl-npm-audit.json
+          rc=$?
+          set -e
+          test "$rc" -le 1
+          python3 - <<'PY'
+          import json
+          with open('/tmp/pl-npm-audit.json') as f: r=json.load(f)
+          assert 'error' not in r and isinstance(r.get('metadata',{}).get('vulnerabilities'),dict), 'Incomplete npm advisory response'
+          print('NPM_RUNTIME_ADVISORIES '+json.dumps(r['metadata']['vulnerabilities'],sort_keys=True))
+          for name,v in sorted(r.get('vulnerabilities',{}).items()):
+              print('NPM_ADVISORY '+json.dumps({'package':name,'severity':v.get('severity'),'direct':v.get('isDirect'),'range':v.get('range'),'fixAvailable':v.get('fixAvailable')},sort_keys=True))
+          PY
+      - name: Inspect actually resolved backend dependencies without running application
+        run: |
+          python -m venv /tmp/pl-runtime-deps
+          /tmp/pl-runtime-deps/bin/python -m pip install --index-url https://pypi.org/simple -r backend/requirements.txt
+          /tmp/pl-runtime-deps/bin/python -m pip check
+          /tmp/pl-runtime-deps/bin/python -m pip freeze > /tmp/pl-backend-resolved.txt
+          python -m venv /tmp/pl-advisory-tool
+          /tmp/pl-advisory-tool/bin/python -m pip install --index-url https://pypi.org/simple pip-audit
+          /tmp/pl-advisory-tool/bin/pip-audit --version
+          set +e
+          /tmp/pl-advisory-tool/bin/pip-audit -r /tmp/pl-backend-resolved.txt --no-deps --disable-pip -f json -o /tmp/pl-python-audit.json
+          rc=$?
+          set -e
+          test "$rc" -le 1
+          python3 - <<'PY'
+          import json
+          with open('/tmp/pl-python-audit.json') as f: r=json.load(f)
+          rows=r.get('dependencies')
+          assert isinstance(rows,list) and rows, 'Incomplete Python advisory response'
+          skipped=[v['name'] for v in rows if v.get('skip_reason')]
+          assert not skipped, 'Packages not audited: '+','.join(skipped)
+          findings=[{'package':v['name'],'version':v.get('version'),'id':a['id'],'fix_versions':a.get('fix_versions',[])} for v in rows for a in v.get('vulns',[])]
+          print('PYTHON_RESOLVED_ADVISORIES '+json.dumps({'packages':len(rows),'findings':len(findings)},sort_keys=True))
+          for v in findings: print('PYTHON_ADVISORY '+json.dumps(v,sort_keys=True))
+          PY
+          echo 'Advisory inventory completed; findings require separate corrective review, not automatic upgrades or security certification.'
   replica:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
