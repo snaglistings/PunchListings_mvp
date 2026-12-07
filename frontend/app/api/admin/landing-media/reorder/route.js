@@ -13,8 +13,8 @@ export async function POST(req) {
     }
     if (new Set(ids).size !== ids.length) return json({ error: 'Media IDs must be unique.' }, 400);
     const collection = D.collection('landing_page_media');
-    const existing = await collection.find({}, { projection: { id: 1, storageKey:1,updatedAt:1,deletePending:1,replacePending:1 } }).toArray();
-    if (existing.length !== ids.length || existing.some((item) => !item._id||item.deletePending||item.replacePending||!ids.includes(item.id)) || new Set(existing.map(item=>item.id)).size!==existing.length) {
+    const existing = await collection.find({}, { projection: { id: 1, storageKey:1,updatedAt:1,uploadPending:1,deletePending:1,replacePending:1 } }).toArray();
+    if (existing.length !== ids.length || existing.some((item) => !item._id||item.uploadPending||item.deletePending||item.replacePending||!ids.includes(item.id)) || new Set(existing.map(item=>item.id)).size!==existing.length) {
       return json({ error: 'The library changed. Refresh before saving its order.' }, 409);
     }
     if (!ids.length) return json({ ok: true });
@@ -22,7 +22,7 @@ export async function POST(req) {
     const byId=new Map(existing.map(item=>[item.id,item]));
     const result=await collection.bulkWrite(ids.map((id, displayOrder) => {
       const item=byId.get(id);
-      return {updateOne:{filter:{_id:item._id,id,storageKey:item.storageKey,updatedAt:item.updatedAt??null,deletePending:null,replacePending:null},update:{$set:{displayOrder,updatedAt:now}}}};
+      return {updateOne:{filter:{_id:item._id,id,storageKey:item.storageKey,updatedAt:item.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null},update:{$set:{displayOrder,updatedAt:now}}}};
     }));
     if(result.matchedCount!==ids.length)return json({error:'Library changed; refresh before retrying'},409);
     return json({ ok: true });
