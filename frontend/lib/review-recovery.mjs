@@ -14,11 +14,11 @@ export async function recoverReview(D,review,pro){
  if(summaryPending){
   try{
    // Preserve the existing rating rather than silently assigning unbound historical reviews to the current owner.
-   if(await reviews.findOne({proId:review.proId,$or:[{proDocumentId:{$ne:current._id}},{proUserId:{$ne:current.userId}}]}))throw Error('Historical review attribution requires reconciliation');
+   if(await reviews.findOne({proId:review.proId,$or:[{proDocumentId:{$ne:current._id}},{proUserId:{$ne:current.userId}},{source:'google'},{rating:{$nin:[1,2,3,4,5]}}]}))throw Error('Historical review attribution requires reconciliation');
    const [agg]=await reviews.aggregate([{$match:{proId:review.proId,proDocumentId:current._id,proUserId:current.userId}},{$group:{_id:null,avg:{$avg:'$rating'},count:{$sum:1}}}]).toArray();
    if(!agg||!Number.isFinite(agg.avg)||agg.avg<1||agg.avg>5||!Number.isSafeInteger(agg.count)||agg.count<1)throw Error('Summary unavailable');
    // Review count only increases through the review API; stale snapshots cannot overwrite newer counts.
-   const updated=await profiles.updateOne({_id:current._id,id:review.proId,userId:current.userId,$or:[{reviewSummaryCount:{$exists:false}},{reviewSummaryCount:{$lte:agg.count}}]},{$set:{rating:Math.round(agg.avg*10)/10,reviewsCount:agg.count,reviewSummaryCount:agg.count}});
+   const updated=await profiles.updateOne({_id:current._id,id:review.proId,userId:current.userId,$and:[{$or:[{reviewSummaryCount:{$exists:false}},{reviewSummaryCount:{$lte:agg.count}}]},{$or:[{reviewsCount:{$exists:false}},{reviewsCount:{$lte:agg.count}}]}]},{$set:{rating:Math.round(agg.avg*10)/10,reviewsCount:agg.count,reviewSummaryCount:agg.count}});
    if(updated.matchedCount!==1)throw Error('Review summary requires reconciliation');
    const ack=await reviews.updateOne({_id:review._id,proDocumentId:current._id,proUserId:current.userId},{$set:{summaryPending:false}});if(ack.matchedCount!==1)throw Error('Review summary acknowledgement conflict');summaryPending=false;
   }catch{}
