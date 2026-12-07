@@ -294,3 +294,47 @@ export async function historicalLeadPage(D,kind,{after=null,limit=100}={}){
  }
  return {rows,hasMore:docs.length>limit,next:docs.length>limit?docs[limit-1]._id:null};
 }
+
+
+// Read-only wallet variance candidates. Logical legacy transactions can explain
+// a discrepancy, but are never certified or silently bound to a current owner.
+export async function historicalWalletPage(D,{after=null,limit=50,ledgerLimit=1000}={}){
+ if(!Number.isSafeInteger(limit)||limit<1||limit>100||!Number.isSafeInteger(ledgerLimit)||ledgerLimit<1||ledgerLimit>1000)throw Error('Invalid wallet review bounds');
+ const query=after===null?{}:{$expr:{$gt:['$_id',{$literal:after}]}};
+ const profiles=D.collection('pro_profiles'),docs=await profiles.find(query,{projection:{id:1,userId:1,credits:1}}).sort({_id:1}).limit(limit+1).toArray();
+ const rows=[];
+ for(const p of docs.slice(0,limit)){
+  const issues=[],row={_id:p._id,proId:typeof p.id==='string'?p.id:null,storedCredits:Number.isSafeInteger(p.credits)?p.credits:null,ledgerRows:null,ledgerNet:null,unexplainedVariance:null,unboundRows:null,reviewIssues:issues};
+  if(row.storedCredits===null||row.storedCredits<0)issues.push('invalid_stored_credits');
+  if(typeof p.id!=='string'||!p.id||typeof p.userId!=='string'||!p.userId)issues.push('missing_profile_identity');
+  else{
+   const duplicate=await profiles.findOne({_id:{$ne:p._id},$or:[{id:p.id},{userId:p.userId},{id:p.userId},{userId:p.id}]},{projection:{_id:1}});
+   const accounts=await D.collection('users').find({id:p.userId},{projection:{_id:1,role:1}}).limit(2).toArray();
+   if(duplicate||accounts.length!==1||accounts[0].role!=='pro')issues.push('ambiguous_or_missing_account');
+  }
+  if(!issues.includes('missing_profile_identity')&&!issues.includes('ambiguous_or_missing_account')){
+   const tx=await D.collection('credits_transactions').find({proId:p.id},{projection:{id:1,amount:1,userId:1,profileRecordId:1,profileDocumentId:1}}).sort({_id:1}).limit(ledgerLimit+1).toArray();
+   row.ledgerRows=Math.min(tx.length,ledgerLimit);row.unboundRows=0;
+   if(tx.length>ledgerLimit)issues.push('ledger_scan_truncated');
+   const seen=new Set();let net=0,valid=true;
+   for(const t of tx.slice(0,ledgerLimit)){
+    if(typeof t.id!=='string'||!t.id||seen.has(t.id)){issues.push('missing_or_duplicate_ledger_identity');valid=false;}else seen.add(t.id);
+    if(!Number.isSafeInteger(t.amount)||!Number.isSafeInteger(net+t.amount)){issues.push('invalid_ledger_amount');valid=false;}else net+=t.amount;
+    const binding=t.profileRecordId??t.profileDocumentId;
+    if(binding==null||t.userId==null)row.unboundRows++;
+    if((binding!=null&&String(binding)!==String(p._id))||(t.userId!=null&&t.userId!==p.userId)){issues.push('conflicting_ledger_owner');valid=false;}
+   }
+   if(row.unboundRows)issues.push('historical_recipient_evidence_required');
+   if(valid&&tx.length<=ledgerLimit){
+    row.ledgerNet=net;
+    if(row.storedCredits!==null&&Number.isSafeInteger(row.storedCredits-net)){
+     row.unexplainedVariance=row.storedCredits-net;
+     if(row.unexplainedVariance!==0)issues.push('balance_variance');
+    }
+   }
+  }
+  row.reviewIssues=[...new Set(issues)];row.reviewStatus='review_required';
+  rows.push(row);
+ }
+ return {rows,hasMore:docs.length>limit,next:docs.length>limit?docs[limit-1]._id:null};
+}

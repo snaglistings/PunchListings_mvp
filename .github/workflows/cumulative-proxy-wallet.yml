@@ -1,0 +1,37 @@
+name: Native proxy and wallet variance qualification
+on:
+  push:
+    branches: [release/cumulative-proxy-wallet-qualification, release/coordinated-production-candidate]
+permissions:
+  contents: read
+jobs:
+  proxy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pytest==8.3.5 httpx==0.28.1 starlette==0.37.2
+      - run: python -m pytest backend/tests/test_policy_access.py backend/tests/test_proxy_transport.py -q
+  wallet:
+    runs-on: ubuntu-24.04
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['42491:27017']
+    env:
+      DB_NAME: policy_staging_wallet_integration
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_wallet_integration
+      CONFIRM_ISOLATED_STAGING: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - run: node frontend/tests/wallet-variance-isolated.mjs

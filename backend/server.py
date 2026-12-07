@@ -48,7 +48,7 @@ app.add_middleware(
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-NEXTJS_URL = "http://localhost:3000"
+from proxy_transport import NEXTJS_URL, forward_to_nextjs, native_method
 
 
 @app.middleware("http")
@@ -526,49 +526,8 @@ async def _shutdown_scheduler():
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
 async def proxy_to_nextjs(request: Request, path: str):
-    url = f"{NEXTJS_URL}/api/{path}"
-    params = dict(request.query_params)
-    headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "content-length")}
-    body = await request.body()
-
-    # SSE / streaming path: use long timeout + StreamingResponse
-    if _is_sse_request(request, path):
-        async def event_stream():
-            try:
-                async with httpx.AsyncClient(timeout=None) as client:
-                    async with client.stream(
-                        method=request.method,
-                        url=url,
-                        params=params,
-                        headers=headers,
-                        content=body,
-                    ) as resp:
-                        async for chunk in resp.aiter_bytes():
-                            if chunk:
-                                yield chunk
-            except Exception as exc:
-                logger.warning(f"SSE proxy error for {path}: {exc}")
-        return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache, no-transform",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-
-    # Normal (non-streaming) proxy
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.request(
-            method=request.method,
-            url=url,
-            params=params,
-            headers=headers,
-            content=body,
-        )
-    return Response(
-        content=resp.content,
-        status_code=resp.status_code,
-        headers=dict(resp.headers),
-    )
+    allowed = native_method(request.url.path)
+    if allowed:
+        # Never forward a native method mismatch into Next.js's rewrite back to us.
+        return Response(status_code=405, headers={'Allow': allowed})
+    return await forward_to_nextjs(request,path,stream=_is_sse_request(request,path))
