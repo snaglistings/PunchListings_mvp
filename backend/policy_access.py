@@ -25,3 +25,29 @@ async def policy_session(headers, client_factory=httpx.AsyncClient):
         return None
     except (httpx.HTTPError, ValueError, TypeError):
         return 503, {"code": "SESSION_STATUS_UNAVAILABLE", "error": "Session status temporarily unavailable. Please retry."}
+
+
+async def current_native_account(D, payload, required_role=None):
+    """Resolve the current account, not just the signed role claim."""
+    if not isinstance(payload, dict) or payload.get('type') != 'access':
+        return None
+    subject = payload.get('sub')
+    if not isinstance(subject, str) or not subject.strip():
+        return None
+    rows = await D['users'].find({'id': subject}, {'password': 0}).limit(2).to_list(length=2)
+    if len(rows) != 1 or rows[0].get('_id') is None:
+        return None
+    user = rows[0]
+    role = user.get('role')
+    if role not in ('client', 'pro', 'admin', 'subAdmin', 'moderator') or user.get('status') not in (None, 'active'):
+        return None
+    if required_role is not None and role != required_role:
+        return None
+    if ('role' in payload and payload['role'] != role) or ('email' in payload and payload['email'] != user.get('email')):
+        return None
+    current, claimed = user.get('tokenVersion', 0), payload.get('tv', 0)
+    if current is None: current = 0
+    if claimed is None: claimed = 0
+    if type(current) is not int or type(claimed) is not int or current < 0 or current != claimed:
+        return None
+    return user

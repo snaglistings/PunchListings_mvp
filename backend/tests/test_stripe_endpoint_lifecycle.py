@@ -45,6 +45,7 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
             return {"content":body,"headers":{"Stripe-Signature":"t="+ts+",v1="+sig,"Content-Type":"application/json"}}
         async def balance(): return (await D["pro_profiles"].find_one({"id":t["proId"]}))["credits"]
         try:
+            await D['users'].insert_many([{'id':t['userId'],'role':'pro','tokenVersion':0},{'id':'other','role':'pro','tokenVersion':0}])
             await D["payment_transactions"].insert_one(t)
             legacy_profile = await D["pro_profiles"].insert_one(
                 {"id": t["proId"], "userId": "legacy-other-owner", "credits": 87}
@@ -55,6 +56,14 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
                 webhook="/api/webhook/stripe"
                 assert (await h.get(poll,headers=auth("other"))).status_code==404
                 assert not calls
+                dup_user=await D['users'].insert_one({'id':t['userId'],'role':'pro','tokenVersion':0})
+                assert (await h.get(poll,headers=auth(t['userId']))).status_code==403
+                assert not calls
+                await D['users'].delete_one({'_id':dup_user.inserted_id})
+                await D['users'].update_one({'id':t['userId']},{'$set':{'tokenVersion':1}})
+                assert (await h.get(poll,headers=auth(t['userId']))).status_code==403
+                assert not calls
+                await D['users'].update_one({'id':t['userId']},{'$set':{'tokenVersion':0}})
                 created=[]
                 async def create(self, request):
                     created.append(request)

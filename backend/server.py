@@ -18,7 +18,7 @@ from emergentintegrations.payments.stripe.checkout import StripeCheckout, Checko
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from classify import SYSTEM_PROMPT, parse_llm_response
-from policy_access import protected_native_route, policy_session
+from policy_access import protected_native_route, policy_session, current_native_account
 from urllib.parse import urlsplit
 from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, record_checkout_failure, PaymentConflict, unique_payment_session
 from reversal_ledger import record_reversal, reconcile_reversals
@@ -125,8 +125,12 @@ async def classify_job(request: Request):
             media_type="application/json",
         )
     try:
+        if not await current_native_account(await get_verified_mongo(), user):
+            return Response(content='{"error":"authentication required"}',status_code=401,media_type="application/json")
         body = await request.json()
-        description = (body.get("description") or "").strip()
+        if not isinstance(body, dict) or not isinstance(body.get('description'), str) or len(body['description']) > 20000:
+            return Response(content='{"error":"invalid description"}',status_code=400,media_type="application/json")
+        description = body['description'].strip()
         if not description:
             return Response(
                 content='{"error":"description required"}',
@@ -225,6 +229,8 @@ async def create_checkout(request: Request):
         if not actor or actor.get("role") != "pro":
             return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
         body = await request.json()
+        if not isinstance(body, dict):
+            return Response(content='{"error":"Invalid checkout request"}',status_code=400,media_type="application/json")
         package_id = body.get("packageId", "")
         pro_id = body.get("proId", "")
         origin_url = body.get("originUrl", "")
@@ -234,6 +240,8 @@ async def create_checkout(request: Request):
         coupon_code = raw_coupon.strip().upper()
 
         D = (await get_verified_mongo())
+        if not await current_native_account(D,actor,'pro'):
+            return Response(content='{"error":"professional account required"}',status_code=403,media_type="application/json")
         profile = await owned_payment_profile(D, pro_id, actor["sub"], new_checkout=True)
         if not profile:
             return Response(content='{"error":"profile not owned by account"}', status_code=403, media_type="application/json")
@@ -340,6 +348,8 @@ async def checkout_status(request: Request, session_id: str):
         if not actor or actor.get("role") != "pro":
             return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
         D = (await get_verified_mongo())
+        if not await current_native_account(D,actor,'pro'):
+            return Response(content='{"error":"professional account required"}',status_code=403,media_type="application/json")
         txn, profile = await owned_status_transaction(D, session_id, actor["sub"])
         if not txn:
             return Response(content='{"error":"transaction not found"}', status_code=404, media_type="application/json")
@@ -349,6 +359,8 @@ async def checkout_status(request: Request, session_id: str):
         validate_session_binding(txn,status)
 
         D = (await get_verified_mongo())
+        if not await current_native_account(D,actor,'pro'):
+            return Response(content='{"error":"professional account required"}',status_code=403,media_type="application/json")
         fresh, current_profile = await owned_status_transaction(D, session_id, actor["sub"])
         if not fresh or fresh["_id"] != txn["_id"] or current_profile["_id"] != profile["_id"]:
             return Response(content=_json.dumps({"error": "transaction not found"}), status_code=404, media_type="application/json")

@@ -61,3 +61,22 @@ def test_temporary_database_failure_can_be_retried():
     assert asyncio.run(policy.policy_session({}, Client))[0] == 503
     Client.online = True
     assert asyncio.run(policy.policy_session({}, Client)) is None
+
+
+@pytest.mark.parametrize('change,duplicate,allowed', [({},False,True),({'status':'suspended'},False,False),({'role':'client'},False,False),({'tokenVersion':2},False,False),({'email':'changed@example.test'},False,False),({},True,False)])
+def test_native_account_identity_and_revocation(change, duplicate, allowed):
+    import asyncio
+    row={'_id':'doc','id':'u','role':'pro','email':'u@example.test','tokenVersion':1,**change}
+    class Collection:
+        def find(self, q, projection):
+            assert q=={'id':'u'} and projection=={'password':0}
+            return self
+        def limit(self,n):
+            assert n==2
+            return self
+        async def to_list(self,length):
+            return [row, {**row,'_id':'other'}] if duplicate else [row]
+    payload={'type':'access','sub':'u','role':'pro','email':'u@example.test','tv':1}
+    assert bool(asyncio.run(policy.current_native_account({'users':Collection()},payload,'pro')))==allowed
+    for bad in ({**payload,'type':'preview'},{**payload,'sub':{'$ne':None}}):
+        assert asyncio.run(policy.current_native_account({},bad,'pro')) is None

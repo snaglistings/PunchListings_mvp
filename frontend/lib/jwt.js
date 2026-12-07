@@ -48,7 +48,7 @@ export function extractToken(req) {
   // Fall back to httpOnly cookie
   const cookieHeader = req.headers.get('cookie') || '';
   const match = cookieHeader.match(/(?:^|;\s*)pl_access_token=([^;]+)/);
-  if (match) return decodeURIComponent(match[1]);
+  if (match) {try{return decodeURIComponent(match[1]);}catch{return null;}}
   return null;
 }
 
@@ -56,11 +56,16 @@ export async function getSessionUser(req, db) {
   const token = extractToken(req);
   if (!token) return null;
   const payload = verifyToken(token);
-  if (!payload || payload.type !== 'access') return null;
-  const user = await db.collection('users').findOne({ id: payload.sub }, { projection: { _id: 0, password: 0 } });
-  if (!user || (user.status != null && user.status !== 'active')) return null;
+  if (!payload || payload.type !== 'access' || typeof payload.sub!=='string' || !payload.sub.trim()) return null;
+  const col=db.collection('users');
+  const row=await col.findOne({id:payload.sub},{projection:{password:0}});
+  if(row?._id==null||await col.findOne({id:payload.sub,_id:{$ne:row._id}},{projection:{_id:1}}))return null;
+  const {_id,password,...user}=row;
+  if((user.status!=null&&user.status!=='active')||!['client','pro','admin','subAdmin','moderator'].includes(user.role))return null;
+  if((payload.role!==undefined&&payload.role!==user.role)||(payload.email!==undefined&&payload.email!==user.email))return null;
   // Invalidate sessions when tokenVersion bumps (e.g., after password reset)
-  if ((user.tokenVersion || 0) !== (payload.tv || 0)) return null;
+  const version=user.tokenVersion??0,claimed=payload.tv??0;
+  if(!Number.isSafeInteger(version)||version<0||!Number.isSafeInteger(claimed)||claimed!==version)return null;
   return user;
 }
 

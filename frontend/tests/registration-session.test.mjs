@@ -16,9 +16,9 @@ test('session resolution ignores policy history but retains access-token, accoun
  const auth=await load('lib/jwt.js',{jsonwebtoken:{default:{verify:()=>payload}}});
  const req={headers:{get:key=>key==='authorization'?'Bearer fixture':null}};
  for(const role of ['client','pro','admin','subAdmin','moderator']){
-  const user={id:'u',role,tokenVersion:2,status:'active',acceptedTos:{version:'old'}};
-  const db={collection:name=>{assert.equal(name,'users');return {findOne:async()=>user};}};
-  assert.equal(await auth.getUserFromRequest(req,db),user);
+  const user={_id:'doc-u',id:'u',role,tokenVersion:2,status:'active',acceptedTos:{version:'old'}};
+  const db={collection:name=>{assert.equal(name,'users');return {findOne:async q=>q._id?.$ne?null:user};}};
+  const result=await auth.getUserFromRequest(req,db);assert.equal(result.id,user.id);assert.equal(result.role,role);assert.equal(result._id,undefined);
   user.status='suspended';assert.equal(await auth.getUserFromRequest(req,db),null);
   user.status='active';user.tokenVersion=3;assert.equal(await auth.getUserFromRequest(req,db),null);
   user.tokenVersion=2;payload.type='preview';assert.equal(await auth.getUserFromRequest(req,db),null);
@@ -42,4 +42,14 @@ test('root layout no longer mounts a global policy gate; signup keeps individual
  assert.doesNotMatch(gate,/setInterval|api\/legal\?status=1|Accept and continue/);
  assert.match(auth,/mode==='signup'&&<div/);assert.match(auth,/<PolicyChecks/);
  assert.match(auth,/mode==='signup'&&!allAccepted/);
+});
+
+test('access sessions deny duplicate identities, stale role, email, malformed subject and revision',async()=>{
+ let payload={type:'access',sub:'u',tv:2,role:'pro',email:'a@example.test'},row={_id:'doc',id:'u',role:'pro',email:'a@example.test',tokenVersion:2,password:'secret'},duplicate=false,reads=0;
+ const auth=await load('lib/jwt.js',{jsonwebtoken:{default:{verify:()=>payload}}});const req={headers:{get:k=>k==='authorization'?'Bearer fixture':null}};
+ const D={collection:()=>({findOne:async q=>{reads++;return q._id?.$ne?(duplicate?{_id:'other'}:null):row;}})};
+ assert.equal((await auth.getSessionUser(req,D)).password,undefined);
+ duplicate=true;assert.equal(await auth.getSessionUser(req,D),null);duplicate=false;
+ for(const change of [{role:'admin'},{email:'b@example.test'},{tv:'2'},{sub:{$ne:null}}]){const old=payload;payload={...old,...change};assert.equal(await auth.getSessionUser(req,D),null);payload=old;}
+ const before=reads;payload.type='preview';assert.equal(await auth.getSessionUser(req,D),null);assert.equal(reads,before);
 });
