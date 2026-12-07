@@ -1,6 +1,6 @@
 import {uniqueProfile} from './core-integrity.mjs';
 import {uniqueScheduleRecord} from './schedule-security.mjs';
-const same=(a,b)=>a!=null&&b!=null&&(a===b||typeof a.equals==='function'&&a.equals(b));
+import {sameAccountRecordId as same} from './session-record-binding.mjs';
 // Durable pending markers live on the review itself. Never recreate a read notification.
 export async function recoverReview(D,review,pro){
  const reviews=D.collection('reviews'),profiles=D.collection('pro_profiles');
@@ -16,7 +16,7 @@ export async function recoverReview(D,review,pro){
    // Preserve the existing rating rather than silently assigning unbound historical reviews to the current owner.
    if(await reviews.findOne({proId:review.proId,$or:[{proDocumentId:{$ne:current._id}},{proUserId:{$ne:current.userId}}]}))throw Error('Historical review attribution requires reconciliation');
    const [agg]=await reviews.aggregate([{$match:{proId:review.proId,proDocumentId:current._id,proUserId:current.userId}},{$group:{_id:null,avg:{$avg:'$rating'},count:{$sum:1}}}]).toArray();
-   if(!agg||!Number.isFinite(agg.avg))throw Error('Summary unavailable');
+   if(!agg||!Number.isFinite(agg.avg)||agg.avg<1||agg.avg>5||!Number.isSafeInteger(agg.count)||agg.count<1)throw Error('Summary unavailable');
    // Review count only increases through the review API; stale snapshots cannot overwrite newer counts.
    const updated=await profiles.updateOne({_id:current._id,id:review.proId,userId:current.userId,$or:[{reviewSummaryCount:{$exists:false}},{reviewSummaryCount:{$lte:agg.count}}]},{$set:{rating:Math.round(agg.avg*10)/10,reviewsCount:agg.count,reviewSummaryCount:agg.count}});
    if(updated.matchedCount!==1)throw Error('Review summary requires reconciliation');
