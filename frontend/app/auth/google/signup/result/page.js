@@ -1,0 +1,1 @@
+export default function SignupResult(){return <main className="p-8 text-center space-y-3"><p>Google registration could not be completed.</p><p>If you already have an account, sign in or reset your password. Otherwise review the current policies and retry registration.</p><a href="/login">Return to sign in</a></main>;}
