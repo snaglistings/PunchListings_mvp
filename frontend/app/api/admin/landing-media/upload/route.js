@@ -1,6 +1,7 @@
 import { db, json } from '@/lib/api-helpers';
 import { requireAdminOrSubAdmin } from '@/lib/rbac';
 import { getLandingMediaStorage } from '@/lib/landing-media-storage';
+import {storeLandingUpload} from '@/lib/landing-media-upload-recovery.mjs';
 import { v4 as uuidv4 } from 'uuid';
 import {
   LANDING_MEDIA_COLLECTION,
@@ -23,7 +24,8 @@ async function readFile(file) {
 
 export async function POST(req) {
   const created = [];
-  let pendingStorageKey;
+  const batchId=uuidv4();
+  let pendingId=null;
   let storage;
   let collection;
   try {
@@ -48,41 +50,22 @@ export async function POST(req) {
     }
     if (largest > MAX_VIDEO_BYTES) return json({ error: 'Video files must be smaller than 50 MB.' }, 413);
 
+    // Validate the entire batch before any durable claim or object write.
+    const validated=[];
+    for(const file of files){
+      const parsed=await readFile(file);
+      if(parsed.error)return json({error:sanitizeFilename(file.name)+': '+parsed.error},400);
+      validated.push({file,parsed});
+    }
     collection = D.collection(LANDING_MEDIA_COLLECTION);
     await collection.createIndex({ id: 1 }, { unique: true });
     await collection.createIndex({ isActive: 1, displayOrder: 1 });
     const lastItem = await collection.findOne({}, { sort: { displayOrder: -1 } });
     storage = getLandingMediaStorage();
     let displayOrder = (lastItem?.displayOrder ?? -1) + 1;
-
-    for (const file of files) {
-      const parsed = await readFile(file);
-      if (parsed.error) {
-        for (const item of created) {
-          await storage.delete(item.storageKey, { ignoreNotFound: true }).catch(() => {});
-          await collection.deleteOne({ id: item.id });
-        }
-        return json({ error: `${sanitizeFilename(file.name)}: ${parsed.error}` }, 400);
-      }
-
-      const id = uuidv4();
-      const storageKey = `landing-page/${id}.${parsed.ext}`;
-      pendingStorageKey = storageKey;
-      const uploaded = await storage.uploadFromBytes(storageKey, parsed.buffer);
-      if (!uploaded.ok) {
-        for (const item of created) {
-          await storage.delete(item.storageKey, { ignoreNotFound: true }).catch(() => {});
-          await collection.deleteOne({ id: item.id });
-        }
-        const message = uploaded.error?.message || '';
-        const storageNotConfigured = /bucket name|bucket.*needed|not configured/i.test(message);
-        return json({
-          error: storageNotConfigured
-            ? 'Persistent media storage is not configured. Create or select an App Storage bucket, then retry.'
-            : 'Could not save this file to persistent media storage.',
-        }, storageNotConfigured ? 503 : 502);
-      }
-
+    for(const {file,parsed} of validated){
+      const id=uuidv4(),storageKey='landing-page/'+id+'.'+parsed.ext;
+      pendingId=id;
       const now = new Date();
       const item = {
         id,
@@ -108,23 +91,17 @@ export async function POST(req) {
         updatedAt: now,
         createdBy: admin.id,
       };
-      await collection.insertOne(item);
-      created.push(item);
-      pendingStorageKey = null;
+      created.push(await storeLandingUpload(collection,storage,item,parsed.buffer,batchId));
+      pendingId=null;
     }
 
     return json({ ok: true, media: created.map(({ _id, ...item }) => item) }, 201);
   } catch (err) {
-    if (storage && collection) {
-      for (const item of created) {
-        await storage.delete(item.storageKey, { ignoreNotFound: true }).catch(() => {});
-        await collection.deleteOne({ id: item.id }).catch(() => {});
-      }
-      if (pendingStorageKey) await storage.delete(pendingStorageKey, { ignoreNotFound: true }).catch(() => {});
-    }
+    // Acknowledgement can be lost after a successful write. Never compensate
+    // by deleting a possibly referenced object. Report the partial batch.
     console.error('[landing-media] upload failed:', err?.message);
     return json({ error: /bucket name|bucket.*needed|not configured/i.test(err?.message || '')
       ? 'Persistent media storage is not configured. Create or select an App Storage bucket, then retry.'
-      : 'Upload failed. Check the file and persistent storage setup, then retry.' }, 503);
+      : 'Upload outcome requires reconciliation. Refresh the library before retrying.', batchId, pendingId, completedIds:created.map(x=>x.id) }, 503);
   }
 }
