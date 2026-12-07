@@ -65,7 +65,11 @@ try{
   assert.deepEqual((await api('/api/auth/session',cookie)).data,{authenticated:true});
   assert.equal((await api('/api/auth/me',cookie)).response.status,200);
   assert.equal((await api('/api/legal?status=1',cookie)).data.required,false);
-  assert.equal((await api('/api/classify-job',cookie,{description:''},'POST',true)).response.status,400);
+  for(const description of ['', '   ', null, 42, 'x'.repeat(4001)]) {
+   const invalid=await api('/api/classify-job',cookie,{description},'POST',true);
+   assert.equal(invalid.response.status,400);
+   assert.equal(invalid.data.code,'AI_INVALID_DESCRIPTION');
+  }
   assert.deepEqual(await evidence(D,id),before);
  }
  check('all five existing account roles sign in and access native authentication without current consent or acceptance writes');
