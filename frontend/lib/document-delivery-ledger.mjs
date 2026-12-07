@@ -1,10 +1,14 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {sameAccountRecordId,accountRecordBinding} from './session-record-binding.mjs';
 import {revisionFilter} from './document-workflow.mjs';
 
 // One delivery per document revision and identical request. A provider call
 // with unknown outcome is never automatically replayed.
 export async function claimDocumentDelivery(D,kind,doc,actor,request){
  const revision=revisionFilter(doc);
+ if(accountRecordBinding({_id:doc._id})===null)throw Error('Delivery document identity requires review');
+ // Retain the historical fingerprint for retry compatibility; verify the typed
+ // document ID before accepting any existing record with that fingerprint.
  const fingerprint=JSON.stringify([kind,String(doc._id),doc.id,doc.proId,actor.id,revision.updatedAt,revision.status,revision.acceptedAt,revision.clientId,revision.leadId,request.channel,request.to,request.subject??null,request.message??null]);
  const requestFingerprint='document-delivery:'+createHash('sha256').update(fingerprint).digest('hex');
  const col=D.collection('document_deliveries'),token=randomUUID();
@@ -15,7 +19,7 @@ export async function claimDocumentDelivery(D,kind,doc,actor,request){
    return {error:'Invalid controlled resend request',status:400};
   const prior=await col.findOne({_id:request.resendOf});
   if(!prior||prior.state!=='accepted'||prior.receipt?.mock!==false||prior.actorId!==actor.id||
-     prior.kind!==kind||prior.logicalId!==doc.id||prior.proId!==doc.proId||String(prior.documentId)!==String(doc._id)||
+     prior.kind!==kind||prior.logicalId!==doc.id||prior.proId!==doc.proId||!sameAccountRecordId(prior.documentId,doc._id)||
      (prior.requestFingerprint??prior._id)!==requestFingerprint||prior.channel!==request.channel||
      !(prior.receipt.msgId||prior.receipt.sid)||
      !doc.history?.some(h=>h.id===prior._id&&h.actorId===actor.id&&h.channel===prior.channel&&h.messageId===(prior.receipt.msgId||prior.receipt.sid)))
@@ -27,7 +31,7 @@ export async function claimDocumentDelivery(D,kind,doc,actor,request){
  try{await col.insertOne(record);return {record,invoke:true};}
  catch(e){if(e.code!==11000)throw e;}
  let current=await col.findOne({_id:id});
- if(!current||current.actorId!==actor.id||current.proId!==doc.proId||current.kind!==kind||current.logicalId!==doc.id||String(current.documentId)!==String(doc._id))throw Error('Delivery identity conflict');
+ if(!current||current.actorId!==actor.id||current.proId!==doc.proId||current.kind!==kind||current.logicalId!==doc.id||!sameAccountRecordId(current.documentId,doc._id))throw Error('Delivery identity conflict');
  if(current.state==='retryable'){
   const changed=await col.updateOne({_id:id,state:'retryable',token:current.token},{$set:{state:'calling',token,updatedAt:new Date()}});
   if(changed.matchedCount===1)return {record:{...current,state:'calling',token},invoke:true};
@@ -62,7 +66,7 @@ export async function reconcileAcceptedDelivery(D,kind,doc,actor,deliveryId){
  if(typeof deliveryId!=='string'||!/^document-delivery:[a-f0-9]{64}$/.test(deliveryId))return {status:400,error:'Invalid delivery identifier'};
  const record=await D.collection('document_deliveries').findOne({_id:deliveryId});
  if(!record||record.kind!==kind||record.logicalId!==doc.id||record.proId!==doc.proId||record.actorId!==actor.id||
-    String(record.documentId)!==String(doc._id))return {status:404,error:'Delivery not found'};
+    !sameAccountRecordId(record.documentId,doc._id))return {status:404,error:'Delivery not found'};
  if(record.state!=='accepted')return {status:409,error:'Provider outcome is not independently confirmed'};
  const receipt=record.receipt;
  if(!receipt||!(receipt.msgId||receipt.sid)||!(record.acceptedAt instanceof Date)||!['email','sms'].includes(record.channel))
