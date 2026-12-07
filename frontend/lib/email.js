@@ -15,7 +15,9 @@ function senderValid(value) {
 // attachments: [{ filename, content }] where content is a Buffer/Uint8Array or base64 string.
 export async function sendEmail({ to, subject, body, html, from, attachments, sensitive = false }) {
   const sender = from || DEFAULT_FROM;
-  const configured = !!RESEND_API_KEY && senderValid(sender);
+  // Central final guard covers direct capability sends and every outbox worker.
+  const activated=process.env.APP_ENV==='production'&&process.env.NODE_ENV==='production'&&process.env.EMAIL_PROVIDER_ENABLED==='true';
+  const configured = !!RESEND_API_KEY && activated && senderValid(sender);
   const mock = !RESEND_API_KEY;
   const htmlBody = html || (body ? `<pre style="font-family:system-ui;white-space:pre-wrap">${escapeHtml(body)}</pre>` : '');
   const log = {
@@ -25,7 +27,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
   };
 
   let msgId;
-  let failureCode = !configured ? 'EMAIL_PROVIDER_NOT_CONFIGURED' : null;
+  let failureCode = !configured ? (RESEND_API_KEY&&!activated?'EMAIL_PROVIDER_DISABLED':'EMAIL_PROVIDER_NOT_CONFIGURED') : null;
   if (configured) {
     try {
       resend ||= new Resend(RESEND_API_KEY);
@@ -57,7 +59,7 @@ export async function sendEmail({ to, subject, body, html, from, attachments, se
   } else if (mock) {
     console.log('[EMAIL MOCK] Simulated message; no provider delivery');
   } else {
-    console.warn('[EMAIL] Explicit sender configuration is missing or invalid');
+    console.warn('[EMAIL] Provider disabled or explicit sender configuration missing or invalid');
   }
 
   if(failureCode)log.failureCode=failureCode;
