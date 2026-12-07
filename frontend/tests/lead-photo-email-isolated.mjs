@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {MongoClient} from 'mongodb';
+import {requestLeadPhotos,recordPhotoEmails,recoverPhotoEmails,drainPhotoEmails} from '../lib/lead-photo-email.mjs';
+const name=process.env.DB_NAME,uri=process.env.MONGO_URL;
+assert.equal(process.env.CONFIRM_ISOLATED_STAGING,'true');assert.match(name??'',/^policy_staging_[A-Za-z0-9_]+$/);assert.equal(uri,'mongodb://127.0.0.1:42491/'+name);
+const client=new MongoClient(uri);await client.connect();const D=client.db(name+'_photo_mail');
+try{
+ const p={id:'p',userId:'pro',_id:'pdoc'},actor={id:'pro',role:'pro'};
+ await D.collection('pro_profiles').insertOne(p);
+ await D.collection('users').insertMany([{_id:'c-doc',id:'c',role:'client',email:'owner@example.invalid',verifiedEmail:true,emailPreferences:{'lead-photo-request':true}},{id:'pro',role:'pro'}]);
+ const l={_id:'ldoc',id:'l',clientId:'c',email:'untrusted@example.invalid',status:'active',revealedBy:['p'],createdAt:new Date()};
+ await D.collection('leads').insertOne(l);
+ assert.equal((await requestLeadPhotos(D,{id:'other',role:'pro'},'l')).status,403);
+ const results=await Promise.all(Array.from({length:8},()=>requestLeadPhotos(D,actor,'l')));
+ assert.ok(results.every(r=>r.status===200));
+ const saved=await D.collection('leads').findOne({id:'l'});assert.equal(saved.photoEmailEvents.length,1);
+ const interrupted={collection:n=>n==='leads'?{find:q=>D.collection(n).find(q),updateOne:async()=>{throw Error('interrupt');}}:D.collection(n)};
+ await assert.rejects(recordPhotoEmails(interrupted,saved));
+ await Promise.all([recoverPhotoEmails(D),recoverPhotoEmails(D)]);
+ assert.equal(await D.collection('email_outbox').countDocuments({}),1);
+ const sends=[];const deliver=async({to})=>{sends.push(to);return {status:'sent',mock:false,msgId:'fixture'};};
+ await Promise.all([drainPhotoEmails(D,deliver),drainPhotoEmails(D,deliver)]);assert.deepEqual(sends,['owner@example.invalid']);
+ assert.equal((await requestLeadPhotos(D,actor,'l')).alreadyRequested,true);
+ await D.collection('leads').insertOne({...l,_id:'l2',id:'l2'});
+ await requestLeadPhotos(D,actor,'l2');await recoverPhotoEmails(D);
+ await D.collection('users').updateOne({id:'c'},{$set:{'emailPreferences.lead-photo-request':false}});
+ await drainPhotoEmails(D,deliver);assert.equal(sends.length,1);
+ assert.equal(await D.collection('email_outbox').countDocuments({status:'skipped'}),1);
+ await D.collection('leads').insertOne({...l,_id:'l3',id:'l3',clientId:null});
+ assert.equal((await requestLeadPhotos(D,actor,'l3')).status,403);
+ console.log('PASS photo request ownership, duplicate suppression, interrupted handoff, verified current recipient and opt-out');
+}finally{try{await D.dropDatabase();}finally{await client.close();}}
