@@ -97,9 +97,13 @@ test('job detail hides private fields from guests and returns them to owner',asy
 test('notification read constrains mutation to actor',async()=>{
  const guest=await route('notifications/[id]/read',null);
  assert.equal((await guest.api.PATCH(req({}),params('n'))).status,401);assert.equal(guest.writes.length,0);
- const owner=await route('notifications/[id]/read',{id:'u',role:'client'});
+ const records={notifications:[{id:'n',userId:'u',read:false}]};
+ const owner=await route('notifications/[id]/read',{id:'u',role:'client'},records);
  assert.equal((await owner.api.PATCH(req({}),params('n'))).status,200);
- assert.equal(owner.writes[0][1].userId,'u');
+ assert.equal(owner.writes[0][1].userId,'u');assert.equal(owner.writes[0][1]._id,'notifications-0');
+ for(const [actor,data] of [[{id:'u',role:'client'},{}],[{id:'other',role:'client'},records],[{id:'u',role:'client'},{notifications:[...records.notifications,...records.notifications]}]]){
+  const denied=await route('notifications/[id]/read',actor,data);assert.equal((await denied.api.PATCH(req({}),params('n'))).status,404);assert.equal(denied.writes.length,0);
+ }
 });
 
 test('lead reveal denies impersonation before any accounting write',async()=>{

@@ -79,7 +79,7 @@ export async function POST(req, { params }) {
       }
       try { result = await sendEmail({ to, subject, html: attachments?.length ? html : html.replace(/<p[^>]*>The (invoice|estimate) PDF is attached to this email\.<\/p>/,''), body: `${subject}\n\n${shareUrl}`, attachments }); }
       catch { return json({error:'Email delivery failed. Check provider configuration and try again.'},502); }
-      if (result?.mock) {await releaseUnsentDelivery(D,record);return json({error:'Email provider is not configured. Ask an administrator to configure Resend.'},503);}
+      if (result?.mock || (result?.status==='error' && ['EMAIL_PROVIDER_DISABLED','EMAIL_PROVIDER_NOT_CONFIGURED'].includes(result?.failureCode))) {await releaseUnsentDelivery(D,record);return json({error:'Email provider is not configured. Ask an administrator to configure Resend.'},503);}
       if (result?.status !== 'sent' || !result.msgId) return json({error:'Email provider did not accept the message. Check recipient and provider logs before retrying.'},502);
     } else if (channel === 'sms') {
       const text = body.message

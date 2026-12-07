@@ -790,7 +790,7 @@ export default function ScheduleCalendar({
         <ApptDetail
           appt={selectedAppt}
           onClose={() => setSelectedAppt(null)}
-          onStatusChange={(id, s) => { updateStatus(id, s); setSelectedAppt(null); }}
+          onStatusChange={updateStatus}
           readOnly={readOnly}
           userRole={userRole}
         />
