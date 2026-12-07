@@ -32,6 +32,7 @@ async function route(path,actor,records={},options={}){
  const source=await readFile(new URL('../app/api/'+path+'/route.js',import.meta.url),'utf8');
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
+ '@/lib/google-places-provider.mjs':{PlacesError:Error,fetchPlacesReviews:()=>{throw Error('Unauthorized provider dispatch');},placesConfig:()=>{throw Error('Unauthorized provider configuration');}},
  '@/lib/core-integrity.mjs':core,
  '@/lib/chat-security.mjs':chat,
  '@/lib/schedule-security.mjs':schedule,
