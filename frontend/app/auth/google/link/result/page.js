@@ -1,0 +1,1 @@
+export default function LinkResult(){return <main className="p-8 text-center space-y-3"><p>Google account linking could not be completed.</p><p>Return to your account security settings to try again.</p><a href="/">Return home</a></main>;}
