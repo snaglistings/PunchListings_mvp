@@ -95,7 +95,11 @@ while True:
         self.assertIn("Next.js exited with status 17",(self.root/"output").read_text())
         self.assertEqual(self.events.read_text().count("npm:started"),4)
         self.assertEqual(self.events.read_text().count("uvicorn:started"),1)
-        self.assertIn("restart budget exhausted",(self.root/".git/punchlistings-supervisor.log").read_text())
+        log=(self.root/".git/punchlistings-supervisor.log").read_text()
+        self.assertIn("restart budget exhausted",log)
+        self.assertIn("memory diagnostics phase=baseline service=supervisor",log)
+        self.assertIn("memory diagnostics phase=exit service=Next.js",log)
+        self.assertIn("launcher revision=",log)
         self.assertFalse((self.root/".git/punchlistings-start.pid").exists())
 
     def wait_count(self, text, count):

@@ -105,6 +105,7 @@ try {
     assert.ok(Array.isArray(services), 'live service catalog must be an array');
     assert.ok(services.some(service => service.slug === 'plumbing-pipefitting' && service.name === 'Plumbing & Pipefitting'), 'seeded plumbing service must be available');
     await page.getByTestId('hero-search-card').waitFor({ state: 'visible' });
+    await verifyProductionAssets(page,base);
     await Promise.race([intercepted, mediaResponse.then(() => { throw Error('Media response arrived before interception'); })]);
     const background = page.getByTestId('landing-media-background');
     assert.equal(await background.locator('img, video').count(), 0,
@@ -200,4 +201,16 @@ try {
   }
   if (browser) await browser.close();
   await database.close();
+}
+
+async function verifyProductionAssets(page,base){
+ const href=await page.locator('link[rel="manifest"]').getAttribute('href');assert.ok(href);
+ const manifestUrl=new URL(href,base);assert.equal(manifestUrl.origin,new URL(base).origin);
+ const response=await page.request.get(manifestUrl.href);assert.equal(response.status(),200);assert.match(response.headers()['content-type']||'',/json/i);
+ const manifest=await response.json();assert.equal(manifest.name,'PunchListings');assert.ok(manifest.icons?.length);
+ for(const icon of manifest.icons){const u=new URL(icon.src,base);assert.equal(u.origin,new URL(base).origin);const r=await page.request.get(u.href);assert.equal(r.status(),200);assert.match(r.headers()['content-type']||'',/^image\//);assert.ok((await r.body()).length>0);}
+ const urls=await page.locator('script[src]').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.src).filter(src=>new URL(src).pathname.startsWith('/_next/static/')&&new URL(src).pathname.endsWith('.js')))]);
+ assert.ok(urls.length>0&&urls.length<=80,'expected bounded initial production chunks');
+ for(const url of urls){assert.equal(new URL(url).origin,new URL(base).origin);const r=await page.request.get(url);assert.equal(r.status(),200);assert.match(r.headers()['content-type']||'',/javascript|ecmascript/i);const bytes=await r.body();assert.ok(bytes.length>0&&!/^\s*<!doctype html/i.test(bytes.subarray(0,80).toString()));}
+ console.log('PASS production manifest, icons and '+urls.length+' initial JavaScript chunks');
 }

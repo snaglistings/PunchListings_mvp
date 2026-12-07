@@ -27,3 +27,7 @@ typer>=0.9.0
 # emergentintegrations==0.1.2  — replaced by backend/emergentintegrations/ shim (uses openai + stripe)
 openai>=1.35.0
 stripe>=9.0.0
+
+# Direct runtime imports; match the retained uv.lock versions.
+apscheduler==3.11.3
+httpx==0.28.1

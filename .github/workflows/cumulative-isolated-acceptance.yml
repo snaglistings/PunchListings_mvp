@@ -24,7 +24,7 @@ jobs:
           python-version: '3.12'
       - name: Install disposable test prerequisites
         run: |
-          python -m pip install -r backend/requirements.txt apscheduler httpx
+          python -m pip install -r backend/requirements.txt
           npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund
           JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(48))')" BACKEND_URL=http://127.0.0.1:8001 npm --prefix frontend run build
           npm install --ignore-scripts --no-audit --no-fund

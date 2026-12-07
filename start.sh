@@ -84,6 +84,33 @@ service_event() {
   printf '%s\n' "$line"
   (umask 077; printf '%s\n' "$line" >> "$SUPERVISOR_LOG") || echo '[supervisor] diagnostic persistence failed' >&2
 }
+memory_snapshot() {
+  local details
+  details=$(python3 - <<'PY'
+import json
+from pathlib import Path
+out={}
+try:
+    root=Path('/sys/fs/cgroup').resolve()
+    rel=next((s.split(':',2)[2] for s in Path('/proc/self/cgroup').read_text().splitlines() if s.startswith('0::')), '/')
+    group=(root/rel.lstrip('/')).resolve()
+    if group!=root and root not in group.parents: raise ValueError('outside cgroup')
+    for name in ('memory.current','memory.peak','memory.max'):
+        try:
+            v=(group/name).read_text().strip()
+            if v.isdigit() or v=='max': out[name]=int(v) if v.isdigit() else v
+        except OSError: pass
+    try:
+        for line in (group/'memory.events').read_text().splitlines():
+            key,value=line.split()
+            if key in ('low','high','max','oom','oom_kill','oom_group_kill') and value.isdigit():out['events.'+key]=int(value)
+    except (OSError,ValueError): pass
+except (OSError,ValueError): pass
+print(json.dumps(out,sort_keys=True,separators=(',',':')))
+PY
+  ) || details='{}'
+  service_event "memory diagnostics phase=$1 service=$2 cgroup_aggregate=$details"
+}
 DATABASE_WATCH_PID=''
 BACKOFF_PID=''
 PID_FILE="$ROOT/.git/punchlistings-start.pid"
@@ -150,7 +177,7 @@ cd "$ROOT/frontend"
 # Install node_modules if missing or incomplete
 if [ ! -f "node_modules/.package-lock.json" ] && [ ! -d "node_modules/next" ]; then
   echo "Installing Node.js dependencies..."
-  npm install --legacy-peer-deps 2>&1 | tail -5
+  npm ci --legacy-peer-deps --no-audit --no-fund 2>&1 | tail -5
 fi
 
 start_frontend() {
@@ -174,6 +201,9 @@ drain_group() {
   return 1
 }
 
+revision=$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+service_event "launcher revision=$revision mode=${PUNCHLISTINGS_START_MODE:-development}"
+memory_snapshot baseline supervisor
 start_backend
 start_frontend
 backend_restarts=0
@@ -206,6 +236,7 @@ while :; do
     *) service_event "wait failed status=$EXIT_STATUS"; exit 1 ;;
   esac
   service_event "$EXITED_SERVICE exited with status $EXIT_STATUS"
+  memory_snapshot exit "$EXITED_SERVICE"
   if [ "$EXIT_STATUS" -eq 0 ]; then EXIT_STATUS=1; fi
   if ! drain_group "$EXITED_PID"; then
     service_event "$EXITED_SERVICE old process group remains; refusing duplicate start"

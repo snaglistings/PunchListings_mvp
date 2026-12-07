@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Moon, Sun, Palette, Wrench, LogOut, ChevronDown, Bell, MessageSquare, Calendar, Users, BookOpen, Menu, X, Home, CreditCard, Clock, FileText, TrendingUp, User, BarChart2, FolderKanban, Filter } from 'lucide-react';
 import { useTheme, PALETTES } from '@/components/ThemeProvider';
 import { firePushForNewNotifications } from '@/lib/push';
+import {sharedNotificationRequest} from '@/lib/notification-poll.mjs';
 
 export default function Header({ variant = 'client' }) {
   const router = useRouter();
@@ -32,12 +33,12 @@ export default function Header({ variant = 'client' }) {
     };
     const poll = async (id) => {
       try {
-        const r = await fetch('/api/notifications', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        const r = await sharedNotificationRequest(id,controller.signal);
         if (!active) return;
         if (r.status === 401 || r.status === 403) { stop(); return; }
         if (r.ok) {
           failureDelay=30000;
-          const notifs = await r.json();
+          const notifs = r.data;
           if (!active) return;
           if (Array.isArray(notifs)) {
             setUnread(notifs.filter(n => !n.read).length);
