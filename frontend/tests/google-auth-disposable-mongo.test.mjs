@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {GOOGLE_AUTH_INDEXES} from '../lib/google-auth-schema.mjs';
+import {assertGoogleAuthIndexes} from '../lib/google-auth-schema.mjs';
+import {STAGING_COLLECTION_SPECS} from '../lib/staging-schema.mjs';
 import {createGoogleLoginState,consumeGoogleLoginState,reserveOAuthCallback} from '../lib/google-oauth-state.mjs';
 import {registerGoogleAccount} from '../lib/google-registration.mjs';
 import {POLICY_SLUGS,policyView} from '../lib/legal-policies.mjs';
@@ -27,9 +28,16 @@ test('actual disposable replica set: atomic OAuth consumption, quota and registr
     assert.equal(hello.setName,'pl_disposable');assert.equal(hello.isWritablePrimary,true);
     assert.ok(Array.isArray(hello.hosts)&&hello.hosts.length===1&&hello.hosts[0]==='127.0.0.1:27097');
     assert.equal((await D.listCollections().toArray()).length,0);
-    await D.createCollection('google_oauth_states');owned=true;
-    for(const collection of ['google_oauth_start_limits','google_auth_identities','google_registration_referrals','users','pro_profiles','client_profiles','policy_versions','cms_pages','referral_redemptions','credits_transactions','notifications','settings'])await D.createCollection(collection);
-    for(const [collection,indexes] of Object.entries(GOOGLE_AUTH_INDEXES))for(const {key,...options} of indexes)await D.collection(collection).createIndex(key,options);
+    const oauthCollections=['google_oauth_states','google_oauth_start_limits','google_auth_identities','google_registration_referrals','google_business_associations'];
+    for(const collection of oauthCollections){
+      const spec=STAGING_COLLECTION_SPECS[collection];assert.ok(spec,collection);
+      await D.createCollection(collection,{validator:spec.validator,validationLevel:'strict',validationAction:'error'});owned=true;
+      for(const {key,options} of spec.indexes)await D.collection(collection).createIndex(key,options);
+    }
+    await assertGoogleAuthIndexes(D);
+    for(const collection of ['users','pro_profiles','client_profiles','policy_versions','cms_pages','referral_redemptions','credits_transactions','notifications','settings'])await D.createCollection(collection);
+    assert.equal((await D.collection('google_business_associations').listIndexes().toArray()).find(i=>i.name==='google_business_profile_unique').unique,true);
+    for(const collection of ['google_auth_identities','google_registration_referrals','google_business_associations'])assert.ok((await D.collection(collection).listIndexes().toArray()).every(i=>!Object.hasOwn(i,'expireAfterSeconds')));
     await D.collection('users').createIndex({email:1},{unique:true});
     for(const collection of ['pro_profiles','client_profiles'])await D.collection(collection).createIndex({userId:1},{unique:true});
     const state=await createGoogleLoginState(D,{role:'client'});
