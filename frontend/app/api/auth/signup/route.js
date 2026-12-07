@@ -43,7 +43,9 @@ export async function POST(req) {
       isModerator: false,
       ...acceptance,
       policyAcceptanceHistory:policies.map(p=>({slug:p.slug,version:p.version,at:now})),
-      createdAt: now
+      createdAt: now,
+      welcomeEmailIntent:{version:1,revision:id,at:now,role,destination:email.toLowerCase()},
+      welcomeEmailPending:true
     };
     await D.collection('users').insertOne(user);
     let profile = null;

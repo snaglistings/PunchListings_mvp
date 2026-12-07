@@ -24,7 +24,7 @@ export function needsPolicySession(path, method = 'GET',guestEnabled=false) {
   // Guest submission and verification authenticate by a gated, expiring email capability.
   if(guestEnabled&&method==='POST'&&(path==='/api/leads'||/^\/api\/leads\/[^/]+\/verify-email$/.test(path)))return false;
   // This exact worker POST authenticates with its own scheduler secret.
-  if (['/api/internal/payment-receipt-worker','/api/internal/job-posted-worker','/api/internal/dispute-email-worker','/api/internal/lead-email-worker','/api/internal/quote-email-worker','/api/internal/lifecycle-email-worker','/api/internal/communication-email-worker'].includes(path) && method === 'POST') return false;
+  if (['/api/internal/payment-receipt-worker','/api/internal/job-posted-worker','/api/internal/dispute-email-worker','/api/internal/lead-email-worker','/api/internal/quote-email-worker','/api/internal/lifecycle-email-worker','/api/internal/communication-email-worker','/api/internal/account-email-worker'].includes(path) && method === 'POST') return false;
   // Offline read-only document access is independently authenticated by a
   // time-limited, document-bound capability. Linked documents remain private.
   if (path === '/api/shared-documents' && method === 'POST') return false;

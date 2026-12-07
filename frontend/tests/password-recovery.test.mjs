@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {passwordResetOrigin} from '../lib/password-reset-origin.mjs';
+import {uniqueIdentity} from '../lib/document-workflow.mjs';
 
 async function load(path,deps,env={}){
  const context=vm.createContext({process:{env},Date,Buffer,console:{log(){},warn(){},error(){}}});
@@ -17,7 +18,7 @@ const token='a'.repeat(64);
 const req=body=>({json:async()=>body,headers:{get:()=>null}});
 const reply={json:(body,opts={})=>({body,status:opts.status||200})};
 async function fixture(delivery={status:'sent',msgId:'fixture-id',mock:false}){
- const user={id:'fixture-user',email:'test@example.test',password:'old',tokenVersion:0};
+ const user={_id:'account-doc',id:'fixture-user',role:'client',email:'test@example.test',password:'old',tokenVersion:0};
  let record=null, sends=0, changes=0;
  const tokens={
   insertOne:async value=>{record={...value};},
@@ -29,7 +30,7 @@ async function fixture(delivery={status:'sent',msgId:'fixture-id',mock:false}){
   updateMany:async()=>({matchedCount:0})
  };
  const users={
-  findOne:async filter=>(filter.id===user.id||filter.email===user.email)?{...user}:null,
+  findOne:async filter=>filter._id?.$ne?null:(filter.id===user.id||filter.email===user.email)?{...user}:null,
   updateOne:async(filter,patch)=>{
    if(filter.$or){
     if(user.resetRequestedAt&&Date.now()-user.resetRequestedAt.getTime()<60000)return {matchedCount:0};
@@ -45,7 +46,7 @@ async function fixture(delivery={status:'sent',msgId:'fixture-id',mock:false}){
   '@/lib/auth-security':{generateResetToken:()=>token,hashToken:t=>'hash:'+t,ensureAuthIndexes:async()=>{},RESET_TOKEN_TTL_MS:3600000,clearFailedAttempts:async()=>{},attemptIdentifier:()=>'',clientIp:()=>''}
  };
  const forgot=await load('app/api/auth/forgot-password/route.js',{...deps,'@/lib/password-reset-origin.mjs':{passwordResetOrigin}},{APP_ORIGIN:'https://example.test',NODE_ENV:'production'});
- const reset=await load('app/api/auth/reset-password/route.js',{...deps,bcryptjs:{default:{hash:async p=>'hashed:'+p}}});
+ const reset=await load('app/api/auth/reset-password/route.js',{...deps,'@/lib/document-workflow.mjs':{uniqueIdentity},bcryptjs:{default:{hash:async p=>'hashed:'+p}}});
  return {forgot:forgot.POST,reset:reset.POST,record:()=>record,user,sends:()=>sends,changes:()=>changes};
 }
 test('concurrent recovery requests issue only one email',async()=>{
@@ -69,7 +70,7 @@ test('simultaneous reuse of one reset token changes credentials only once',async
  const f=await fixture();await f.forgot(req({email:f.user.email}));
  const results=await Promise.all([f.reset(req({token,newPassword:'valid-password-one'})),f.reset(req({token,newPassword:'valid-password-two'}))]);
  assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
- assert.equal(f.changes(),1);assert.equal(f.user.tokenVersion,1);
+ assert.equal(f.changes(),1);assert.equal(f.user.tokenVersion,1);assert.equal(f.sends(),1);assert.equal(f.user.securityEmailPending,true);assert.equal(f.user.securityEmailIntent.destination,f.user.email);assert.equal(f.user.securityEmailIntent.revision,'1');
  assert.equal((await f.reset(req({token,newPassword:'another-password'}))).status,400);
 });
 test('unknown email and invalid inputs remain generic',async()=>{

@@ -2,7 +2,7 @@ import { db } from '@/lib/api-helpers';
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
 import { hashToken, ensureAuthIndexes, clearFailedAttempts, attemptIdentifier, clientIp } from '@/lib/auth-security';
-import { sendEmail } from '@/lib/email';
+import {uniqueIdentity} from '@/lib/document-workflow.mjs';
 
 // POST /api/auth/reset-password { token, newPassword }
 // Validates token, sets new bcrypt hash, bumps tokenVersion to invalidate sessions.
@@ -28,12 +28,14 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Reset link has expired. Request a new one.' }, { status: 400 });
     }
 
-    const user = await D.collection('users').findOne({ id: record.userId });
+    const user = await uniqueIdentity(D,'users','id',record.userId);
     if (!user) {
       return NextResponse.json({ error: 'User not found.' }, { status: 400 });
     }
 
+    if(!Number.isSafeInteger(user.tokenVersion??0)||(user.tokenVersion??0)<0)return NextResponse.json({error:'Account requires review'},{status:409});
     const passwordHash = await bcrypt.hash(newPassword, 10);
+    const changedAt=new Date();
 
     // Atomically consume the token before mutating credentials. A failed write
     // requires a fresh link rather than making a consumed credential reusable.
@@ -44,8 +46,8 @@ export async function POST(req) {
     if (!claimed.matchedCount) return NextResponse.json({error:'Invalid or expired reset link.'},{status:400});
 
     const changed = await D.collection('users').updateOne(
-      { id: user.id, tokenVersion: user.tokenVersion ?? null, password: user.password },
-      { $set: { password: passwordHash, passwordChangedAt: new Date() }, $inc: { tokenVersion: 1 } }
+      { _id:user._id,id: user.id,email:user.email,role:user.role,tokenVersion: user.tokenVersion ?? null, password: user.password },
+      { $set: { password: passwordHash, passwordChangedAt: changedAt,securityEmailIntent:{version:1,revision:String((user.tokenVersion??0)+1),at:changedAt,role:user.role,destination:user.email},securityEmailPending:true }, $unset:{securityEmailNextAt:1},$inc: { tokenVersion: 1 } }
     );
 
     if (!changed.matchedCount) return NextResponse.json({error:'Account changed. Request a new reset link.'},{status:409});
@@ -60,13 +62,7 @@ export async function POST(req) {
     const ip = clientIp(req);
     await clearFailedAttempts(D, attemptIdentifier(user.email, ip)).catch(() => {});
 
-    // Confirmation email
-    await sendEmail({
-      to: user.email,
-      subject: 'Punchlistings: your password was changed',
-      body: `Hi,\n\nYour Punchlistings password was just changed. If this wasn't you, please contact support immediately.\n\n– Punchlistings Security`,
-    }).catch(() => {});
-
+    // Security notification is recovered from the committed password change.
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ error: 'Password reset could not be completed. Request a new link.' }, { status: 500 });

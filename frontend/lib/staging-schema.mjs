@@ -75,7 +75,7 @@ const appSpecs = {
   // Deterministic _id is the cross-language receipt event identity. No TTL:
   // retained accepted/uncertain records prevent accidental historical replay.
   email_outbox: spec([], { name:text,eventId:text,userId:text,status:text,attempts:number,
-    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,quoteEventVersion:number,lifecycleEventVersion:number,communicationEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
+    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,quoteEventVersion:number,lifecycleEventVersion:number,communicationEventVersion:number,accountEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
     idx({name:1,receiptVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'receipt_outbox_pending'}),
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
     idx({name:1,jobEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'job_outbox_pending'}),
@@ -92,6 +92,8 @@ const appSpecs = {
     idx({name:1,lifecycleEventVersion:1,status:1,leaseUntil:1},{name:'lifecycle_outbox_expired_lease'}),
     idx({name:1,communicationEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'communication_outbox_pending'}),
     idx({name:1,communicationEventVersion:1,status:1,leaseUntil:1},{name:'communication_outbox_expired_lease'}),
+    idx({name:1,accountEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'account_outbox_pending'}),
+    idx({name:1,accountEventVersion:1,status:1,leaseUntil:1},{name:'account_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
   // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
@@ -220,6 +222,7 @@ const appSpecs = {
   pro_profiles: spec(['id', 'userId'], {
     userId: text,
     credits: number,
+    lowCreditEmailState:{bsonType:'object'},
     services: stringArray,
     serviceIds: stringArray,
     skillIds: stringArray,
@@ -229,6 +232,8 @@ const appSpecs = {
     idx({ userId: 1 }, { unique: true, name: 'uniq_pro_user' }),
     idx({ referralCode: 1 }, { unique: true, sparse: true, name: 'uniq_pro_referral_code' }),
     idx({ industryId: 1 }),
+    idx({credits:1,'lowCreditEmailState.low':1,'lowCreditEmailState.threshold':1},{name:'low_credit_observation'}),
+    idx({'lowCreditEmailState.pending':1,'lowCreditEmailState.nextAt':1},{name:'low_credit_email_recovery'}),
     idx({ location: '2dsphere' }),
   ]),
   pro_projects: spec(['id', 'proId'], { proId: text, title: text }, [
@@ -284,7 +289,9 @@ const appSpecs = {
     idx({ displayOrder: 1 }),
   ]),
   sms_logs: spec(['id'], { to: text, status: text, provider: text }, [idIndex]),
-  users: spec(['id', 'email', 'role'], { email: text, role: text, name: text, password: text }, [
+  users: spec(['id', 'email', 'role'], { email: text, role: text, name: text, password: text,welcomeEmailIntent:{bsonType:'object'},welcomeEmailPending:{bsonType:'bool'},securityEmailIntent:{bsonType:'object'},securityEmailPending:{bsonType:'bool'} }, [
+    idx({welcomeEmailPending:1,verifiedEmail:1,welcomeEmailNextAt:1,createdAt:1},{name:'welcome_email_recovery'}),
+    idx({securityEmailPending:1,securityEmailNextAt:1,passwordChangedAt:1},{name:'security_email_recovery'}),
     idIndex,
     idx({ email: 1 }, { unique: true, name: 'uniq_user_email' }),
   ]),
