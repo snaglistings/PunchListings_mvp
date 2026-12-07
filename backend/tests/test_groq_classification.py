@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import groq_classification as g
 
-ENV={"APP_ENV":"staging","GROQ_ENABLED":"true","GROQ_LIVE_APPROVED":"true","GROQ_API_KEY":"fixture-not-a-real-key"}
+ENV={"APP_ENV":"staging","GROQ_ENABLED":"true","GROQ_LIVE_APPROVED":"true","GROQ_API_KEY":"fixture-not-a-real-key","GROQ_BUDGET_BOUND_APPROVED":"true","GROQ_MAX_ATTEMPT_COST_MICROUSD":"1000","GROQ_DAILY_BUDGET_MICROUSD":"200000"}
 ACTOR={"_id":"fixture-account","name":"Jane Example","email":"jane@example.test"}
 TRADES=[{"id":"t1","slug":"gates","name":"Gates"},{"id":"t2","slug":"plumbing","name":"Plumbing"},{"id":"t3","slug":"inactive","name":"Inactive","active":False}]
 SKILLS=[{"id":"s1","name":"Gate repair","serviceId":"t1"},{"id":"s2","name":"Pipes","serviceId":"t2"},{"id":"bad","name":"Bad","tradeId":"t1","serviceId":"t2"},{"id":"off","name":"Off","serviceId":"t1","active":False}]
@@ -20,6 +20,8 @@ def test_activation_is_explicit_and_environment_bound():
     for change in ({"GROQ_ENABLED":"false"},{"GROQ_LIVE_APPROVED":"false"},{"APP_ENV":"isolated"},{"GROQ_API_KEY":""}):
         with pytest.raises(g.ClassificationError,match="AI_NOT_CONFIGURED"): g.config({**ENV,**change})
     assert g.config(ENV)["daily"]==25
+    for patch in ({"GROQ_BUDGET_BOUND_APPROVED":"false"},{"GROQ_MAX_ATTEMPT_COST_MICROUSD":"0"},{"GROQ_DAILY_BUDGET_MICROUSD":"999"}):
+        with pytest.raises(g.ClassificationError,match="AI_BUDGET_"): g.config({**ENV,**patch})
     with pytest.raises(g.ClassificationError): g.config({**ENV,"GROQ_MAX_REQUESTS_PER_MINUTE":"999"})
 def test_catalog_and_strict_validation():
     c=g.build_catalog(TRADES,SKILLS)
@@ -74,6 +76,7 @@ def test_isolated_mongo_quota_and_mock_provider():
             day=datetime.now(timezone.utc).strftime("%Y-%m-%d")
             usage=await db[g.COLLECTION].find_one({"_id":day+":global"})
             assert usage["attempts"]==2 and usage["responses"]==1 and usage["prompt_tokens"]==100
+            assert usage["reserved_cost_microusd"]==2000
             assert await db["services"].count_documents({})==len(TRADES)
             assert await db["skills"].count_documents({})==len(SKILLS)
             assert "leads" not in await db.list_collection_names()
