@@ -26,6 +26,11 @@ export async function claimDocumentDelivery(D,kind,doc,actor,request){
    return {error:'Prior delivery is not confirmed for this document revision; reconcile before resending',status:409};
   id='document-delivery:'+createHash('sha256').update(JSON.stringify([requestFingerprint,prior._id,request.resendKey])).digest('hex');
  }
+ // Claim retention on the actual document before any ledger insert or external
+ // provider call. Deletion uses the inverse predicate in the same collection.
+ // Never clear the marker automatically: an uncertain send needs retained evidence.
+ const protectedDoc=await D.collection(kind).updateOne(revision,{$set:{deliveryRetentionRequired:true}});
+ if(protectedDoc.matchedCount!==1)return {error:'Document changed; reload before delivery',status:409};
  const record={_id:id,kind,documentId:doc._id,logicalId:doc.id,proId:doc.proId,actorId:actor.id,actorRole:actor.role,channel:request.channel,
   recipient:request.to,requestFingerprint,resendOf:request.resendOf??null,revision,token,state:'calling',createdAt:new Date()};
  try{await col.insertOne(record);return {record,invoke:true};}
