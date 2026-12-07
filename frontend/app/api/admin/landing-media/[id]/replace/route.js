@@ -20,7 +20,7 @@ export async function POST(req, { params }) {
     const collection = D.collection('landing_page_media');
     const current = await collection.findOne({ id });
     if (!current) return json({ error: 'Media not found' }, 404);
-    if(!current._id||current.deletePending||current.replacePending||!validLandingAsset(current,id)||await collection.findOne({id,_id:{$ne:current._id}})||await collection.findOne({storageKey:current.storageKey,_id:{$ne:current._id}}))return json({error:'Media requires reconciliation'},409);
+    if(!current._id||current.uploadPending||current.deletePending||current.replacePending||!validLandingAsset(current,id)||await collection.findOne({id,_id:{$ne:current._id}})||await collection.findOne({storageKey:current.storageKey,_id:{$ne:current._id}}))return json({error:'Media requires reconciliation'},409);
 
     const form = await req.formData();
     const file = form.get('file');
@@ -34,7 +34,7 @@ export async function POST(req, { params }) {
     const started=new Date();
     const storageKey = `landing-page/${id}-${started.getTime()}.${parsed.ext}`;
     if(storageKey===current.storageKey)return json({error:'Media changed; reload'},409);
-    const guard={_id:current._id,id,storageKey:current.storageKey,updatedAt:current.updatedAt??null,deletePending:null,replacePending:null};
+    const guard={_id:current._id,id,storageKey:current.storageKey,updatedAt:current.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null};
     const claimed=await collection.updateOne(guard,{$set:{replacePending:{startedAt:started,storageKey}}});
     if(claimed.matchedCount!==1)return json({error:'Media changed; reload'},409);
     const uploaded = await storage.uploadFromBytes(storageKey, buffer);
