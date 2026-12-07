@@ -15,5 +15,16 @@ try{
  const truncated=await historicalWalletPage(D,{limit:1,ledgerLimit:1});assert.equal(truncated.rows[0].unexplainedVariance,null);assert.ok(truncated.rows[0].reviewIssues.includes('ledger_scan_truncated'));
  assert.equal((await D.collection('pro_profiles').findOne({_id:'a'})).credits,458);
  assert.equal(await D.collection('credits_transactions').countDocuments({}),3);
+ await D.collection('credits_transactions').deleteOne({id:'t1',amount:1});
+ await D.collection('credits_transactions').updateOne({id:'t1'},{$set:{userId:'u1',profileRecordId:'a',profileDocumentId:'foreign'}});
+ const conflict=await historicalWalletPage(D,{limit:1});
+ assert.equal(conflict.rows[0].ledgerNet,null);assert.equal(conflict.rows[0].unexplainedVariance,null);
+ assert.ok(conflict.rows[0].reviewIssues.includes('conflicting_ledger_owner'));
+ await D.collection('credits_transactions').updateOne({id:'t1'},{$set:{profileRecordId:'foreign',profileDocumentId:'a'}});
+ const reverse=await historicalWalletPage(D,{limit:1});assert.equal(reverse.rows[0].ledgerNet,null);
+ assert.ok(reverse.rows[0].reviewIssues.includes('conflicting_ledger_owner'));
+ await D.collection('credits_transactions').updateOne({id:'t1'},{$set:{profileRecordId:'a',profileDocumentId:'a'}});
+ const agreeing=await historicalWalletPage(D,{limit:1});assert.equal(agreeing.rows[0].ledgerNet,65);assert.equal(agreeing.rows[0].unboundRows,0);
+ assert.equal((await D.collection('pro_profiles').findOne({_id:'a'})).credits,458);
  console.log('PASS wallet variance review: 393 synthetic discrepancy, pagination, ambiguity, duplicate ledger, truncation, no writes');
 }finally{try{await D.dropDatabase();}finally{await client.close();}}
