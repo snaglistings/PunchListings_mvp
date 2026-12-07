@@ -60,3 +60,9 @@ export async function revokeGoogleBusinessAssociation(D,{actor,profileId,env=pro
   if(r.matchedCount!==1)deny();
   return true;
 }
+
+export async function businessAssociationContext(D,actor,profileId,env=process.env){
+  const {user,profile}=await authorize(D,actor,profileId,env),record=await current(D,profileId);
+  if(record&&(!same(record.userRecordId,user._id)||!same(record.profileRecordId,profile._id)||record.userId!==user.id))deny();
+  return {user,profile,record};
+}
