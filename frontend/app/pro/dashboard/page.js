@@ -63,7 +63,6 @@ export default function ProDashboard() {
   const [leads, setLeads] = useState([]);
   const [quotes, setQuotes] = useState([]);
   const [invoices, setInvoices] = useState([]);
-  const [services, setServices] = useState([]);
   const [estimateLead, setEstimateLead] = useState(null);
   const [tab, setTab] = useState('leads');
   const [analytics, setAnalytics] = useState(null);
@@ -102,7 +101,6 @@ export default function ProDashboard() {
       confirmTaxonomy:false,
     });
     refresh(p, u);
-    fetch('/api/services').then(r => r.json()).then(setServices);
     // Auto-recharge prefs for the low-balance halo
     if (p?.id) {
       fetch('/api/credits/auto-recharge?proId=' + p.id)
@@ -1088,7 +1086,6 @@ export default function ProDashboard() {
             <div className="mt-4">
               <AutoMatchSettings
                 profile={profile}
-                services={services}
                 analytics={analytics}
                 onSaved={() => refresh(profile, user)}
               />
