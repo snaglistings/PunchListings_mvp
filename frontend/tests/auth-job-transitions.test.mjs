@@ -41,8 +41,13 @@ test('malformed login body rejects before database access or token issuance',asy
  let touched=0;
  const fail=()=>{touched++;throw Error('unexpected access');};
  const login=await load('app/api/auth/login/route.js',{'@/lib/session-record-binding.mjs':sessionBinding,'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/api-helpers':{db:fail,stripPwd:fail},'@/lib/account-verification.mjs':{professionalVerification:fail},bcryptjs:{default:{compareSync:fail}},'@/lib/jwt':{signAccessToken:fail,signRefreshToken:fail,buildAuthCookies:fail},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}},'@/lib/auth-security':{clientIp:fail,attemptIdentifier:fail,checkLockout:fail,recordFailedAttempt:fail,clearFailedAttempts:fail,ensureAuthIndexes:fail,MAX_FAILED_ATTEMPTS:5}});
- for(const request of [{json:async()=>{throw Error('malformed JSON');}},req(null),req([]),req({email:7,password:'x'}),req({email:' ',password:'x'}),req({email:'user@example.test',password:{}})]){
-  assert.equal((await login.POST(request)).status,400);
+ for(const request of [
+  {json:async()=>{throw Error('malformed JSON');}},
+  new Request('https://example.invalid/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"email":'}),
+  req(null),req([]),req('text'),req(7),req({email:7,password:'x'}),req({email:' ',password:'x'}),req({email:'user@example.test',password:{}}),
+  ...[null,{},[],false,0,'','owner','PRO'].map(role=>req({email:'user@example.test',password:'x',role}))
+ ]){
+  const result=await login.POST(request);assert.equal(result.status,400);assert.equal(result.headers.get('set-cookie'),null);
  }
  assert.equal(touched,0);
 });
