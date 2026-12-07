@@ -43,6 +43,10 @@ export default function GoogleReviewsImporter({ proId, onImported }) {
 
   return (
     <div className="space-y-3">
+      <div className="space-y-1">
+        <Button type="button" variant="outline" disabled data-testid="google-business-connect-hold">Connect Google Business Profile</Button>
+        <p className="text-xs text-muted-foreground">Business ownership authorization is separate from Google account sign-in and remains unavailable until qualified.</p>
+      </div>
       <div>
         <Label>Google Place ID</Label>
         <Input
