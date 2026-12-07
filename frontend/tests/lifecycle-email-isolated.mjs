@@ -29,5 +29,19 @@ try{
  const future=await D.collection('email_outbox').findOne({eventId:'a2',name:'appointment-reminder'});assert.ok(future.nextAt>now);assert.equal(await resolveLifecycleRecipient(D,future,now),null);
  await D.collection('appointments').updateOne({_id:'a2-doc'},{$set:{status:'cancelled'}});assert.equal(await resolveLifecycleRecipient(D,future,new Date(+now+2*86400000+1000)),null);
  await D.collection('jobs').insertOne({_id:'legacy',id:'legacy',status:'completed',clientId:'c',assignedProId:'p'});await recoverLifecycleEmails(D);assert.equal(await D.collection('email_outbox').countDocuments({eventId:'legacy'}),0);
+
+ // Recovery of expired claims must never invoke the provider; live leases remain untouched.
+ const review=await D.collection('email_outbox').findOne({name:'review-request',eventId:'j'});
+ assert.ok(review);
+ const expired={_id:'expired-lease-fixture',name:'review-request',lifecycleEventVersion:1,status:'working',attempts:1,lease:'expired',leaseUntil:new Date(Date.now()-1000)};
+ const live={...expired,_id:'live-lease-fixture',lease:'live',leaseUntil:new Date(Date.now()+86400000)};
+ await D.collection('email_outbox').insertMany([expired,live]);
+ const sendCount=sends.length;
+ await Promise.all([drainLifecycleEmails(D,deliver),drainLifecycleEmails(D,deliver)]);
+ const held=await D.collection('email_outbox').findOne({_id:expired._id});
+ assert.equal(held.status,'uncertain');assert.equal(held.lease,undefined);assert.equal(held.leaseUntil,undefined);assert.equal(held.attempts,1);
+ const active=await D.collection('email_outbox').findOne({_id:live._id});
+ assert.equal(active.status,'working');assert.equal(active.lease,'live');
+ await drainLifecycleEmails(D,deliver);assert.equal(sends.length,sendCount);
  assert.equal(lifecycleDeliveryEnabled({APP_ENV:'staging'}),false);console.log('PASS lifecycle completion/review request, hire deduplication, cancellation suppression, appointment confirmation/reminder, opt-out and legacy exclusion');
 }finally{try{await D.dropDatabase();}finally{await client.close();}}
