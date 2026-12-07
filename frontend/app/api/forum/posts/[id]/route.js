@@ -2,11 +2,12 @@ import { db, json, stripPwd } from '@/lib/api-helpers';
 import { logAudit, ipFromReq } from '@/lib/audit';
 import { getUserFromRequest } from '@/lib/jwt';
 import { requireModerator } from '@/lib/rbac';
+import {uniqueForumPost,forumPostFilter,forumPostView} from '@/lib/forum-security.mjs';
 
 /** Preserves existing moderation privilege model: admin role OR isModerator flag. */
 async function requireAdminOrModerator(req, D) {
   const user = await getUserFromRequest(req, D);
-  if (user && (user.role === 'admin' || user.isModerator)) return user;
+  if (user && (['admin','subAdmin','moderator'].includes(user.role) || user.isModerator===true)) return user;
   return null;
 }
 
@@ -18,15 +19,15 @@ export async function GET(req, { params }) {
     const moderator = await requireModerator(req, D);
     // Only admins/subAdmins/moderators (per RBAC forum.moderate) may see removed posts.
     const includeRemoved = !!moderator && searchParams.get('includeRemoved') === '1';
-    let post = await D.collection('forum_posts').findOne({ id });
+    let post = await uniqueForumPost(D,id,includeRemoved);
     if (!post) return json({ error: 'not found' }, 404);
     if (post.isRemoved && !includeRemoved) return json({ error: 'not found' }, 404);
     // The deprecated 'disputes' forum industry is normalized to 'help' on read.
     if (post.industry === 'disputes') post = { ...post, industry: 'help' };
     const comments = await D.collection('forum_comments').find({ postId: id }).sort({ createdAt: 1 }).toArray();
-    return json({ ...stripPwd(post), comments: comments.map(stripPwd), likeCount: (post.likes || []).length, reportCount: (post.reports || []).length });
+    return json({ ...forumPostView(stripPwd(post),!!moderator), comments: comments.map(stripPwd) });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Forum operation failed' }, 500);
   }
 }
 
@@ -43,7 +44,7 @@ export async function PATCH(req, { params }) {
 
     const body = await req.json().catch(() => ({}));
     const action = (body.action || '').toString();
-    const post = await D.collection('forum_posts').findOne({ id });
+    const post=await uniqueForumPost(D,id,true);
     if (!post) return json({ error: 'not found' }, 404);
 
     let patch = { updatedAt: new Date() };
@@ -88,7 +89,7 @@ export async function PATCH(req, { params }) {
       return json({ error: 'unknown action' }, 400);
     }
 
-    await D.collection('forum_posts').updateOne({ id }, { $set: patch });
+    const changed=await D.collection('forum_posts').updateOne({...forumPostFilter(post),updatedAt:post.updatedAt??null},{$set:patch});if(!changed.matchedCount)return json({error:'Post changed; reload'},409);
 
     await logAudit(D, {
       actorId: admin.id, actorRole: admin.role,
@@ -98,10 +99,10 @@ export async function PATCH(req, { params }) {
       ip: ipFromReq(req), ua: req.headers.get('user-agent') || '',
     });
 
-    const updated = await D.collection('forum_posts').findOne({ id });
+    const updated=await D.collection('forum_posts').findOne(forumPostFilter(post));
     return json({ ok: true, post: stripPwd(updated) });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Forum operation failed' }, 500);
   }
 }
 
@@ -116,10 +117,10 @@ export async function DELETE(req, { params }) {
     const admin = await requireAdminOrModerator(req, D);
     if (!admin) return json({ error: 'admin only' }, 403);
 
-    const post = await D.collection('forum_posts').findOne({ id });
+    const post=await uniqueForumPost(D,id,true);
     if (!post) return json({ error: 'not found' }, 404);
 
-    await D.collection('forum_posts').deleteOne({ id });
+    const removed=await D.collection('forum_posts').deleteOne({...forumPostFilter(post),updatedAt:post.updatedAt??null});if(!removed.deletedCount)return json({error:'Post changed; reload'},409);
     await D.collection('forum_comments').deleteMany({ postId: id });
 
     await logAudit(D, {
@@ -132,6 +133,6 @@ export async function DELETE(req, { params }) {
 
     return json({ ok: true });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Forum operation failed' }, 500);
   }
 }

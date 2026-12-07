@@ -448,10 +448,14 @@ def _is_sse_request(request: Request, path: str) -> bool:
 # ── Startup: indexes + weekly Pro Spotlight scheduler ────────────────────────
 async def _refresh_spotlight_via_nextjs():
     """Calls the Next.js POST /api/pro/spotlight to regenerate weekly winners."""
+    secret = os.environ.get("SPOTLIGHT_SCHEDULER_SECRET", "")
+    if len(secret) < 32:
+        logger.warning("Weekly spotlight refresh disabled: scheduler secret not configured")
+        return
     try:
         async with httpx.AsyncClient(timeout=60) as client:
-            r = await client.post(f"{NEXTJS_URL}/api/pro/spotlight")
-            logger.info(f"weekly spotlight refresh status={r.status_code} body={r.text[:200]}")
+            r = await client.post(f"{NEXTJS_URL}/api/pro/spotlight", headers={"Authorization": "Bearer " + secret})
+            logger.info(f"weekly spotlight refresh status={r.status_code}")
     except Exception as e:
         logger.error(f"weekly spotlight refresh failed: {e}")
 

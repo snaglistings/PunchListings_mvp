@@ -1,8 +1,10 @@
 import { db, json, homeProScore } from '@/lib/api-helpers';
+import {requireAdminOrSubAdmin} from '@/lib/rbac';
+import {receiptWorkerAuthorized} from '@/lib/payment-receipt-email.mjs';
 
 const SPOTLIGHT_TTL_MS = 7 * 86400000; // 7 days
 
-async function computeSpotlight(D) {
+async function computeSpotlight(D,persist=false) {
   const services = await D.collection('services').find({}).toArray();
   const spotlight = [];
 
@@ -36,7 +38,7 @@ async function computeSpotlight(D) {
     }
   }
 
-  await D.collection('settings').updateOne(
+  if(persist)await D.collection('settings').updateOne(
     { id: 'global' },
     { $set: { spotlight, spotlightUpdatedAt: new Date() } },
     { upsert: true }
@@ -65,17 +67,18 @@ export async function GET() {
     }
     return json({ spotlight: settings.spotlight, updatedAt: settings.spotlightUpdatedAt });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Spotlight unavailable' }, 500);
   }
 }
 
 // POST /api/pro/spotlight — force (re)compute. Called by weekly cron (FastAPI APScheduler) or admin.
-export async function POST() {
+export async function POST(req) {
   try {
-    const D = await db();
-    const spotlight = await computeSpotlight(D);
+    const D=await db();
+    if(!receiptWorkerAuthorized(req.headers.get('authorization'),process.env.SPOTLIGHT_SCHEDULER_SECRET)&&!await requireAdminOrSubAdmin(req,D))return json({error:'forbidden'},403);
+    const spotlight = await computeSpotlight(D,true);
     return json({ ok: true, count: spotlight.length, spotlight });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Spotlight unavailable' }, 500);
   }
 }

@@ -1,38 +1,23 @@
-/**
- * POST /api/push/subscribe
- *   body: { userId, endpoint?, keys?, ua? }
- *   Mock-friendly: if no endpoint provided we synthesize a deterministic mock://
- *   one tied to the user so dev clients can register without a real VAPID key.
- *
- * DELETE /api/push/subscribe?userId=<id>&endpoint=<endpoint?>
- */
-import { db, json } from '@/lib/api-helpers';
-import { saveSubscription, deleteSubscription } from '@/lib/push-server';
-
-
-export async function POST(req) {
-  try {
-    await db();
-    const body = await req.json();
-    const { userId, endpoint, keys, ua } = body || {};
-    if (!userId) return json({ error: 'userId required' }, 400);
-    const r = await saveSubscription({ userId, endpoint, keys, ua: ua || req.headers.get('user-agent') });
-    return json({ ok: true, ...r });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+import {db,json} from '@/lib/api-helpers';
+import {getUserFromRequest} from '@/lib/jwt';
+import {saveSubscription,deleteSubscription} from '@/lib/push-server';
+export async function POST(req){
+ try{
+  const D=await db(),actor=await getUserFromRequest(req,D);if(!actor)return json({error:'unauthorized'},401);
+  const b=await req.json().catch(()=>null);if(!b||typeof b!=='object'||Array.isArray(b))return json({error:'Invalid subscription'},400);
+  if(b.userId!==undefined&&b.userId!==actor.id)return json({error:'forbidden'},403);
+  if(b.endpoint!=null&&(typeof b.endpoint!=='string'||b.endpoint.length>2048||!b.endpoint.trim()))return json({error:'Invalid endpoint'},400);
+  if(b.keys!=null&&(!b.keys||typeof b.keys!=='object'||Array.isArray(b.keys)||Object.entries(b.keys).some(([k,v])=>!['p256dh','auth'].includes(k)||typeof v!=='string'||v.length>1024)))return json({error:'Invalid keys'},400);
+  const result=await saveSubscription({userId:actor.id,endpoint:b.endpoint,keys:b.keys,ua:typeof b.ua==='string'?b.ua.slice(0,500):(req.headers.get('user-agent')||'').slice(0,500)});
+  return json({ok:true,...result});
+ }catch{return json({error:'Subscription could not be saved'},500);}
 }
-
-export async function DELETE(req) {
-  try {
-    await db();
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
-    const endpoint = searchParams.get('endpoint');
-    if (!userId) return json({ error: 'userId required' }, 400);
-    const r = await deleteSubscription({ userId, endpoint });
-    return json({ ok: true, ...r });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+export async function DELETE(req){
+ try{
+  const D=await db(),actor=await getUserFromRequest(req,D);if(!actor)return json({error:'unauthorized'},401);
+  const q=new URL(req.url).searchParams,id=q.get('userId'),endpoint=q.get('endpoint');
+  if(id!==null&&id!==actor.id)return json({error:'forbidden'},403);
+  if(endpoint!==null&&(!endpoint.trim()||endpoint.length>2048))return json({error:'Invalid endpoint'},400);
+  return json({ok:true,...await deleteSubscription({userId:actor.id,endpoint})});
+ }catch{return json({error:'Subscription could not be removed'},500);}
 }
