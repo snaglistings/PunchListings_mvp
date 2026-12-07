@@ -1,6 +1,6 @@
 // Local identity unlink only. No Google token revocation; no credential or provider calls.
 import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
-import {reserveOAuthStart} from './google-oauth-state.mjs';
+import {reserveOAuthStart,readOAuthJson} from './google-oauth-state.mjs';
 const deny=()=>{throw Error('GOOGLE_UNLINK_REJECTED');};
 const same=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
 export function googleUnlinkConfig(env=process.env){
@@ -37,7 +37,7 @@ export function createGoogleUnlinkHandler({getDb,getSessionUser,comparePassword,
     if(!origin)return reply({error:'Google unlink unavailable'},503);
     if(req.headers.get('origin')!==origin||!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))return reply({error:'Forbidden'},403);
     try{
-      const b=await req.json();
+      const b=await readOAuthJson(req);
       if(!b||Object.keys(b).length!==1||typeof b.password!=='string'||!b.password||Buffer.byteLength(b.password,'utf8')>72)return reply({error:'Invalid request'},400);
       const D=await getDb();await assertGoogleAuthIndexes(D);
       const actor=await getSessionUser(req,D);
