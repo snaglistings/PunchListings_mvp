@@ -1,92 +1,31 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
-import { v4 as uuidv4 } from 'uuid';
-import { broadcastToRoom } from '@/lib/chat-events';
-
-export async function POST(req) {
-  try {
-    const body = await req.json();
-    const { roomId, senderId, senderName, senderRole, text, replyToId, notifyVia } = body;
-
-    // Support both `attachments` (array) and legacy `attachment` (single object)
-    const attachments = Array.isArray(body.attachments)
-      ? body.attachments
-      : body.attachment
-        ? [body.attachment]
-        : [];
-
-    if (!roomId || !senderId || (!text?.trim() && !attachments.length)) {
-      return json({ error: 'roomId, senderId, and text or attachments required' }, 400);
-    }
-    const D = await db();
-
-    // ── First-message lead-unlock gate (pros only) ──────────────────────────
-    // If the sender is a pro AND the chat room is tied to a specific lead AND
-    // the pro has not yet revealed that lead, block the message and surface a
-    // 402 with unlock metadata so the UI can render an inline Reveal CTA.
-    if (senderRole === 'pro') {
-      const room = await D.collection('chat_rooms').findOne({ id: roomId });
-      if (room?.leadId) {
-        const pro = await D.collection('pro_profiles').findOne({ userId: senderId });
-        const lead = await D.collection('leads').findOne({ id: room.leadId });
-        if (pro && lead) {
-          const revealed = (lead.revealedBy || []).includes(pro.id);
-          if (!revealed) {
-            const cost = lead.creditCost ?? 5;
-            return json({
-              error: 'lead unlock required to send messages',
-              unlockRequired: true,
-              leadId: lead.id,
-              proId:  pro.id,
-              cost,
-              proBalance: pro.credits || 0,
-            }, 402);
-          }
-        }
-      }
-    }
-
-    const msg = {
-      id: uuidv4(),
-      roomId,
-      senderId,
-      senderName:  senderName || 'User',
-      senderRole:  senderRole || 'client',
-      text:        text?.trim() || '',
-      replyToId:   replyToId || null,
-      attachments,                          // always an array
-      notifyVia:   notifyVia || [],
-      readBy:      [senderId],
-      createdAt:   new Date(),
-    };
-    await D.collection('chat_messages').insertOne(msg);
-
-    // Room preview: prefer text, else first attachment name
-    const firstAtt = attachments[0];
-    const preview  = msg.text || (firstAtt ? `📎 ${firstAtt.name}${attachments.length > 1 ? ` (+${attachments.length - 1})` : ''}` : '');
-    await D.collection('chat_rooms').updateOne(
-      { id: roomId },
-      { $set: { lastMessage: preview.slice(0, 100), lastMessageAt: new Date() } }
-    );
-
-    // Notification to other participant
-    const room = await D.collection('chat_rooms').findOne({ id: roomId });
-    if (room) {
-      const otherId = room.participants.find(p => p !== senderId);
-      if (otherId) await D.collection('notifications').insertOne({
-        id: uuidv4(), userId: otherId, type: 'message',
-        title: 'New message',
-        body:  `${senderName || 'Someone'}: ${preview.slice(0, 60)}`,
-        link:  `/chat?room=${roomId}`, read: false, createdAt: new Date(),
-      });
-    }
-
-    // Broadcast to all SSE subscribers in this room (real-time delivery)
-    // Strip MongoDB _id before broadcasting
-    const { _id, ...msgForBroadcast } = msg;
-    broadcastToRoom(roomId, { type: 'message', message: msgForBroadcast });
-
-    return json({ ok: true, message: msgForBroadcast });
-  } catch (err) {
-    return json({ error: err.message }, 500);
+import {db,json} from '@/lib/api-helpers';
+import {v4 as uuidv4} from 'uuid';
+import {broadcastToRoom} from '@/lib/chat-events';
+import {getUserFromRequest} from '@/lib/jwt';
+import {ownedProfile} from '@/lib/core-integrity.mjs';
+import {chatAccount,chatRoom,chatLeadPair,oneChatRecord,roomFilter,publicChatMessage,validChatId} from '@/lib/chat-security.mjs';
+export async function POST(req){
+ try{
+  const body=await req.json().catch(()=>null);
+  if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid message'},400);
+  const {roomId,senderId,senderRole,text,replyToId}=body;
+  const attachments=Array.isArray(body.attachments)?body.attachments:body.attachment?[body.attachment]:[];
+  if(!validChatId(roomId)||(text!=null&&typeof text!=='string')||(!text?.trim()&&!attachments.length)||text?.length>10000||attachments.length>10||attachments.some(a=>!a||typeof a!=='object'||Array.isArray(a)))return json({error:'Invalid message'},400);
+  const D=await db(),actor=await getUserFromRequest(req,D),u=await chatAccount(D,actor,senderId),room=await chatRoom(D,u,roomId);
+  if(!room||(senderRole!=null&&senderRole!==u.role))return json({error:'Forbidden'},403);
+  const otherId=room.participants.find(x=>x!==u.id),other=await oneChatRecord(D,'users',{id:otherId});
+  if(!other||(other.status!=null&&other.status!=='active')||!await chatLeadPair(D,room.leadId,u,other))return json({error:'Room relationship unavailable'},403);
+  if(u.role==='pro'&&room.leadId){
+   const p=await ownedProfile(D,u,u.id),l=await oneChatRecord(D,'leads',{id:room.leadId});
+   if(!p||!l)return json({error:'Lead relationship unavailable'},403);
+   if(!Array.isArray(l.revealedBy)||!l.revealedBy.includes(p.id))return json({error:'Lead unlock required to send messages',unlockRequired:true,leadId:l.id,proId:p.id,cost:l.creditCost??5,proBalance:p.credits||0},402);
   }
+  if(replyToId!=null&&(!validChatId(replyToId)||!await oneChatRecord(D,'chat_messages',{id:replyToId,roomId})))return json({error:'Invalid reply target'},422);
+  const msg={id:uuidv4(),roomId,senderId:u.id,senderName:u.name||u.firstName||'User',senderRole:u.role,text:text?.trim()||'',replyToId:replyToId??null,attachments,notifyVia:Array.isArray(body.notifyVia)?body.notifyVia.filter(x=>['email','sms','push'].includes(x)):[],readBy:[u.id],createdAt:new Date()};
+  const changed=await D.collection('chat_rooms').updateOne(roomFilter(room),{$set:{lastMessage:(msg.text||'Attachment').slice(0,100),lastMessageAt:msg.createdAt}});
+  if(changed.matchedCount!==1)return json({error:'Room changed; retry'},409);
+  await D.collection('chat_messages').insertOne(msg);
+  await D.collection('notifications').insertOne({id:uuidv4(),userId:other.id,type:'message',title:'New message',body:'Open your conversation to read the message.',link:'/chat?room='+encodeURIComponent(roomId),read:false,createdAt:msg.createdAt}).catch(()=>{});
+  const out=publicChatMessage(msg);broadcastToRoom(roomId,{type:'message',message:out});return json({ok:true,message:out});
+ }catch{return json({error:'Unable to send message'},503);}
 }

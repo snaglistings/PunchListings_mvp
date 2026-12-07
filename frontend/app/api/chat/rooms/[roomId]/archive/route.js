@@ -1,30 +1,13 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
-
-// PATCH /api/chat/rooms/:roomId/archive
-// body: { userId, archived: boolean }
-// Per-user archive flag — archivedBy: [userId, ...]
-export async function PATCH(req, { params }) {
-  try {
-    const { roomId } = await params;
-    const body = await req.json();
-    const { userId, archived } = body;
-    if (!userId) return json({ error: 'userId required' }, 400);
-
-    const D = await db();
-    const room = await D.collection('chat_rooms').findOne({ id: roomId });
-    if (!room) return json({ error: 'room not found' }, 404);
-    if (!Array.isArray(room.participants) || !room.participants.includes(userId)) {
-      return json({ error: 'not a participant' }, 403);
-    }
-
-    const op = archived
-      ? { $addToSet: { archivedBy: userId } }
-      : { $pull: { archivedBy: userId } };
-    await D.collection('chat_rooms').updateOne({ id: roomId }, op);
-
-    const updated = await D.collection('chat_rooms').findOne({ id: roomId });
-    return json({ ok: true, room: stripPwd(updated) });
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+import {db,json,stripPwd} from '@/lib/api-helpers';
+import {getUserFromRequest} from '@/lib/jwt';
+import {chatAccount,chatRoom,roomFilter} from '@/lib/chat-security.mjs';
+export async function PATCH(req,{params}){
+ try{
+  const {roomId}=await params,b=await req.json().catch(()=>null);if(typeof b?.archived!=='boolean')return json({error:'Invalid archive flag'},400);
+  const D=await db(),u=await chatAccount(D,await getUserFromRequest(req,D),b.userId),r=await chatRoom(D,u,roomId);
+  if(!r)return json({error:'Forbidden'},403);
+  const changed=await D.collection('chat_rooms').updateOne(roomFilter(r),b.archived?{$addToSet:{archivedBy:u.id}}:{$pull:{archivedBy:u.id}});
+  if(changed.matchedCount!==1)return json({error:'Room changed'},409);
+  return json({ok:true,room:stripPwd(await D.collection('chat_rooms').findOne(roomFilter(r)))});
+ }catch{return json({error:'Unable to archive conversation'},503);}
 }

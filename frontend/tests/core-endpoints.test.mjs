@@ -11,6 +11,7 @@ import * as core from '../lib/core-integrity.mjs';
 import * as catalog from '../lib/trade-catalog.mjs';
 import * as noteOwnership from '../lib/note-ownership.mjs';
 import * as verification from '../lib/account-verification.mjs';
+import * as chat from '../lib/chat-security.mjs';
 
 async function route(path,actor,records={},options={}){
  const writes=[];
@@ -24,11 +25,13 @@ async function route(path,actor,records={},options={}){
   insertOne:async (...args)=>{writes.push([name,...args])},
   deleteOne:async (...args)=>{writes.push([name,...args])},
  })};
- const ctx=vm.createContext({URL,Date,console,Response,Request});
+ const ctx=vm.createContext({URL,Date,console,Response,Request,TextEncoder,ReadableStream,setInterval,clearInterval});
  const source=await readFile(new URL('../app/api/'+path+'/route.js',import.meta.url),'utf8');
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/chat-security.mjs':chat,
+ '@/lib/chat-events':{broadcastToRoom:()=>{},chatEmitter:{on(){},off(){}}},
  '@/lib/zips':{ZIPS:{'30301':{lat:33.75,lng:-84.39}}},
  '@/lib/trade-catalog.mjs':catalog,
  '@/lib/note-ownership.mjs':noteOwnership,
@@ -256,3 +259,5 @@ test('map locations cannot be unlocked using untrusted account IDs or ambiguous 
  const ambiguous={...records,leads:[...records.leads,{id:'l',revealedBy:[]}],jobs:[...records.jobs,{id:'map-job',status:'closed'}]};
  const blocked=await route('map/jobs',{id:'u',role:'pro'},ambiguous);assert.ok((await blocked.api.GET(query)).body.every(j=>j.location_locked));
 });
+
+test('chat participant and sender identifiers cannot authorize reads, sends, archive or typing',async()=>{const records={users:[{id:'a',role:'client'},{id:'b',role:'pro'},{id:'x',role:'client'}],chat_rooms:[{id:'r',participants:['a','b'],leadId:null}]};for(const actor of [null,{id:'x',role:'client'},{id:'b',role:'pro'}]){for(const [path,method,request] of [['chat/messages','POST',req({roomId:'r',senderId:'a',senderRole:'client',text:'test'})],['chat/rooms/[roomId]/archive','PATCH',req({userId:'a',archived:true})],['chat/rooms/[roomId]/typing','POST',req({userId:'a',typing:true})],['chat/rooms/[roomId]/messages','GET',new Request('https://example.test/api?userId=a')],['chat/rooms/[roomId]/stream','GET',new Request('https://example.test/api?userId=a')]]){const {api,writes}=await route(path,actor,records);assert.equal((await api[method](request,params('r'))).status,403,path);assert.equal(writes.length,0);}}const owner=await route('chat/rooms/[roomId]/messages',{id:'a',role:'client'},records);assert.equal((await owner.api.GET(new Request('https://example.test/api?userId=a'),params('r'))).status,200);assert.equal(owner.writes.length,1);});

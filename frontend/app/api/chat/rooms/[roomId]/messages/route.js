@@ -1,23 +1,12 @@
-import { db, json, stripPwd } from '@/lib/api-helpers';
-
-export async function GET(req, { params }) {
-  try {
-    const { roomId } = await params;
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId');
-    const D = await db();
-    const messages = await D.collection('chat_messages').find({ roomId }).sort({ createdAt: 1 }).toArray();
-    if (userId) await D.collection('chat_messages').updateMany(
-      { roomId, senderId: { $ne: userId } },
-      { $addToSet: { readBy: userId } }
-    );
-    // Normalise legacy `attachment` (single) → `attachments` (array)
-    const normalised = messages.map(({ _id, password, attachment, attachments, ...m }) => ({
-      ...m,
-      attachments: Array.isArray(attachments) ? attachments : attachment ? [attachment] : [],
-    }));
-    return json(normalised);
-  } catch (err) {
-    return json({ error: err.message }, 500);
-  }
+import {db,json} from '@/lib/api-helpers';
+import {getUserFromRequest} from '@/lib/jwt';
+import {chatAccount,chatRoom,publicChatMessage} from '@/lib/chat-security.mjs';
+export async function GET(req,{params}){
+ try{
+  const {roomId}=await params,D=await db(),u=await chatAccount(D,await getUserFromRequest(req,D),new URL(req.url).searchParams.get('userId')),r=await chatRoom(D,u,roomId);
+  if(!r)return json({error:'Forbidden'},403);
+  const messages=await D.collection('chat_messages').find({roomId:r.id}).sort({createdAt:1}).toArray();
+  await D.collection('chat_messages').updateMany({roomId:r.id,senderId:{$ne:u.id}},{$addToSet:{readBy:u.id}});
+  return json(messages.map(publicChatMessage));
+ }catch{return json({error:'Unable to read conversation'},503);}
 }
