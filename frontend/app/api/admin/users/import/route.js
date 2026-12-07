@@ -27,6 +27,9 @@ function parseCSV(content) {
   const lines = content.trim().split(/\r?\n/).filter(Boolean);
   if (lines.length < 2) return { rows: [], error: 'CSV must have a header row + at least one data row' };
   const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+  const allowedHeaders=new Set(['name','email','role','password','phone','businessname']);
+  if(new Set(headers).size!==headers.length||headers.some(h=>!allowedHeaders.has(h)))return {rows:[],error:'Unsupported or duplicate CSV header'};
+  let malformed=false;
   const rows = lines.slice(1).map((line, i) => {
     const vals = [];
     let cur = '', inQ = false;
@@ -36,12 +39,13 @@ function parseCSV(content) {
       cur += line[c];
     }
     vals.push(cur);
-    const row = {};
+    if(inQ||vals.length!==headers.length)malformed=true;
+    const row = Object.create(null);
     headers.forEach((h, idx) => { row[h] = (vals[idx] || '').trim(); });
     row._lineNum = i + 2; // +2 for header + 1-based
     return row;
   });
-  return { rows };
+  return malformed?{rows:[],error:'Malformed CSV row'}:{rows};
 }
 
 function parseJSON(content) {
@@ -61,6 +65,7 @@ function validateRow(row) {
   const allowed=new Set(['name','email','role','password','phone','businessName','businessname','_lineNum']);
   if(Object.keys(row).some(k=>!allowed.has(k)))errors.push('Unsupported import field');
   for(const field of ['name','email','role','password','phone','businessName','businessname'])if(row[field]!=null&&typeof row[field]!=='string')errors.push(field+' must be text');
+  if(row.businessName!=null&&row.businessname!=null&&row.businessName!==row.businessname)errors.push('Conflicting business name fields');
   if(errors.length)return errors;
   if((row.name||'').length>120||(row.email||'').length>254||(row.phone||'').length>40||((row.businessName||row.businessname)||'').length>200)errors.push('Field exceeds maximum length');
   if (!row.name?.trim()) errors.push('name is required');
