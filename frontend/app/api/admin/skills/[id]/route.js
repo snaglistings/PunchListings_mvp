@@ -67,17 +67,16 @@ export async function DELETE(req, { params }) {
     if (!actor) return json({ error: 'forbidden' }, 403);
     const hard = new URL(req.url).searchParams.get('hard') === '1';
 
-    if (hard) {
-      await D.collection('skills').deleteOne({ id });
-      await D.collection('pro_skills').deleteMany({ skillId: id }).catch(() => {});
-      // scrub the id from every pro's denormalised skillIds array so no profile
-      // keeps a dangling reference to a skill that no longer exists
-      await D.collection('pro_profiles').updateMany({ skillIds: id }, { $pull: { skillIds: id } }).catch(() => {});
-    } else {
-      await D.collection('skills').updateOne({ id }, { $set: { active: false, deletedAt: new Date(), updatedAt: new Date() } });
-    }
+    // Historical qualifications, leads and pricing must survive taxonomy changes.
+    if(hard)return json({error:'Permanent skill deletion requires an approved retention and reconciliation procedure. Deactivate the skill instead.'},409);
+    const col=D.collection('skills'),skill=await col.findOne({id});
+    if(!skill)return json({error:'skill not found'},404);
+    if(!skill._id||await col.findOne({id,_id:{$ne:skill._id}}))return json({error:'Skill identity requires reconciliation'},409);
+    const now=new Date();
+    const changed=await col.updateOne({_id:skill._id,id,updatedAt:skill.updatedAt??null},{$set:{active:false,deletedAt:now,updatedAt:now}});
+    if(changed.matchedCount!==1)return json({error:'Skill changed; reload'},409);
     invalidateTaxonomyCache();
-    await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: hard ? 'skills.delete.hard' : 'skills.delete',
+    await logAudit(D, { actorId: actor.id, actorRole: actor.role, action: 'skills.delete',
       target: { type: 'skill', id }, ip: ipFromReq(req), ua: req.headers.get('user-agent') });
     return json({ ok: true });
   } catch (e) { return json({ error: e.message }, 500); }
