@@ -123,10 +123,11 @@ const appSpecs = {
     idx({state:1,nextAttemptAt:1,createdAt:1},{name:'refund_claim_recovery'}),
   ]),
   estimate_templates: spec(['id'], { proId: text, title: text }, [idIndex]),
-  forum_comments: spec(['id'], { postId: text, authorId: text, text }, [idIndex]),
+  forum_comments: spec(['id'], { postId: text, authorId: text, text }, [idIndex,idx({postId:1,postDocumentId:1,createdAt:1},{name:'forum_comment_identity'})]),
   forum_posts: spec(['id'], { authorId: text, title: text, body: text }, [
     idIndex,
     idx({ industry: 1, isPinned: -1, createdAt: -1 }),
+    idx({'forumAuditPending.0':1},{name:'forum_audit_recovery'}),
   ]),
   guarantee_flags: spec(['id', 'targetId', 'targetType'], { targetId: text, targetType: text }, [
     idIndex,

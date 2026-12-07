@@ -2,7 +2,7 @@ import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 import { requireModerator } from '@/lib/rbac';
 import {getUserFromRequest} from '@/lib/jwt';
-import {forumPostView} from '@/lib/forum-security.mjs';
+import {forumPostView,forumPostCounts} from '@/lib/forum-security.mjs';
 
 const FORUM_TOPICS = ['general', 'tips', 'pricing', 'showcase', 'help'];
 
@@ -16,7 +16,7 @@ export async function GET(req) {
     // Only admins/subAdmins/moderators may see removed or legacy-disputes posts.
     const includeRemoved = !!moderator && searchParams.get('includeRemoved') === '1';
     const includeLegacy = !!moderator && searchParams.get('includeLegacy') === '1';
-    const filter = {};
+    const filter = {deletedAt:null};
     // The deprecated 'disputes' forum industry is treated as 'help' for reads.
     const effectiveIndustry = industry === 'disputes' ? 'help' : industry;
     if (effectiveIndustry && effectiveIndustry !== 'all') {
@@ -30,7 +30,8 @@ export async function GET(req) {
     if (reportedOnly) filter.isReported = true;
     if (!includeRemoved) filter.isRemoved = { $ne: true };
     const posts = await D.collection('forum_posts').find(filter).sort({ isPinned: -1, createdAt: -1 }).toArray();
-    return json(posts.map(p=>forumPostView(stripPwd(p),!!moderator)));
+    const counted=await forumPostCounts(D,posts);
+    return json(counted.map(p=>forumPostView(stripPwd(p),!!moderator)));
   } catch (err) {
     return json({ error: 'Forum operation failed' }, 500);
   }
@@ -45,7 +46,7 @@ export async function POST(req) {
     if(typeof title!=='string'||!title.trim()||title.length>300||typeof bodyText!=='string'||!bodyText.trim()||bodyText.length>20000)return json({error:'Valid title and body required'},400);
     const normalizedIndustry = FORUM_TOPICS.includes(industry) ? industry : 'general';
     const post = {
-      id: uuidv4(), authorId: actor.id, authorName: actor.name || 'Anonymous',
+      id: uuidv4(), forumRecordVersion:1, authorId: actor.id, authorName: actor.name || 'Anonymous',
       authorRole: actor.role, industry: normalizedIndustry,
       title, body: bodyText, likes: [], commentCount: 0, isPinned: false, createdAt: new Date()
     };

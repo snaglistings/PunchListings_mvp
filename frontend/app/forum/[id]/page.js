@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Header from '@/components/Header';
 import { Card } from '@/components/ui/card';
@@ -29,6 +29,7 @@ export default function ForumPostPage() {
   const [loading, setLoading] = useState(true);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const pendingComment=useRef(null),commentBusy=useRef(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reporting, setReporting] = useState(false);
@@ -54,12 +55,16 @@ export default function ForumPostPage() {
 
   const submitComment = async () => {
     if (!user) { toast.error('Sign in to comment'); router.push('/login'); return; }
-    if (!comment.trim()) return;
-    setSubmitting(true);
-    const res = await fetch('/api/forum/posts/' + id + '/comments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ authorId: user.id, authorName: user.name, text: comment.trim() }) });
-    if (res.ok) { setComment(''); loadPost(); toast.success('Comment added'); }
-    else toast.error('Failed to comment');
-    setSubmitting(false);
+    if (!comment.trim()||commentBusy.current) return;
+    const text=comment.trim();
+    if(!pendingComment.current||pendingComment.current.postId!==id||pendingComment.current.text!==text)pendingComment.current={postId:id,text,key:crypto.randomUUID()};
+    commentBusy.current=true;setSubmitting(true);
+    try{
+      const res=await fetch('/api/forum/posts/'+id+'/comments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({authorId:user.id,text,requestId:pendingComment.current.key})});
+      if(res.ok){pendingComment.current=null;setComment('');loadPost();toast.success('Comment added');}
+      else toast.error('Failed to comment; retry will reuse the request');
+    }catch{toast.error('Connection interrupted; retry will reuse the request');}
+    finally{commentBusy.current=false;setSubmitting(false);}
   };
 
   const submitReport = async () => {

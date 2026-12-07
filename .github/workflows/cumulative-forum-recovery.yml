@@ -1,0 +1,28 @@
+name: Cumulative forum recovery qualification
+on:
+  push:
+    branches: [release/cumulative-forum-recovery, release/coordinated-production-candidate]
+permissions:
+  contents: read
+jobs:
+  forum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['42491:27017']
+    env:
+      DB_NAME: policy_staging_forum_integration
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_forum_integration
+      CONFIRM_ISOLATED_STAGING: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - run: node frontend/tests/forum-recovery-isolated.mjs
+      - run: node --experimental-vm-modules --test frontend/tests/method-authorization.test.mjs
