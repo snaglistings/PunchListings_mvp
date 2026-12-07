@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {placesConfig,fetchPlacesReviews,normalizeReviews,PlacesError} from '../lib/google-places-provider.mjs';
+import {placesConfig,fetchPlacesReviews,normalizeReviews,PlacesError,mockPlacesLocation} from '../lib/google-places-provider.mjs';
 const live={APP_ENV:'production',GOOGLE_PLACES_MODE:'live',GOOGLE_PLACES_ENABLED:'true',GOOGLE_PLACES_LIVE_APPROVED:'true',GOOGLE_PLACES_KEY_RESTRICTIONS_CONFIRMED:'true',GOOGLE_PLACES_API_KEY:'synthetic-not-a-secret'};
 const mock={APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',GOOGLE_PLACES_MODE:'mock',GOOGLE_PLACES_ENABLED:'false',GOOGLE_PLACES_LIVE_APPROVED:'false'};
 const forbidden=()=>{throw new Error('unexpected network or database write');};
@@ -25,7 +25,7 @@ test('mock only works in explicitly confirmed isolated environment, never dispat
 });
 test('only fixed legacy details endpoint and reviews field, no redirects or retries',async()=>{
   let calls=0;
-  const result=await fetchPlacesReviews('fixture',{env:live,fetchImpl:async(url,options)=>{
+  const result=await fetchPlacesReviews('fixture',{env:live,reserveAttempt:async()=>true,fetchImpl:async(url,options)=>{
     calls++;assert.equal(url.origin,'https://maps.googleapis.com');
     assert.equal(url.pathname,'/maps/api/place/details/json');
     assert.equal(url.searchParams.get('fields'),'reviews');
@@ -43,7 +43,7 @@ test('invalid IDs and malformed review responses are rejected, not converted to 
 });
 test('transport and provider errors are sanitized and never retried',async()=>{
   for(const handler of [()=>{throw new Error(live.GOOGLE_PLACES_API_KEY);},()=>({ok:false}),()=>({ok:true,json:async()=>({status:'REQUEST_DENIED',error_message:live.GOOGLE_PLACES_API_KEY})})]){
-    let calls=0;await assert.rejects(fetchPlacesReviews('fixture',{env:live,fetchImpl:async()=>{calls++;return handler();}}),e=>e.code==='PLACES_UNAVAILABLE'&&!String(e).includes(live.GOOGLE_PLACES_API_KEY));
+    let calls=0;await assert.rejects(fetchPlacesReviews('fixture',{env:live,reserveAttempt:async()=>true,fetchImpl:async()=>{calls++;return handler();}}),e=>e.code==='PLACES_UNAVAILABLE'&&!String(e).includes(live.GOOGLE_PLACES_API_KEY));
     assert.equal(calls,1);
   }
 });
@@ -55,7 +55,7 @@ async function route(env,authorized=true){
     '@/lib/core-integrity.mjs':{ownsPro:()=>authorized},
     '@/lib/api-helpers':{db:async()=>({collection:name=>{assert.equal(name,'pro_profiles');return {findOne:async()=>({id:'p'}),updateOne:forbidden};}}),json:(body,status=200)=>({body,status})},
     'uuid':{v4:forbidden},
-    '@/lib/google-places-provider.mjs':{PlacesError,fetchPlacesReviews:(id)=>fetchPlacesReviews(id,{env,fetchImpl:forbidden})}
+    '@/lib/google-places-provider.mjs':{PlacesError,placesConfig:()=>placesConfig(env),fetchPlacesReviews:(id)=>fetchPlacesReviews(id,{env,fetchImpl:forbidden})}
   };
   const mod=new vm.SourceTextModule(await readFile(path,'utf8'),{context});
   await mod.link(async spec=>{const exports=modules[spec];assert.ok(exports,spec);
@@ -68,4 +68,21 @@ test('actual route mock preview cannot write reviews or update aggregate ratings
 test('actual route disabled and unauthorized requests stop before mutation',async()=>{
   const disabled=await route({});assert.equal(disabled.status,503);assert.equal(disabled.body.code,'PLACES_DISABLED');
   const denied=await route(mock,false);assert.equal(denied.status,404);
+});
+
+test('offline location fixture is synthetic and rejects live or staging execution',()=>{
+  assert.equal(mockPlacesLocation('test',mock).places[0].id,'synthetic-place-001');
+  for(const env of [live,{}, {...mock,APP_ENV:'staging'}])assert.throws(()=>mockPlacesLocation('test',env),PlacesError);
+  assert.throws(()=>mockPlacesLocation('',mock),e=>e.code==='PLACES_INVALID_QUERY');
+});
+test('live transport fails closed without successful usage reservation',async()=>{
+  for(const [reserveAttempt,code] of [[undefined,'PLACES_USAGE_UNQUALIFIED'],[async()=>false,'PLACES_QUOTA_EXHAUSTED'],[async()=>{throw Error('storage unavailable')},'PLACES_USAGE_UNQUALIFIED']]){
+    let calls=0;
+    await assert.rejects(fetchPlacesReviews('fixture',{env:live,reserveAttempt,fetchImpl:async()=>{calls++;}}),e=>e.code===code);
+    assert.equal(calls,0);
+  }
+});
+test('actual review import cannot dispatch or persist even with live configuration',async()=>{
+  const res=await route(live);
+  assert.equal(res.status,503);assert.equal(res.body.code,'PLACES_REVIEW_IMPORT_NOT_QUALIFIED');
 });
