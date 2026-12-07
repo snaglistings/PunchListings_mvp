@@ -8,6 +8,7 @@ import { Edit2, Save } from 'lucide-react';
 import AutoMatchSettings from '@/components/pro-dashboard/AutoMatchSettings';
 import GoogleReviewsImporter from '@/components/pro-dashboard/GoogleReviewsImporter';
 import ShareButton from '@/components/ShareButton';
+import { safePortfolioImages } from '@/lib/profile-media-safety.mjs';
 
 function scoreBreakdown(profile) {
   return [
@@ -65,10 +66,11 @@ export default function ProfileTab({ profile, services, analytics, profileEdit, 
                 value={profileEdit ? profileForm.avatarUrl : profile.avatarUrl || ''}
                 readOnly={!profileEdit}
                 onChange={e => setProfileForm({ ...profileForm, avatarUrl: e.target.value })}
-                placeholder="https://..."
+                placeholder="/images/avatar.jpg or raster data URL"
                 className={!profileEdit ? 'bg-muted/30' : ''}
               />
             </div>
+            <p className="text-xs text-muted-foreground">External image links are retained but not loaded while media isolation is in effect.</p>
             <div className="p-3 bg-muted/40 rounded-xl text-sm space-y-2">
               <div className="font-semibold">Home Pro Score™ breakdown</div>
               {scoreBreakdown(profile).map(s => (
@@ -85,12 +87,12 @@ export default function ProfileTab({ profile, services, analytics, profileEdit, 
           <div className="space-y-3">
             <Label>Portfolio ({(profile.portfolio || []).length} images)</Label>
             <div className="grid grid-cols-3 gap-2">
-              {(profile.portfolio || []).map((u) => (
-                <img key={u} src={u} alt="portfolio" className="aspect-square object-cover rounded-lg" />
+              {safePortfolioImages(profile.portfolio).map((u, i) => (
+                <img key={`${i}-${u}`} src={u} alt="portfolio" className="aspect-square object-cover rounded-lg" />
               ))}
-              {(profile.portfolio || []).length === 0 && (
+              {safePortfolioImages(profile.portfolio).length === 0 && (
                 <div className="col-span-3 py-8 text-center text-sm text-muted-foreground border-2 border-dashed rounded-xl">
-                  No portfolio images yet
+                  No locally renderable portfolio images
                 </div>
               )}
             </div>
@@ -112,7 +114,7 @@ export default function ProfileTab({ profile, services, analytics, profileEdit, 
               <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300 font-bold text-xs">G</span>
               Google reviews
             </h3>
-            <p className="text-xs text-muted-foreground">Import existing Google Business reviews to bootstrap your profile credibility.</p>
+            <p className="text-xs text-muted-foreground">External Google review imports remain unavailable until ownership and content-use qualification is complete.</p>
           </div>
           <ShareButton url={`/pro/${profile.id}`} title={profile.businessName} text={`Check out ${profile.businessName} on Punchlistings`} />
         </div>
