@@ -9,11 +9,17 @@ async function uniqueRecipient(profiles,id,user,documentId){
  return rows[0];
 }
 export class ReferralError extends Error{constructor(message,status){super(message);this.status=status;}}
-export async function redeemReferral(D,actor,profileId,rawCode){
+export async function redeemReferral(D,actor,profileId,rawCode,binding=null){
  if(actor?.role!=='pro'||!validId(profileId))throw new ReferralError('not found',404);
  const profiles=D.collection('pro_profiles'),claims=D.collection('referral_redemptions');
  const pro=await profiles.findOne({id:profileId,userId:actor.id});
  if(!pro)throw new ReferralError('not found',404);
+ // Recovery must carry the original committed recipient through the ledger boundary.
+ if(binding!==null){
+  if(binding?.userRecordId==null||binding?.profileRecordId==null||!sameId(pro._id,binding.profileRecordId)||!sameId(actor._id,binding.userRecordId))throw new ReferralError('referral recipient requires reconciliation',409);
+  const users=await D.collection('users').find({id:actor.id}).limit(2).toArray();
+  if(users.length!==1||!sameId(users[0]._id,binding.userRecordId)||users[0].role!=='pro'||(users[0].status!=null&&users[0].status!=='active'))throw new ReferralError('referral account requires reconciliation',409);
+ }
  await uniqueRecipient(profiles,profileId,actor.id,pro._id);
  const code=typeof rawCode==='string'?rawCode.trim().toUpperCase():'';
  if(!/^PRO-[A-Z0-9]{5,32}$/.test(code))throw new ReferralError('invalid referral code',400);
