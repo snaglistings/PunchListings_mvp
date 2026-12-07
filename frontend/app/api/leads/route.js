@@ -89,6 +89,7 @@ export async function POST(req) {
     if(!admin&&Object.hasOwn(body,'creditCost'))return json({error:'Administrator price required'},403);
     if(admin&&!validCost(body.creditCost))return json({error:'Select a positive whole-number lead price'},422);
     const catalog=await loadCatalog(D),classification=classifyLead(body,catalog),svc=catalog.trade(classification.tradeId),serviceSlug=svc.slug;
+    if(admin&&body.clientId!=null&&(typeof body.clientId!=='string'||!body.clientId.trim()||body.clientId.length>255))return json({error:'Invalid customer account'},422);
     const homeowner=admin&&body.clientId?await D.collection('users').find({id:body.clientId}).limit(2).toArray():[];
     if(admin&&body.clientId&&(homeowner.length!==1||homeowner[0].role!=='client'||homeowner[0].email?.toLowerCase()!==String(body.email??'').toLowerCase()))return json({error:'Customer account does not match lead'},422);
     const clientId=admin?(homeowner[0]?.id??null):(actor?.id??null);

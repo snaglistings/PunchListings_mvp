@@ -357,11 +357,12 @@ export default function ClientDashboard() {
                             className="capitalize text-[10px]"
                             data-testid={`request-status-${l.id}`}
                           >
-                            {isCancelled ? 'cancelled' : isClosed ? 'closed' : (l.unlockCount > 0 ? 'accepted' : 'pending')}
+                            {l.status==='draft'?'awaiting your confirmation':isCancelled ? 'cancelled' : isClosed ? 'closed' : (l.unlockCount > 0 ? 'accepted' : 'pending')}
                           </Badge>
                           {l.budget && <Badge variant="outline" className="text-[10px]">{l.budget}</Badge>}
                         </div>
                         <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{l.details}</p>
+                        {l.status==='draft'&&<div className="mt-2 space-y-2" onClick={e=>e.stopPropagation()}><p className="text-sm">Review the request and its contact information before publishing. Professionals may purchase access to your contact details after you confirm.</p><Button size="sm" data-testid={'publish-draft-'+l.id} onClick={async()=>{if(!window.confirm('I confirm these project and contact details and consent to publish this service request.'))return;try{const r=await fetch('/api/leads/'+encodeURIComponent(l.id)+'/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent:true,expectedUpdatedAt:l.updatedAt??null})});const d=await r.json();if(!r.ok)throw Error(d.error||'Publication failed');setLeads(prev=>prev.map(x=>x.id===l.id?{...x,status:'active',consent:true}:x));toast.success('Request published');}catch(e){toast.error(e.message);}}}>Confirm and publish</Button></div>}
                         <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1.5">
                           <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{l.zip}</span>
                           <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{new Date(l.createdAt).toLocaleDateString()}</span>

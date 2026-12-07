@@ -6,7 +6,7 @@ const active=['new','active','revealed'];
 const delay=73*3600000;
 const conflict=(status,error)=>({status,error});
 export function leadCap(score){const n=score?.maxBuyers;return Number.isSafeInteger(n)&&n>0?Math.min(5,n):5;}
-export function safeLead(lead){const {_id,leadPurchaseSlots,leadPurchaseVersion,leadPurchaseHeldCount,guestVerification,photoEmailEvents,photoEmailPending,photoEmailRevision,photoEmailRecordedAt,photoEmailNextAt,leadEmailRecipients,leadEmailIntentVersion,leadEmailRecordedAt,leadEmailNextAt,leadEmailError,...out}=lead;return out;}
+export function safeLead(lead){const {_id,leadPurchaseSlots,leadPurchaseVersion,leadPurchaseHeldCount,guestVerification,publicationEvidence,photoEmailEvents,photoEmailPending,photoEmailRevision,photoEmailRecordedAt,photoEmailNextAt,leadEmailRecipients,leadEmailIntentVersion,leadEmailRecordedAt,leadEmailNextAt,leadEmailError,...out}=lead;return out;}
 async function single(D,name,filter){const rows=await D.collection(name).find(filter).limit(2).toArray();return rows.length===1?rows[0]:null;}
 async function once(D,name,id,doc,fields){
  const c=D.collection(name);
