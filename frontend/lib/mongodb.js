@@ -53,3 +53,11 @@ export function haversineMiles(lat1, lon1, lat2, lon2) {
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
 }
+
+ // Explicit transaction for Google registration only; never fall back to standalone writes.
+ export async function withGoogleRegistrationTransaction(D,work){
+   if(D!==await getDb()||!cached.client||typeof work!=='function')throw Error('Database transaction unavailable');
+   const session=cached.client.startSession();
+   try{return await session.withTransaction(()=>work(session),{readConcern:{level:'snapshot'},writeConcern:{w:'majority'}});}
+   finally{await session.endSession();}
+ }
