@@ -40,5 +40,19 @@ export async function recoverInterruptedMedia(D,storage,id,{env=process.env,acti
   if(r.matchedCount!==1)throw Error('Replacement claim changed');
   return {id,state:'replacement-finalized',oldObjectRetained:true};
  }
+ if(row.retainedReplacementObject&&!row.deletePending&&!row.replacePending){
+  const key=row.retainedReplacementObject;
+  // The previous key must belong to this exact asset. Validate its syntax
+  // independently of the new MIME/type metadata (extension may differ).
+  const ext=typeof key==='string'?key.split('.').at(-1):null;
+  const mime={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',mp4:'video/mp4',webm:'video/webm'}[ext];
+  if(key===row.storageKey||!mime||!validLandingAsset({...row,storageKey:key,mimeType:mime,sizeBytes:1},id)||await col.findOne({storageKey:key,_id:{$ne:row._id}}))throw Error('Old object identity requires review');
+  const present=await exists(storage,key);
+  if(action==='inspect')return {id,state:present?'old-object-retained':'old-object-absent'};
+  if(action!=='acknowledgeMissingOldObject'||present)throw Error('Retained object requires independent review');
+  const r=await col.updateOne({...exact,deletePending:null,replacePending:null,retainedReplacementObject:key},{$unset:{retainedReplacementObject:''}});
+  if(r.matchedCount!==1)throw Error('Cleanup evidence changed');
+  return {id,state:'old-object-absence-acknowledged'};
+ }
  throw Error('No supported interrupted operation');
 }
