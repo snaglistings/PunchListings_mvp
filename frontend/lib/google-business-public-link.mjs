@@ -1,6 +1,7 @@
+import {sameAccountRecordId as sameId} from './session-record-binding.mjs';
 // Public business link only: no provider requests, review copies or token disclosure.
 import {googleReviewsSourceLink} from './google-business-association.mjs';
-const sameId=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+
 const validId=v=>typeof v==='string'&&v.length<=512&&v.trim()===v&&/^[A-Za-z0-9_-]+$/.test(v);
 export function googleBusinessLinkEnabled(env=process.env){
   return env.APP_ENV==='production'&&env.GOOGLE_BUSINESS_OAUTH_LIVE_APPROVED==='true'&&env.GOOGLE_BUSINESS_PUBLIC_LINK_APPROVED==='true'&&env.GOOGLE_BUSINESS_STORAGE_QUALIFIED==='true';
