@@ -23,7 +23,7 @@ export default function GoogleReviewsImporter({ proId, onImported }) {
       if (!res.ok) { toast.error(data.error || 'Import failed'); setLast(null); return; }
       setLast(data);
       if (data.imported > 0) toast.success(`Imported ${data.imported} review${data.imported === 1 ? '' : 's'}${data.mocked ? ' (demo data)' : ''}`);
-      else toast(`No new reviews to import${data.mocked ? ' (demo data)' : ''}`);
+      else toast(data.mocked ? 'Synthetic preview only; no reviews saved' : 'No new reviews imported');
       onImported && onImported();
     } finally { setBusy(false); }
   };
@@ -44,7 +44,7 @@ export default function GoogleReviewsImporter({ proId, onImported }) {
   return (
     <div className="space-y-3">
       <div>
-        <Label>Google Place ID <span className="text-muted-foreground">(optional in demo mode)</span></Label>
+        <Label>Google Place ID</Label>
         <Input
           value={placeId}
           onChange={(e) => setPlaceId(e.target.value)}
@@ -52,12 +52,12 @@ export default function GoogleReviewsImporter({ proId, onImported }) {
           data-testid="google-place-id"
         />
         <p className="text-[11px] text-muted-foreground mt-1">
-          Find yours at <a href="https://developers.google.com/maps/documentation/places/web-service/place-id" target="_blank" rel="noopener noreferrer" className="underline">Google&apos;s Place ID Finder</a>. With no API key configured, the import uses sample reviews labelled &quot;demo&quot;.
+          Find yours at <a href="https://developers.google.com/maps/documentation/places/web-service/place-id" target="_blank" rel="noopener noreferrer" className="underline">Google&apos;s Place ID Finder</a>. A Place ID does not verify business ownership. New Google review imports are on hold pending business verification and content-use approval.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={doImport} disabled={busy} className="btn-primary" data-testid="google-import-btn">
-          <Send className="h-4 w-4 mr-1" />{busy ? 'Importing…' : 'Import Google reviews'}
+        <Button onClick={doImport} disabled={busy || !placeId.trim()} className="btn-primary" data-testid="google-import-btn">
+          <Send className="h-4 w-4 mr-1" />{busy ? 'Checking…' : 'Check Google review availability'}
         </Button>
         <Button onClick={removeAll} disabled={busy} variant="outline" data-testid="google-remove-btn">
           <Trash2 className="h-4 w-4 mr-1" />Remove imported
