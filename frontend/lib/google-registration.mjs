@@ -72,7 +72,7 @@ export async function recoverGoogleRegistrationReferral(D,userId,redeem){
   const same=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
   if(row.userId!==userId||users.length!==1||users[0].role!=='pro'||(users[0].status!=null&&users[0].status!=='active')||profiles.length!==1||profiles[0].userId!==userId||
     !same(users[0]._id,row.userRecordId)||!same(profiles[0]._id,row.profileRecordId)||!/^PRO-[A-Z0-9]{5,32}$/.test(row.code))deny();
-  await redeem(D,users[0],row.profileId,row.code);
+  await redeem(D,users[0],row.profileId,row.code,{userRecordId:row.userRecordId,profileRecordId:row.profileRecordId});
   await intents.updateOne({_id:userId,status:'pending',profileId:row.profileId,code:row.code},{$set:{status:'completed',completedAt:new Date()},$unset:{nextAttemptAt:1,lastError:1}});
   return true;
 }
