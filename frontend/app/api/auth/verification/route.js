@@ -1,5 +1,6 @@
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
+import {accountRecordBinding} from '@/lib/session-record-binding.mjs';
 import {uniqueIdentity} from '@/lib/document-workflow.mjs';
 import {uniqueProfile} from '@/lib/core-integrity.mjs';
 import {sendEmail} from '@/lib/email';
@@ -8,7 +9,7 @@ import {normalizePhone,newChallenge,canSend,checkCode,MAX_ATTEMPTS,contactVerifi
 async function verificationAccount(D,actor){
  if(!actor||!['client','pro'].includes(actor.role))return null;
  const u=await uniqueIdentity(D,'users','id',actor.id);
- if(!u||u.role!==actor.role||u.email!==actor.email||(u.tokenVersion??0)!==(actor.tokenVersion??0)||(u.status!=null&&u.status!=='active'))return null;
+ if(!u||accountRecordBinding(u)===null||u.role!==actor.role||u.email!==actor.email||(u.tokenVersion??0)!==(actor.tokenVersion??0)||(u.status!=null&&u.status!=='active'))return null;
  return u;
 }
 async function verificationProfile(D,user){
@@ -17,7 +18,7 @@ async function verificationProfile(D,user){
  return p?._id!=null&&!await c.findOne({userId:user.id,_id:{$ne:p._id}})?p:null;
 }
 const profileFilter=p=>({_id:p._id,id:p.id,userId:p.userId});
-const boundChallenge=(r,u)=>r?.accountDocumentId!=null&&String(r.accountDocumentId)===String(u._id)&&r.accountEmail===u.email&&r.accountRole===u.role&&r.accountTokenVersion===(u.tokenVersion??0);
+const boundChallenge=(r,u)=>r?.accountDocumentId!=null&&accountRecordBinding({_id:r.accountDocumentId})!==null&&accountRecordBinding({_id:r.accountDocumentId})===accountRecordBinding(u)&&r.accountEmail===u.email&&r.accountRole===u.role&&r.accountTokenVersion===(u.tokenVersion??0);
 export async function GET(req){
  try{
  const D=await db(),actor=await getUserFromRequest(req,D),user=await verificationAccount(D,actor);
