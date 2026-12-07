@@ -1,3 +1,4 @@
+import {sameAccountRecordId as sameId} from './session-record-binding.mjs';
 // Explicit linking only; authenticated session + current password + independent Google exchange.
 import {createHash} from 'node:crypto';
 import {googleOidcConfig,createOidcChallenge,googleAuthorizationUrl,exchangeGoogleCode} from './google-oidc.mjs';
@@ -6,7 +7,7 @@ import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
 import {reserveOAuthStart,reserveOAuthCallback,readOAuthJson,oauthCookie,readOAuthCookie} from './google-oauth-state.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const opaque=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
-const sameId=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+
 const deny=()=>{throw Error('GOOGLE_LINK_REJECTED');};
 export function googleLinkConfig(env=process.env){
   if(env.GOOGLE_OAUTH_LINK_APPROVED!=='true'||env.GOOGLE_OAUTH_STORAGE_QUALIFIED!=='true')return null;
