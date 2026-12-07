@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,42 @@ export default function GoogleReviewsImporter({ proId, onImported }) {
   const [placeId, setPlaceId] = useState('');
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState(null);
+  const [association,setAssociation]=useState(null);
+  const [publish,setPublish]=useState(false);
+  async function loadAssociation(signal){
+    try{
+      const r=await fetch('/api/auth/google/business/status?profileId='+encodeURIComponent(proId),{cache:'no-store',signal});
+      const data=await r.json();
+      if(!signal?.aborted)setAssociation(r.ok?data:null);
+    }catch{if(!signal?.aborted)setAssociation(null);}
+  }
+  useEffect(()=>{
+    setAssociation(null);setPublish(false);
+    const c=new AbortController();
+    loadAssociation(c.signal);
+    const timer=setInterval(()=>loadAssociation(c.signal),60000);
+    return ()=>{c.abort();clearInterval(timer);};
+  },[proId]);
+  async function connect(){
+    if(!association?.connectEnabled||busy||!placeId.trim())return;
+    setBusy(true);
+    try{
+      const r=await fetch('/api/auth/google/business/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profileId:proId,placeId:placeId.trim(),publicDisplayApproved:publish})});
+      const data=await r.json();if(!r.ok)throw Error();
+      const url=new URL(data.authorizationUrl);if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth')throw Error();
+      window.location.assign(url.href);
+    }catch{toast.error('Business authorization unavailable');setBusy(false);}
+  }
+  async function disconnect(){
+    if(!association?.canRevoke||busy||!window.confirm('Disconnect the local business association and remove its public link?'))return;
+    setBusy(true);
+    try{
+      const r=await fetch('/api/pros/'+encodeURIComponent(proId)+'/google-business-link',{method:'DELETE'});
+      if(!r.ok)throw Error();
+      await loadAssociation();onImported?.();toast.success('Local business association disconnected.');
+    }catch{toast.error('Unable to disconnect business association');}
+    finally{setBusy(false);}
+  }
 
   const doImport = async () => {
     setBusy(true);
@@ -44,8 +80,11 @@ export default function GoogleReviewsImporter({ proId, onImported }) {
   return (
     <div className="space-y-3">
       <div className="space-y-1">
-        <Button type="button" variant="outline" disabled data-testid="google-business-connect-hold">Connect Google Business Profile</Button>
-        <p className="text-xs text-muted-foreground">Business ownership authorization is separate from Google account sign-in and remains unavailable until qualified.</p>
+        <Button type="button" variant="outline" disabled={!association?.connectEnabled||busy||!placeId.trim()} onClick={connect} data-testid="google-business-connect-hold">Connect Google Business Profile</Button>
+        <Button type="button" variant="outline" disabled={!association?.canRevoke||busy} onClick={disconnect}>Disconnect local association</Button>
+        <label className="flex gap-2 text-xs"><input type="checkbox" checked={publish} disabled={!association?.connectEnabled||busy} onChange={e=>setPublish(e.target.checked)}/>Allow public Google Maps source link after verification</label>
+        <p role="status" className="text-xs">Association: {association?.state?.replaceAll('_',' ')||'unavailable'}{association?.expiresAt?(' · Expires '+new Date(association.expiresAt).toLocaleString()):''}</p>
+        <p className="text-xs text-muted-foreground">Business ownership authorization is separate from account sign-in. Disconnecting removes the local link, not your Google account's provider permissions.</p>
       </div>
       <div>
         <Label>Google Place ID</Label>
