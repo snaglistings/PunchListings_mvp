@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {GOOGLE_ISSUER} from './google-oidc.mjs';
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,255}$/.test(v);
+const sameId=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
 const deny=()=>{throw Error('GOOGLE_ACCOUNT_REJECTED');};
 export function googleIdentityKey(identity){
   if(identity?.issuer!==GOOGLE_ISSUER||!validId(identity.subject)||identity.emailVerified!==true||typeof identity.email!=='string')deny();
@@ -21,9 +22,9 @@ export async function resolveLinkedGoogleAccount(D,identity,role){
   if(byUser?._id!==key)deny();
   const user=await unique(D,'users',{id:link.userId});
   if(!user||user._id==null||user.role!==role||(user.status!=null&&user.status!=='active')||
-    user.email!==identity.email||!Number.isSafeInteger(user.tokenVersion??0)||(user.tokenVersion??0)<0)deny();
+    !sameId(user._id,link.userRecordId)||link.accountTokenVersion!==(user.tokenVersion??0)||user.email!==identity.email||!Number.isSafeInteger(user.tokenVersion??0)||(user.tokenVersion??0)<0)deny();
   const emailOwner=await unique(D,'users',{email:user.email});
-  if(String(emailOwner?._id)!==String(user._id))deny();
+  if(!sameId(emailOwner?._id,user._id))deny();
   const profile=await unique(D,role==='pro'?'pro_profiles':'client_profiles',{userId:user.id});
   if(!profile||!validId(profile.id))deny();
   return user;
