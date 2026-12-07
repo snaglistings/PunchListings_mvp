@@ -1,7 +1,7 @@
 name: Cumulative verified receipt outbox
 on:
   push:
-    branches: [release/coordinated-production-candidate]
+    branches: [release/coordinated-production-candidate, release/cumulative-marketplace-finalization]
   workflow_dispatch:
 permissions:
   contents: read
