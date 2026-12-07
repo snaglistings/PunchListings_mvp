@@ -60,8 +60,18 @@ export function createGoogleLinkHandlers({getDb,getSessionUser,comparePassword,e
       if(identity.email!==u.email)deny();
       const latest=await currentAccount(D,await getSessionUser(req,D));
       if(!sameId(latest._id,u._id)||latest.id!==u.id||(latest.tokenVersion??0)!==s.tokenVersion||latest.email!==s.email)deny();
-      // Both subject (_id) and userId are unique; never overwrite/reassign an existing link.
-      await D.collection('google_auth_identities').insertOne({_id:googleIdentityKey(identity),issuer:identity.issuer,subject:identity.subject,userId:u.id,userRecordId:u._id,accountTokenVersion:s.tokenVersion,status:'linked',revokedAt:null,linkedAt:new Date()});
+      // A password reset invalidates old links. Fresh reauthentication may renew only
+      // the exact same unrevoked identity and account document, never reassign it.
+      const identities=D.collection('google_auth_identities'),key=googleIdentityKey(identity);
+      const existing=await identities.findOne({_id:key});
+      if(existing){
+        if(existing.issuer!==identity.issuer||existing.subject!==identity.subject||existing.userId!==u.id||
+          !sameId(existing.userRecordId,u._id)||existing.status!=='linked'||existing.revokedAt!==null||
+          !Number.isSafeInteger(existing.accountTokenVersion)||existing.accountTokenVersion<0||existing.accountTokenVersion>s.tokenVersion)deny();
+        const result=await identities.updateOne({_id:key,userId:u.id,userRecordId:u._id,status:'linked',revokedAt:null,accountTokenVersion:existing.accountTokenVersion},
+          {$set:{accountTokenVersion:s.tokenVersion,reauthenticatedAt:new Date()}});
+        if(result.matchedCount!==1)deny();
+      }else await identities.insertOne({_id:key,issuer:identity.issuer,subject:identity.subject,userId:u.id,userRecordId:u._id,accountTokenVersion:s.tokenVersion,status:'linked',revokedAt:null,linkedAt:new Date()});
       return redirect(u.role==='pro'?'/pro/dashboard?google=linked':'/client/dashboard?google=linked');
     }catch{return redirect('/auth/google/link/result');}
   }
