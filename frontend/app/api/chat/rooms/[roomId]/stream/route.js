@@ -28,7 +28,7 @@ export async function GET(req, { params }) {
   const { searchParams } = new URL(req.url);
   const D=await db(),actor=await getUserFromRequest(req,D),u=await chatAccount(D,actor,searchParams.get('userId')),r=await chatRoom(D,u,roomId);
   if(!r)return json({error:'Forbidden'},403);
-  const allowed=async()=>{const current=await chatAccount(D,await getUserFromRequest(req,D),u.id);return !!current&&!!await D.collection('chat_rooms').findOne(roomFilter(r));};
+  const allowed=async()=>{const current=await chatAccount(D,await getUserFromRequest(req,D),u.id),fresh=await chatRoom(D,current,roomId);return !!fresh&&String(fresh._id)===String(r._id)&&JSON.stringify(fresh.participants)===JSON.stringify(r.participants)&&(fresh.leadId??null)===(r.leadId??null);};
 
   let cleanup;
 

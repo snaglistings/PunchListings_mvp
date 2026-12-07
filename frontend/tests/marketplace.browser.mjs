@@ -16,7 +16,7 @@ try{
  await D.collection('users').updateOne({id:owner.id,email:owner.email},{$set:{verifiedEmail:true,verifiedEmailAt:new Date(),verifiedEmailDestination:owner.email}});
  await login(fixture.accounts.admin,'/admin/login');
  await page.getByRole('tab',{name:'All Leads'}).click();
- const form=page.getByTestId('admin-create-lead');await form.getByLabel('Trade',{exact:true}).selectOption(trade.id);
+ const form=page.getByTestId('admin-create-lead');await form.locator('select').first().locator('option[value="'+trade.id+'"]').waitFor({state:'attached'});await form.locator('select').first().selectOption(trade.id);
  await form.getByRole('checkbox',{name:skill.name,exact:true}).check();
  for(const [label,value] of [['Customer name','Marketplace acceptance fixture'],['Customer email',owner.email],['Customer phone','4045550100'],['Existing customer account ID (optional)',owner.id],['ZIP','30303'],['Final lead credit cost','9'],['Project description','Isolated admin draft acceptance']])await form.getByLabel(label,{exact:true}).fill(value);
  const saved=page.waitForResponse(r=>r.url().endsWith('/api/leads')&&r.request().method()==='POST');

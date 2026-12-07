@@ -158,7 +158,7 @@ const appSpecs = {
   leads: spec(['id', 'status'], {
     status: text,
     serviceId: text,
-    tradeId:text,requiredSkillIds:stringArray,leadEmailIntentVersion:number,leadEmailRecipients:{bsonType:'array'},leadEmailRecordedAt:dateOrText,leadEmailNextAt:dateOrText,guestVerification:{bsonType:'object'},photoEmailEvents:{bsonType:'array'},photoEmailPending:{bsonType:'bool'},photoEmailRevision:number,photoEmailNextAt:dateOrText,
+    tradeId:text,requiredSkillIds:stringArray,leadEmailIntentVersion:number,leadEmailRecipients:{bsonType:'array'},leadEmailRecordedAt:dateOrText,leadEmailNextAt:dateOrText,guestVerification:{bsonType:'object'},publicationEvidence:{bsonType:'object'},photoEmailEvents:{bsonType:'array'},photoEmailPending:{bsonType:'bool'},photoEmailRevision:number,photoEmailNextAt:dateOrText,
     serviceSlug: { bsonType: ['string', 'null'] },
     revealedBy: stringArray,
     creditCost: number,
