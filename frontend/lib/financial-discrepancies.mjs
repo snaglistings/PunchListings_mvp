@@ -320,9 +320,10 @@ export async function historicalWalletPage(D,{after=null,limit=50,ledgerLimit=10
    for(const t of tx.slice(0,ledgerLimit)){
     if(typeof t.id!=='string'||!t.id||seen.has(t.id)){issues.push('missing_or_duplicate_ledger_identity');valid=false;}else seen.add(t.id);
     if(!Number.isSafeInteger(t.amount)||!Number.isSafeInteger(net+t.amount)){issues.push('invalid_ledger_amount');valid=false;}else net+=t.amount;
-    const binding=t.profileRecordId??t.profileDocumentId;
-    if(binding==null||t.userId==null)row.unboundRows++;
-    if((binding!=null&&String(binding)!==String(p._id))||(t.userId!=null&&t.userId!==p.userId)){issues.push('conflicting_ledger_owner');valid=false;}
+    const bindings=[t.profileRecordId,t.profileDocumentId].filter(v=>v!=null);
+    if(!bindings.length||t.userId==null)row.unboundRows++;
+    // Every recorded identity must agree; never mask a second contradictory binding.
+    if(bindings.some(binding=>String(binding)!==String(p._id))||(t.userId!=null&&t.userId!==p.userId)){issues.push('conflicting_ledger_owner');valid=false;}
    }
    if(row.unboundRows)issues.push('historical_recipient_evidence_required');
    if(valid&&tx.length<=ledgerLimit){
