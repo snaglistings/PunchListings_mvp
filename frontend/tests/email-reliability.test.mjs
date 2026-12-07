@@ -11,7 +11,7 @@ async function fixture(env,response){
  await m.evaluate();
  return {send:()=>m.namespace.sendEmail({to:'test@example.test',subject:'Verification',body:'private code 123456',sensitive:true}),logs,messages,calls,constructors:()=>constructors};
 }
-const configured={RESEND_API_KEY:'fixture-secret',RESEND_FROM_EMAIL:'sender@example.test'};
+const configured={APP_ENV:'production',NODE_ENV:'production',EMAIL_PROVIDER_ENABLED:'true',RESEND_API_KEY:'fixture-secret',RESEND_FROM_EMAIL:'sender@example.test'};
 test('missing key simulates without constructing provider or returning a message ID',async()=>{
  const f=await fixture({},null);const result=await f.send();
  assert.equal(result.mock,true);assert.equal(result.status,'simulated');assert.equal(result.msgId,null);assert.equal(f.constructors(),0);
@@ -34,3 +34,5 @@ test('provider acceptance requires nonempty string ID and lazy initialization',a
  const result=await f.send();assert.equal(result.status,'sent');assert.equal(result.msgId,'fixture-message');assert.equal(result.mock,false);
  assert.equal(f.constructors(),1);assert.equal(f.calls.length,1);
 });
+
+test('direct and outbox provider calls fail closed without explicit production activation',async()=>{for(const override of [{APP_ENV:'staging'},{APP_ENV:'isolated'},{APP_ENV:'development'},{APP_ENV:undefined},{NODE_ENV:'development'},{EMAIL_PROVIDER_ENABLED:'false'},{EMAIL_PROVIDER_ENABLED:undefined}]){const f=await fixture({...configured,...override},{data:{id:'should-not-send'}}),r=await f.send();assert.equal(r.status,'error');assert.equal(r.failureCode,'EMAIL_PROVIDER_DISABLED');assert.equal(f.calls.length,0);assert.equal(f.constructors(),0);}});

@@ -92,4 +92,4 @@ export async function resolveAccountRecipient(D,row,threshold=null){
  }
  return {to:u.email};
 }
-export const drainAccountEmails=(D,deliver,threshold,options)=>drainOutbox(D,{name:{$in:names},accountEventVersion:1},(D,row)=>resolveAccountRecipient(D,row,threshold),deliver,options);
+export const drainAccountEmails=(D,deliver,threshold,options)=>drainOutbox(D,{name:{$in:threshold===null?names.filter(n=>n!=='low-credit-balance'):names},accountEventVersion:1},(D,row)=>resolveAccountRecipient(D,row,threshold),deliver,options);

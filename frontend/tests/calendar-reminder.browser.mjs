@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {MongoClient} from 'mongodb';
+import {isolatedTarget} from './isolated-target.mjs';
+const {base,uri,dbName}=isolatedTarget(),mongo=new MongoClient(uri),browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||chromium.executablePath(),args:['--no-sandbox']});
+const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'UTC'}),page=await context.newPage();
+let id;
+try{
+ await mongo.connect();const D=mongo.db(dbName);
+ const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'client@example.com',password:'client123',role:'client'})});assert.equal(login.status,200);const client=await login.json();
+ const pro=await D.collection('users').findOne({email:'pro1@example.com',role:'pro'}),profile=await D.collection('pro_profiles').findOne({userId:pro.id});assert.ok(profile);
+ let at=new Date(Date.now()+3*3600000);at.setUTCMinutes(0,0,0);if(at.getUTCHours()===23)at=new Date(+at+3600000);
+ const date=at.toISOString().slice(0,10),startTime=at.toISOString().slice(11,16),endTime=new Date(+at+3600000).toISOString().slice(11,16);
+ const res=await fetch(base+'/api/schedule/appointments',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+client.token},body:JSON.stringify({proId:profile.id,date,startTime,endTime,service:'Calendar reminder isolated fixture'})});assert.equal(res.status,200);id=(await res.json()).appointment.id;
+ await page.goto(base+'/pro/login');await page.locator('#auth-email').fill('pro1@example.com');await page.locator('#auth-password').fill('pro123');await page.getByTestId('auth-submit-btn').click();await page.waitForURL(/dashboard/,{timeout:30000});
+ await page.getByRole('tab',{name:'Schedule',exact:true}).click();await page.getByTestId('schedule-calendar').waitFor({timeout:30000});
+ await page.getByTestId('view-month-btn').click();
+ if(new Date().toISOString().slice(0,7)!==date.slice(0,7))await page.getByTestId('cal-next').click();
+ const appt=page.getByTestId('month-appt-'+id);await appt.waitFor({timeout:30000});assert.equal(await page.getByTestId('reminder-item-'+id).count(),0);
+ await appt.click();const confirm=page.getByTestId('appt-detail').getByRole('button',{name:'Confirm',exact:true});
+ page.once('dialog',d=>d.dismiss());await confirm.click();assert.equal((await D.collection('appointments').findOne({id})).status,'pending');
+ page.once('dialog',d=>d.accept('not-an-offset'));await confirm.click();assert.equal((await D.collection('appointments').findOne({id})).status,'pending');
+ page.once('dialog',d=>d.accept('Z'));const changed=page.waitForResponse(r=>r.url().endsWith('/api/schedule/appointments/'+id)&&r.request().method()==='PATCH');await confirm.click();const confirmed=await changed;assert.equal(confirmed.status(),200);
+ const a=await D.collection('appointments').findOne({id});assert.equal(a.status,'confirmed');assert.equal(a.lifecycleEmailIntent.startAt.toISOString(),at.toISOString());assert.ok(a.lifecycleEmailIntent.names.includes('appointment-reminder'));
+ const projection=(await confirmed.json()).appointment;assert.equal(projection.confirmedStartAt,at.toISOString());assert.equal(projection.lifecycleEmailIntent,undefined);
+ await page.getByTestId('reminder-item-'+id).waitFor({timeout:30000});
+ const cancelled=await fetch(base+'/api/schedule/appointments/'+id,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:'Bearer '+client.token},body:JSON.stringify({status:'cancelled'})});assert.equal(cancelled.status,200);
+ const refreshed=page.waitForResponse(r=>r.url().includes('/api/schedule/appointments?'));await page.reload();await page.getByRole('tab',{name:'Schedule',exact:true}).click();await refreshed;await page.getByTestId('schedule-calendar').waitFor({timeout:30000});assert.equal(await page.getByTestId('reminder-item-'+id).count(),0);
+ console.log('PASS calendar reminder browser: pending exclusion, cancelled/invalid prompt, explicit UTC confirmation, durable reminder, sanitized timestamp and cancellation suppression');
+}finally{await browser.close();await mongo.close();}
