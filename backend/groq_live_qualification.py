@@ -30,12 +30,14 @@ def check_environment(env):
     if not re.fullmatch(r"[a-f0-9]{40}",sha): raise RuntimeError("Exact test commit required")
     return sha
 
-async def run_mock(D,sha,*,response_status=200):
+async def run_mock(D,sha,*,response_status=200,approval_receipt=None):
     if D.name!=DB: raise RuntimeError("Disposable database identity required")
     if await D.list_collection_names(): raise RuntimeError("Fresh disposable database required")
     await D["services"].insert_one(dict(TRADE))
     await D["skills"].insert_one(dict(SKILL))
     await D[COLLECTION].create_index([("scope",1),("day",1)],name="ai_usage_scope_day_review")
+    if approval_receipt is not None and (approval_receipt.get("commit")!=sha or approval_receipt.get("fixtureHash")!=FIXTURE_HASH or approval_receipt.get("maxAttempts")!=1):
+        raise RuntimeError("Mock approval receipt mismatch")
     calls=0
     async def handler(req):
         nonlocal calls
