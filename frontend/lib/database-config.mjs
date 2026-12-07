@@ -72,3 +72,15 @@ export function connectionPool(makeClient){
  async close(){if(pending)await pending.catch(()=>{});await client?.close();client=null;pending=null;configuration=null;}
  };
 }
+
+// Only explicit disposable confirmation may infer isolated mode; managed use never infers a target.
+export function runtimeDatabaseConfig(env=process.env){
+ const explicit={...env,APP_ENV:env.APP_ENV||(env.CONFIRM_ISOLATED_STAGING==='true'?'isolated':undefined)};
+ const c=databaseConfig(explicit);
+ if(c.mode==='staging'){
+  const hash=expectedManifestHash(c);
+  if(env.DB_EXPECTED_MANIFEST_HASH!==hash)throw Error('Expected staging manifest hash must match this release');
+  return {...c,expectedManifestHash:hash};
+ }
+ return c;
+}

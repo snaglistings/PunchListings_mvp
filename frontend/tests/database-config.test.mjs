@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {databaseConfig,verifyIdentity,verifyReadiness,connectionPool,expectedManifestHash} from '../lib/database-config.mjs';
+import {databaseConfig,verifyIdentity,verifyReadiness,connectionPool,expectedManifestHash,runtimeDatabaseConfig} from '../lib/database-config.mjs';
 import {buildEnvironment} from '../lib/build-safety.mjs';
 import {claimEmptyDemoDatabase} from '../lib/seed-safety.mjs';
 import {STAGING_PROVISIONING_ID,STAGING_READINESS_CLAIM_ID,STAGING_READINESS_VERSION} from '../lib/staging-schema.mjs';
@@ -57,3 +57,5 @@ test('build child cannot inherit actual database URI',()=>{
 test('seed rejects managed database before any access',async()=>{
  await assert.rejects(claimEmptyDemoDatabase({databaseName:'punchlistings_staging',listCollections(){throw Error('unexpected access')}},cases[0].env),/disposable/);
 });
+
+test('managed runtime requires exact release digest, not a syntactically valid substitute',()=>{const env=cases[0].env,c=databaseConfig(env),hash=expectedManifestHash(c);assert.throws(()=>runtimeDatabaseConfig(env),/manifest hash/);assert.throws(()=>runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:'0'.repeat(64)}),/manifest hash/);assert.equal(runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:hash}).expectedManifestHash,hash);});

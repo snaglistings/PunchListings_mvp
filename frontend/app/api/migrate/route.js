@@ -691,6 +691,7 @@ export async function POST(req) {
     const D = await db();
     const user = await getUserFromRequest(req, D);
     if (!user || user.role !== 'admin') return json({ error: 'admin only' }, 403);
+    if(['staging','production'].includes(process.env.APP_ENV))return json({error:'Managed migrations require a separately approved migration procedure'},409);
     const results = await runMigrations(D);
     return json({ ok: true, results });
   } catch (err) {
