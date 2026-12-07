@@ -46,6 +46,10 @@ export default function PostJobPage() {
   const [aiLoading, setAiLoading] = useState(false);
   const [services, setServices] = useState([]);
   const [selectedSvcId, setSelectedSvcId] = useState('');
+  const [skillIds, setSkillIds] = useState([]);
+  const [skills, setSkills] = useState([]);
+  const [skillsReady, setSkillsReady] = useState(false);
+  const [aiConsent, setAiConsent] = useState(false);
   const [budget, setBudget]     = useState('');
   const [timing, setTiming]     = useState('Flexible');
   const [details, setDetails]   = useState('');
@@ -71,66 +75,39 @@ export default function PostJobPage() {
     setProgress(Math.round(((idx + 1) / STEPS.length) * 100));
   }, [step]);
 
-  // Retry service match when services load (fixes race condition with AI classify)
   useEffect(() => {
-    if (!aiResult || services.length === 0 || selectedSvcId) return;
-    const svc = services.find(s =>
-      s.slug === aiResult.industry || s.id === aiResult.industry ||
-      s.name?.toLowerCase() === (aiResult.industry || '').toLowerCase()
-    );
-    if (svc) setSelectedSvcId(svc.id);
-  }, [services, aiResult]);
+    const controller = new AbortController();
+    setSkills([]); setSkillsReady(false);
+    if (!selectedSvcId) return () => controller.abort();
+    fetch('/api/skills?serviceId='+encodeURIComponent(selectedSvcId), {signal:controller.signal})
+      .then(r => {if(!r.ok) throw Error('Skills unavailable'); return r.json();})
+      .then(rows => {if(controller.signal.aborted || !Array.isArray(rows)) return; setSkills(rows); setSkillsReady(true); setSkillIds(prev=>prev.filter(id=>rows.some(s=>s.id===id)));})
+      .catch(()=>{});
+    return () => controller.abort();
+  },[selectedSvcId]);
 
+  const manual = () => {
+    setAiResult({details:description,followUp:null,_manual:true});
+    setSelectedSvcId(''); setSkillIds([]); setDetails(description); setStep('classify');
+  };
   const classify = async () => {
-    if (!description.trim()) { toast.error('Please describe your job first'); return; }
+    if (!description.trim() || aiLoading || !aiConsent) return;
     setAiLoading(true);
     try {
-      const res = await fetch('/api/classify-job', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ description }),
-      });
-      const data = await res.json();
-      if (res.status === 401) {
-        toast.error('Sign in to use AI classification, or fill in the details below manually.');
-        setAiResult({ details: description, followUp: null, _manual: true });
-        setDetails(description);
-        setBudget('$200-$500');
-        setTiming('Flexible');
-        setStep('classify');
-        return;
-      }
-      if (!res.ok || data.error) throw new Error(data.error || 'Classification failed');
-      setAiResult(data);
-
-      // Try to match service immediately; useEffect retries if services not loaded yet
-      const svcList = services.length > 0 ? services
-        : await fetch('/api/services').then(r => r.json()).catch(() => []);
-      const svc = (Array.isArray(svcList) ? svcList : []).find(
-        s => s.slug === data.industry || s.id === data.industry ||
-          s.name?.toLowerCase() === (data.industry || '').toLowerCase()
-      );
-      if (svc) setSelectedSvcId(svc.id);
-      setBudget(data.budget || '$200-$500');
-      setTiming(data.timing || 'Flexible');
-      setDetails(data.details || description);
-      setStep('classify');
-    } catch (e) {
-      const msg = e.message || '';
-      toast.error(msg || 'AI classification is unavailable. Fill in the details below manually.');
-      // Fall through to manual review so the user isn't stuck on the describe step.
-      setAiResult({ details: description, followUp: null, _manual: true });
-      setDetails(description);
-      if (!budget) setBudget('$200-$500');
-      if (!timing) setTiming('Flexible');
-      setStep('classify');
-    } finally {
-      setAiLoading(false);
-    }
+      const res=await fetch('/api/classify-job',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({description,consent:true})});
+      const data=await res.json();
+      if(!res.ok || !data.ok) throw Error(data.error || 'Classification unavailable');
+      const list=services.length?services:await fetch('/api/services').then(r=>r.json());
+      const svc=Array.isArray(list)&&list.find(s=>s.id===data.tradeId);
+      if(!svc) throw Error('Select a trade manually');
+      setServices(list); setAiResult({...data,details:description}); setSelectedSvcId(svc.id); setSkillIds(data.requiredSkillIds||[]);
+      setTiming(data.timing||'Flexible'); setDetails(description); setStep('classify');
+    } catch(e){toast.error(e.message||'AI unavailable');manual();}
+    finally{setAiLoading(false);}
   };
 
   const submitLead = async () => {
-    if (!form.name || !form.email || !form.phone || !form.zip || !selectedSvcId) {
+    if (!form.name || !form.email || !form.phone || !form.zip || !selectedSvcId || !skillsReady) {
       toast.error('Please fill in all required fields'); return;
     }
     if (!form.consent) { toast.error('Please agree to be contacted'); return; }
@@ -144,6 +121,8 @@ export default function PostJobPage() {
           body: JSON.stringify({
             ...form,
             serviceId: selectedSvcId,
+            tradeId: selectedSvcId,
+            requiredSkillIds: skillIds,
             serviceSlug: svc?.slug,
             details,
             budget,
@@ -218,11 +197,12 @@ export default function PostJobPage() {
                 <p className="text-xs text-muted-foreground mt-1.5">Press Ctrl+Enter to classify &middot; The more detail, the better the match</p>
               </div>
 
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={aiConsent} onCheckedChange={v=>setAiConsent(v===true)} data-testid="groq-consent"/> Send a job description to Groq for suggestions. Do not include names, addresses, contact details, passwords or other private information.</label>
               <div className="flex items-center gap-2 pt-1">
                 <Button
                   data-testid="classify-btn"
                   onClick={classify}
-                  disabled={aiLoading || !description.trim()}
+                  disabled={aiLoading || !description.trim() || !aiConsent}
                   className="btn-primary flex-1 h-11 text-base font-semibold"
                 >
                   {aiLoading
@@ -230,6 +210,7 @@ export default function PostJobPage() {
                     : <><Wand2 className="h-4 w-4 mr-2" />Classify with AI <ArrowRight className="h-4 w-4 ml-1" /></>
                   }
                 </Button>
+                <Button variant="outline" onClick={manual} disabled={aiLoading || !description.trim()} data-testid="manual-classify-btn">Enter manually</Button>
               </div>
             </Card>
 
@@ -291,8 +272,8 @@ export default function PostJobPage() {
             {/* Editable fields */}
             <Card className="p-5 card-soft space-y-4">
               <div>
-                <Label className="font-semibold mb-1.5 block">Service industry</Label>
-                <Select value={selectedSvcId} onValueChange={setSelectedSvcId}>
+                <Label className="font-semibold mb-1.5 block">Trade</Label>
+                <Select value={selectedSvcId} onValueChange={v=>{setSelectedSvcId(v);setSkillIds([]);}}>
                   <SelectTrigger data-testid="classify-service-select">
                     <SelectValue placeholder="Select a service" />
                   </SelectTrigger>
@@ -302,9 +283,10 @@ export default function PostJobPage() {
                 </Select>
               </div>
 
+              {selectedSvcId && <div><Label className="font-semibold mb-1.5 block">Required skills (review and confirm)</Label>{!skillsReady ? <p className="text-sm text-muted-foreground">Skills unavailable or loading.</p> : skills.map(s=><label key={s.id} className="flex items-center gap-2 text-sm py-1"><Checkbox checked={skillIds.includes(s.id)} onCheckedChange={v=>setSkillIds(prev=>v===true?[...new Set([...prev,s.id])]:prev.filter(id=>id!==s.id))}/>{s.name}</label>)}</div>}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label className="font-semibold mb-1.5 block">Budget estimate</Label>
+                  <Label className="font-semibold mb-1.5 block">Your budget (optional)</Label>
                   <Select value={budget} onValueChange={setBudget}>
                     <SelectTrigger data-testid="classify-budget-select"><SelectValue /></SelectTrigger>
                     <SelectContent>{BUDGETS.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
@@ -329,7 +311,7 @@ export default function PostJobPage() {
               <Button variant="outline" onClick={() => setStep('describe')} className="flex-1" data-testid="back-to-describe-btn">
                 <ArrowLeft className="h-4 w-4 mr-1.5" />Back
               </Button>
-              <Button onClick={() => setStep('contact')} disabled={!selectedSvcId} className="btn-primary flex-1 h-11 font-semibold" data-testid="next-to-contact-btn">
+              <Button onClick={() => setStep('contact')} disabled={!selectedSvcId || !skillsReady} className="btn-primary flex-1 h-11 font-semibold" data-testid="next-to-contact-btn">
                 Continue <ArrowRight className="h-4 w-4 ml-1.5" />
               </Button>
             </div>
