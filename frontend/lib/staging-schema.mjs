@@ -33,6 +33,7 @@ const idx = (key, options = {}) => ({ key, options });
 const idIndex = null;
 
 const appSpecs = {
+  legacy_skill_write_history: spec(['profileId','userId','createdAt'], {profileId:text,userId:text,createdAt:{bsonType:'date'}}, [idx({profileId:1,createdAt:1},{name:'legacy_skill_history_review'})]),
   // Empty, optional OAuth collections; schema source only. Provider activation remains held.
   google_oauth_states: spec([], {_id:{bsonType:'string'},expiresAt:{bsonType:'date'},purpose:text,role:text}, [
     idx({expiresAt:1},{name:'google_oauth_state_expiry',expireAfterSeconds:0}),
