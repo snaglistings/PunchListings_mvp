@@ -86,6 +86,25 @@ try {
     }
   }
 
+
+  // AI quota/evidence is provisioned empty; retained records have no TTL.
+  const usage=D.collection('ai_classification_usage');
+  assert.equal(await usage.countDocuments(),0);
+  const usageIndexes=await usage.listIndexes().toArray();
+  assert.ok(usageIndexes.some(i=>i.name==='ai_usage_scope_day_review'&&i.key.scope===1&&i.key.day===1));
+  assert.ok(usageIndexes.every(i=>i.expireAfterSeconds===undefined));
+  // Use a separate disposable database to exercise validator and retention.
+  const usageDb=client.db('policy_staging_mdb_ai_usage_ci');
+  await provisionSynthetic(usageDb,targetEnv(usageDb.databaseName));
+  const history=usageDb.collection('ai_classification_usage');
+  await history.insertOne({_id:'2000-01-01:global',day:'2000-01-01',scope:'global',attempts:1,createdAt:new Date('2000-01-01')});
+  await assert.rejects(history.insertOne({_id:'bad',day:'bad',scope:'global',attempts:-1}),e=>e.code===121);
+  await assert.rejects(history.insertOne({_id:'bad-scope',day:'2026-12-06',scope:'unknown',attempts:0}),e=>e.code===121);
+  assert.equal((await history.findOne({_id:'2000-01-01:global'})).attempts,1);
+  await assert.rejects(provisionSynthetic(usageDb,targetEnv(usageDb.databaseName)),/Pre-existing records in ai_classification_usage/);
+  assert.equal(await history.countDocuments(),1);
+  console.log('PASS AI usage schema, empty provisioning, validation, no TTL and preservation of historical evidence');
+
   // Repeat is a verified no-op; it must not duplicate fixtures or alter existing metadata.
   const beforeCounts=await counts(D);
   const repeat=await provisionSynthetic(D,env);
