@@ -18,6 +18,19 @@ jobs:
           fetch-depth: 0
       - name: Immutable overlap and account deletion inventory
         run: python3 scripts/audit-beta-overlap.py
+  supervisor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate launcher and registry portability
+        run: |
+          for script in start.sh stop.sh scripts/local-mongo.sh scripts/mongo-watchdog.sh scripts/run-policy-staging.sh; do bash -n "$script" || exit 1; done
+          python3 scripts/check-dependency-registries.py
+      - name: Isolated fake-service supervisor and diagnostic retention tests
+        run: python3 -m unittest discover -s scripts/tests -v
   groq-disposable:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
