@@ -53,7 +53,7 @@ export function extractToken(req) {
   return null;
 }
 
-export async function getSessionUser(req, db) {
+export async function getSessionUser(req, db, {includeRecordId=false}={}) {
   const token = extractToken(req);
   if (!token) return null;
   const payload = verifyToken(token);
@@ -66,7 +66,7 @@ export async function getSessionUser(req, db) {
   if((payload.role!==undefined&&payload.role!==user.role)||(payload.email!==undefined&&payload.email!==user.email))return null;
   // Invalidate sessions when tokenVersion bumps (e.g., after password reset)
   if(!validSessionVersion(payload,user)||!validSessionRecord(payload,row))return null;
-  return user;
+  return includeRecordId?{...user,_id}:user;
 }
 
 // Consent is mandatory at registration only. Session validity is independent
