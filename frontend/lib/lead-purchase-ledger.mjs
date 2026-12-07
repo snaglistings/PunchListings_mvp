@@ -1,3 +1,4 @@
+import {matchEmailIntent} from './communication-email.mjs';
 import {matchesExplicit,loadCatalog,classifyLead,validateQualifications,validateMatch} from './trade-catalog.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 const validId=x=>typeof x==='string'&&x.length>0&&x.length<=128;
@@ -131,7 +132,8 @@ export async function completeLeadPurchase(D,c){
  slot=await finalizeSlot(D,c,true,null);
  await D.collection('credits_transactions').updateOne({_id:id,purchaseAttempt:c.attempt},{$set:{revealedAt:slot.at}});
  await once(D,'notifications',id+':notice',{id:id+':notice',userId:c.userId,type:c.mode==='auto'?'lead_auto_matched':'lead_revealed',title:c.mode==='auto'?'Auto-matched lead!':'Lead contact unlocked',body:'Your lead contact purchase is recorded. View the lead in your dashboard.',link:'/pro/dashboard?tab=leads',read:false,createdAt:slot.at},['userId','type']);
- await claims.updateOne(bind(c),{$set:{state:'completed',completedAt:slot.at,guaranteeDueAt:new Date(+slot.at+delay)},$unset:{nextAttemptAt:1,lastError:1}});
+ const intent=matchEmailIntent(fresh,slot.at);
+ await claims.updateOne(bind(c),{$set:{...(intent?{communicationEmailIntent:intent}:{}),state:'completed',completedAt:slot.at,guaranteeDueAt:new Date(+slot.at+delay)},$unset:{nextAttemptAt:1,lastError:1}});
  return result(D,c);
 }
 // Server-only entry point. The caller authenticates manual purchases; automatic
@@ -159,7 +161,8 @@ export async function purchaseLead(D,profile,leadId,mode='manual'){
   if(claim?.state==='pending'||claim?.state==='completed')return completeLeadPurchase(D,claim);
   return conflict(409,'Historical purchase requires review');
  }
- const proposed={version:1,state:'pending',attempt:randomUUID(),previousAttempt:claim?.attempt??null,leadId,proId:p.id,userId:p.userId,leadRecordId:l._id,profileRecordId:p._id,cost,bonus:mode==='auto'?Math.round(cost/10):0,cap,mode,createdAt:new Date()};
+ const recipient=mode==='auto'?await single(D,'users',{id:p.userId}):null;
+ const proposed={emailMatchUserDocumentId:recipient?._id!=null&&recipient.role==='pro'?recipient._id:null,version:1,state:'pending',attempt:randomUUID(),previousAttempt:claim?.attempt??null,leadId,proId:p.id,userId:p.userId,leadRecordId:l._id,profileRecordId:p._id,cost,bonus:mode==='auto'?Math.round(cost/10):0,cap,mode,createdAt:new Date()};
  if(claim){
   if(claim.state!=='rejected')return conflict(409,'Purchase requires review');
   await claims.updateOne({_id:id,state:'rejected',attempt:claim.attempt},{$set:proposed,$unset:{completedAt:1,reason:1,nextAttemptAt:1,lastError:1}});

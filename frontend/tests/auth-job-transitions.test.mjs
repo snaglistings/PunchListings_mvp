@@ -1,4 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFile} from 'node:fs/promises';
+import * as core from '../lib/core-integrity.mjs';
+import * as schedule from '../lib/schedule-security.mjs';
+import * as lifecycle from '../lib/lifecycle-email.mjs';
 async function load(path,deps){const context=vm.createContext({Date,Response,console});const m=new vm.SourceTextModule(await readFile(new URL('../'+path,import.meta.url),'utf8'),{context});await m.link(s=>{assert.ok(deps[s],s);return new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context});});await m.evaluate();return m.namespace;}
 const response=(b,s=200)=>Response.json(b,{status:s});
 const req=body=>({json:async()=>body,headers:{get:()=>null}});
@@ -17,8 +20,10 @@ test('login and refresh deny inactive accounts without issuing credentials',asyn
  }
 });
 async function jobFixture(job,actor={id:'c1',role:'client'},conflict=false){
- const writes=[];const D={collection:n=>({findOne:async()=>n==='jobs'?job:n==='pro_profiles'?{id:'p1',userId:'u1'}:null,updateOne:async(q,u)=>{writes.push({q,u});return {matchedCount:conflict?0:1};},insertMany:async()=>{}})};
- const m=await load('app/api/jobs/[id]/route.js',{'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/core-integrity.mjs':{isAdmin:()=>false,ownedProfile:async()=>null,ownsJob:(a,j)=>a?.id===j.clientId,publicJob:x=>x,publicLead:x=>x,canSeeLead:()=>false,profilePatch:x=>x,publicProfile:x=>x},'@/lib/api-helpers':{db:async()=>D,json:response,stripPwd:x=>x},'@/lib/mongodb':{getDb:async()=>D},'@/lib/email':{sendEmail:async()=>{}},uuid:{v4:()=> 'fixture'}});
+ const writes=[],rows={jobs:[{_id:'job-doc',...job}],pro_profiles:[{_id:'profile-doc',id:'p1',userId:'u1'}],users:[{_id:'client-doc',id:'c1',role:'client'},{_id:'pro-user-doc',id:'u1',role:'pro'}]};
+ const match=(row,q)=>Object.entries(q).every(([k,v])=>k==='$or'?v.some(x=>match(row,x)):v==null?row[k]==null:v&&typeof v==='object'&&'$ne' in v?row[k]!==v.$ne:row[k]===v);
+ const D={collection:n=>({findOne:async q=>(rows[n]||[]).find(row=>match(row,q))||null,updateOne:async(q,u)=>{writes.push({q,u});return {matchedCount:conflict?0:1};},insertOne:async()=>{}})};
+ const m=await load('app/api/jobs/[id]/route.js',{'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/core-integrity.mjs':core,'@/lib/schedule-security.mjs':schedule,'@/lib/lifecycle-email.mjs':lifecycle,'@/lib/api-helpers':{db:async()=>D,json:response,stripPwd:x=>x},uuid:{v4:()=> 'fixture'}});
  return {writes,patch:body=>m.PATCH(req(body),{params:Promise.resolve({id:job.id})}),cancel:()=>m.DELETE(req({}),{params:Promise.resolve({id:job.id})})};
 }
 test('job completion and reassignment reject illegal transitions and foreign owners',async()=>{
@@ -26,6 +31,6 @@ test('job completion and reassignment reject illegal transitions and foreign own
  for(const [job,body] of [[{...base,status:'open',assignedProId:null},{status:'completed',proId:'p1'}],[base,{status:'completed',proId:'p2'}],[{...base,status:'completed'},{status:'open'}],[base,{status:'open'}]]){
  const f=await jobFixture(job);assert.equal((await f.patch(body)).status,409);assert.equal(f.writes.length,0);}
  const foreign=await jobFixture(base,{id:'c2'});assert.equal((await foreign.patch({status:'completed'})).status,403);assert.equal(foreign.writes.length,0);
- const f=await jobFixture(base);assert.equal((await f.patch({status:'completed'})).status,200);assert.equal(f.writes[0].q.status,'assigned');assert.equal(f.writes[0].q.clientId,'c1');
+ const f=await jobFixture(base);assert.equal((await f.patch({status:'completed'})).status,200);assert.equal(f.writes[0].q.status,'assigned');assert.equal(f.writes[0].q.clientId,'c1');assert.equal(f.writes[0].q._id,'job-doc');assert.deepEqual(f.writes[0].u.$set.lifecycleEmailIntent.names,['job-completed','review-request']);
  const stale=await jobFixture(base,undefined,true);assert.equal((await stale.patch({status:'completed'})).status,409);assert.equal((await stale.cancel()).status,409);
 });

@@ -50,7 +50,7 @@ export async function PATCH(req,{params}){
    const start=confirmedStartAt===undefined?null:explicitAppointmentStart(schedule.date,schedule.startTime,confirmedStartAt);
    if(confirmedStartAt!==undefined&&(!start||+start<=Date.now()))return json({error:'Provide an unambiguous future appointment time including UTC offset'},422);
    const intent=await lifecycleIntent(D,'appointments',schedule,'confirmed',upd.updatedAt,start);
-   if(intent){upd.lifecycleEmailIntent=intent;upd.lifecycleEmailPending=true;}
+   if(intent&&intent.revision!==a.lifecycleEmailIntent?.revision){upd.lifecycleEmailIntent=intent;upd.lifecycleEmailPending=true;}
   }
   const slot=status==='cancelled'&&a.slotId?await uniqueScheduleRecord(D,'schedule_slots',a.slotId):null;
   if(status==='cancelled'&&a.slotId&&(!slot||slot.proId!==a.proId||slot.appointmentId!==a.id))return json({error:'Booking identity requires reconciliation'},409);

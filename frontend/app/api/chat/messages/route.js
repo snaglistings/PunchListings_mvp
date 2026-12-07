@@ -1,3 +1,4 @@
+import {messageEmailIntent} from '@/lib/communication-email.mjs';
 import {db,json} from '@/lib/api-helpers';
 import {v4 as uuidv4} from 'uuid';
 import {broadcastToRoom} from '@/lib/chat-events';
@@ -22,6 +23,7 @@ export async function POST(req){
   }
   if(replyToId!=null&&(!validChatId(replyToId)||!await oneChatRecord(D,'chat_messages',{id:replyToId,roomId})))return json({error:'Invalid reply target'},422);
   const msg={id:uuidv4(),roomId,senderId:u.id,senderName:u.name||u.firstName||'User',senderRole:u.role,text:text?.trim()||'',replyToId:replyToId??null,attachments,notifyVia:Array.isArray(body.notifyVia)?body.notifyVia.filter(x=>['email','sms','push'].includes(x)):[],readBy:[u.id],createdAt:new Date()};
+  const intent=messageEmailIntent(room,u,other,msg.createdAt);if(intent)msg.communicationEmailIntent=intent;
   const changed=await D.collection('chat_rooms').updateOne(roomFilter(room),{$set:{lastMessage:(msg.text||'Attachment').slice(0,100),lastMessageAt:msg.createdAt}});
   if(changed.matchedCount!==1)return json({error:'Room changed; retry'},409);
   await D.collection('chat_messages').insertOne(msg);

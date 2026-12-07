@@ -23,4 +23,4 @@ export async function chatLeadPair(D,leadId,u,other){
  return !!await ownedProfile(D,pro,pro.id);
 }
 export const chatPublicAccount=u=>u?pick(u,['id','name','firstName','lastName','role','avatarUrl','profileImage']):null;
-export function publicChatMessage(m){const {_id,password,attachment,attachments,...rest}=m;return {...rest,attachments:Array.isArray(attachments)?attachments:attachment?[attachment]:[]};}
+export function publicChatMessage(m){const {_id,password,attachment,attachments,communicationEmailIntent,communicationEmailRecordedAt,communicationEmailNextAt,communicationEmailError,...rest}=m;return {...rest,attachments:Array.isArray(attachments)?attachments:attachment?[attachment]:[]};}
