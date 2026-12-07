@@ -1,0 +1,31 @@
+name: Cumulative marketplace qualification
+on:
+  push:
+    branches: [release/cumulative-marketplace-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-marketplace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['42491:27017']
+    env:
+      DB_NAME: policy_staging_trade_ci
+      MONGO_URL: mongodb://127.0.0.1:42491/policy_staging_trade_ci
+      CONFIRM_ISOLATED_STAGING: 'true'
+      RESEND_API_KEY: ''
+      STRIPE_SECRET_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-vm-modules --test frontend/tests/trade-catalog.test.mjs frontend/tests/core-integrity.test.mjs frontend/tests/core-endpoints.test.mjs
+      - run: npm --prefix frontend ci --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - run: node frontend/tests/trade-migration-isolated.mjs

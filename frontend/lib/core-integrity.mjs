@@ -20,7 +20,7 @@ export const profilePatch=b=>{
 };
 export const publicProfile=p=>({...pick(professionalVerification(p),['id','businessName','ownerName','bio','description','city','state','zip','services','rating','reviewCount','yearsExperience','profileImage','avatar','logo','avatarUrl',...(['verifiedEmail','verifiedPhone'].filter(k=>Object.hasOwn(p,k))),'industryId','skillIds','hourlyRate']),portfolio:(Array.isArray(p.portfolio)?p.portfolio:[]).filter(v=>typeof v==='string'&&/^https:\/\//i.test(v))});
 export const publicJob=j=>pick(j,['id','title','skills','zip','budget','timing','status','createdAt','leadId']);
-export const publicLead=l=>pick(l,['id','zip','serviceId','serviceSlug','budget','preferredDate','status','createdAt','expiresAt','creditCost','basePrice','priceReason','leadType','isGuaranteed']);
+export const publicLead=l=>pick(l,['id','zip','serviceId','serviceSlug','tradeId','requiredSkillIds','budget','preferredDate','status','createdAt','expiresAt','creditCost','basePrice','priceReason','leadType','isGuaranteed']);
 export const canSeeLead=(u,l,p)=>isAdmin(u)||ownsJob(u,l)||(ownsPro(u,p)&&Array.isArray(l.revealedBy)&&l.revealedBy.includes(p.id));
 const profileIdentifier=v=>typeof v==='string'&&v.length<=255&&v.trim().length>0;
 // Profile ID and legacy user-ID aliases must resolve to one BSON document.

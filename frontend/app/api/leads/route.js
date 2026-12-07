@@ -1,3 +1,4 @@
+import {loadCatalog,classifyLead,matchesExplicit,CatalogError,validCost} from '@/lib/trade-catalog.mjs';
 import {purchaseLead,safeLead,leadCap} from '@/lib/lead-purchase-ledger.mjs';
 import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {isAdmin,ownedProfile,ownsJob,publicLead,canSeeLead} from '@/lib/core-integrity.mjs';
@@ -71,10 +72,14 @@ export async function POST(req) {
     const body = await req.json();
     const D = await db();
     const actor=await actorFrom(req,D);
-    if(actor&&actor.role!=='client')return json({error:'forbidden'},403);
-    const services = await D.collection('services').find({}).toArray();
-    const svc = services.find(s => s.id === body.serviceId || s.slug === body.serviceSlug);
-    const serviceSlug = body.serviceSlug || svc?.slug || null;
+    if(actor&&actor.role!=='client'&&!isAdmin(actor))return json({error:'forbidden'},403);
+    const admin=isAdmin(actor);
+    if(!admin&&Object.hasOwn(body,'creditCost'))return json({error:'Administrator price required'},403);
+    if(admin&&!validCost(body.creditCost))return json({error:'Select a positive whole-number lead price'},422);
+    const catalog=await loadCatalog(D),classification=classifyLead(body,catalog),svc=catalog.trade(classification.tradeId),serviceSlug=svc.slug;
+    const homeowner=admin&&body.clientId?await D.collection('users').find({id:body.clientId}).limit(2).toArray():[];
+    if(admin&&body.clientId&&(homeowner.length!==1||homeowner[0].role!=='client'||homeowner[0].email?.toLowerCase()!==String(body.email??'').toLowerCase()))return json({error:'Customer account does not match lead'},422);
+    const clientId=admin?(homeowner[0]?.id??null):(actor?.id??null);
 
     const z = body.zip && ZIPS[body.zip] ? ZIPS[body.zip] : ATLANTA_CENTER;
     // Enhanced geocoding: try Nominatim first, fall back to ZIP table
@@ -85,68 +90,44 @@ export async function POST(req) {
     const baseCost = settings?.leadCost ?? 5;
 
     // Risk-based pricing snapshot at creation time
-    const pricing = await computeServicePricing(D, serviceSlug, body.zip);
+    const pricing = await computeServicePricing(D, serviceSlug, body.zip,classification.requiredSkillIds,admin?body.creditCost:null);
     const expiresAt = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
     const lead = {
       id: leadId, name: body.name, email: body.email, phone: body.phone,
       zip: body.zip, address: body.address || '',
       lat: geo.lat, lng: geo.lng,
-      serviceId: body.serviceId || null, serviceSlug,
+      ...classification,
       details: body.details || '', budget: body.budget || '',
       preferredDate: body.preferredDate ? new Date(body.preferredDate) : null,
-      consent: !!body.consent,
+      consent: admin?false:!!body.consent,
       photos: Array.isArray(body.photos) ? body.photos.slice(0, 3) : [],
-      status: 'active', revealedBy: [], assignedProId: null,
+      status: admin?'draft':'active', revealedBy: [], assignedProId: null,
       autoMatched: false,
       // Risk-based pricing snapshot
       creditCost: pricing.adjustedCost,
       basePrice:  pricing.baseCost,
       priceReason: pricing.reason,
+      pricing:{baseCreditCost:pricing.baseCost,finalCreditCost:pricing.adjustedCost,ruleId:pricing.ruleId,ruleRevision:pricing.ruleRevision,source:admin?'administrator-lead':pricing.reason},
+      createdBy:actor?.id??null,
       // AI-ready smart matching fields (set by AI/enrichment pipeline later)
       intentScore: null,
       verifiedEmail: false,
       verifiedPhone: false,
       isExclusive: false,
       expiresAt,
-      clientId: actor?.id || null,
+      clientId,
       createdAt: new Date()
     };
     await D.collection('leads').insertOne(lead);
+    if(admin)return json({ok:true,lead:safeLead(lead)},201);
 
     // Trigger initial scoring asynchronously — sets leadType/intentScore/hps
     getQueue('lead:score').add({ leadId }).catch(() => {});
 
     let autoPro = null;
 
-    const autoQuery = {
-      'autoMatch.enabled': true,
-      ...(serviceSlug ? { services: serviceSlug } : {}),
-    };
-    const candidates = await D.collection('pro_profiles').find(autoQuery).toArray();
-
-    const eligible = candidates
-      .map(p => ({
-        pro: p,
-        miles: milesBetween({ lat: p.lat, lng: p.lng }, { lat: lead.lat, lng: lead.lng }),
-      }))
-      .filter(({ pro, miles }) => {
-        const am = pro.autoMatch || {};
-        const radius = Number(am.radiusMiles || 0);
-        const maxCost = Number(am.maxCreditCost || pricing.adjustedCost);
-        // Match if the lead's service slug appears in the pro's auto-match
-        // service list (or list is empty/absent → "match any service").
-        const servicesList = Array.isArray(am.services) && am.services.length
-          ? am.services
-          : (Array.isArray(am.skills) ? am.skills : []); // legacy fallback (pre-migration)
-        const servicesOk = servicesList.length === 0
-          || (serviceSlug && servicesList.includes(serviceSlug));
-        return radius > 0
-          && miles <= radius
-          && servicesOk
-          && pricing.adjustedCost <= maxCost
-          && (pro.credits || 0) >= pricing.adjustedCost;
-      })
-      .sort((a, b) => (b.pro.rating || 0) - (a.pro.rating || 0)); // highest-rated first
+    const candidates=await D.collection('pro_profiles').find({'autoMatch.enabled':true,'qualifications.tradeId':classification.tradeId,taxonomyVersion:1}).toArray();
+    const eligible=candidates.filter(p=>matchesExplicit(p,lead,pricing.adjustedCost)&&Number.isSafeInteger(p.credits)&&p.credits>=pricing.adjustedCost).map(pro=>({pro})).sort((a,b)=>(b.pro.rating||0)-(a.pro.rating||0));
 
     if(eligible.length>0){
       // Both manual and automatic purchases use the same durable accounting.
@@ -157,7 +138,7 @@ export async function POST(req) {
     }
 
     // ── Standard pool notifications (for non-auto-matched pros) ──────
-    const poolQuery = serviceSlug ? { services: serviceSlug } : {};
+    const poolQuery = {$or:[{'qualifications.tradeId':classification.tradeId},{taxonomyVersion:{$ne:1},services:serviceSlug}]};
     if (autoPro) poolQuery.id = { $ne: autoPro.id };
     const matchingPros = await D.collection('pro_profiles').find(poolQuery).limit(20).toArray();
     const notifDocs = matchingPros.map(p => ({
@@ -295,6 +276,6 @@ export async function POST(req) {
       autoMatchedPro: autoPro ? { id: autoPro.id, businessName: autoPro.businessName, rating: autoPro.rating } : null,
     });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: err instanceof CatalogError?err.message:'Lead creation unavailable' },err instanceof CatalogError?422:503);
   }
 }

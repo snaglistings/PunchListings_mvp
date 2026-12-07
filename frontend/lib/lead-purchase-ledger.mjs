@@ -1,3 +1,4 @@
+import {matchesExplicit,loadCatalog,classifyLead,validateQualifications,validateMatch} from './trade-catalog.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 const validId=x=>typeof x==='string'&&x.length>0&&x.length<=128;
 const key=(l,p)=>createHash('sha256').update(JSON.stringify([l,p])).digest('hex');
@@ -17,16 +18,15 @@ async function once(D,name,id,doc,fields){
 function available(lead,now){
  return active.includes(lead.status)&&(!lead.expiresAt||(Number.isFinite(+new Date(lead.expiresAt))&&+new Date(lead.expiresAt)>+now));
 }
-function matchesAuto(p,l,cost){
- const a=p.autoMatch||{},radius=Number(a.radiusMiles||0),max=a.maxCreditCost??cost;
- const services=Array.isArray(a.services)&&a.services.length?a.services:Array.isArray(a.skills)?a.skills:[];
- const coordinates=[p.lat,p.lng,l.lat,l.lng];
- if(a.enabled!==true||!Number.isFinite(radius)||radius<=0||!Number.isFinite(max)||cost>max||!coordinates.every(Number.isFinite)||Math.abs(p.lat)>90||Math.abs(l.lat)>90||Math.abs(p.lng)>180||Math.abs(l.lng)>180)return false;
- if(l.serviceSlug&&(!Array.isArray(p.services)||!p.services.includes(l.serviceSlug)))return false;
- if(services.length&&!services.includes(l.serviceSlug))return false;
- const r=Math.PI/180,dy=(l.lat-p.lat)*r,dx=(l.lng-p.lng)*r;
- const h=Math.sin(dy/2)**2+Math.cos(p.lat*r)*Math.cos(l.lat*r)*Math.sin(dx/2)**2;
- return 3958.8*2*Math.asin(Math.min(1,Math.sqrt(h)))<=radius;
+async function matchesAuto(D,p,l,cost){
+ try{
+  const user=await single(D,'users',{id:p.userId});
+  if(!user||user.role!=='pro'||(user.status!=null&&user.status!=='active'))return false;
+  const catalog=await loadCatalog(D);
+  const cls=classifyLead(l,catalog),q=validateQualifications(p.qualifications,catalog);
+  validateMatch(p.autoMatch,q,catalog);
+  return matchesExplicit(p,{...l,...cls},cost);
+ }catch{return false}
 }
 function leadState(l){
  const buyers=l.revealedBy??[],slots=l.leadPurchaseSlots??{};
@@ -72,9 +72,9 @@ async function debit(D,c){
   if(slot?.attempt!==c.attempt||slot.state!=='held')throw Error('Reservation no longer held');
   const valid=Number.isSafeInteger(p.credits)&&p.credits>=0;
   if(!valid)throw Error('Invalid credit balance requires review');
-  const autoOk=c.mode!=='auto'||matchesAuto(p,l,c.cost),accepted=p.credits>=c.cost&&autoOk;
+  const autoOk=c.mode!=='auto'||await matchesAuto(D,p,l,c.cost),accepted=p.credits>=c.cost&&autoOk;
   const marker={claimId:c._id,cost:c.cost,bonus:c.bonus,state:accepted?'accepted':'rejected',reason:accepted?null:autoOk?'insufficient':'auto_preference_changed',before:p.credits,after:p.credits-(accepted?c.cost-c.bonus:0),at:new Date()};
-  const autoGuard=c.mode==='auto'?{autoMatch:p.autoMatch??{$exists:false},services:p.services??{$exists:false},lat:p.lat??{$exists:false},lng:p.lng??{$exists:false}}:{};
+  const autoGuard=c.mode==='auto'?{autoMatch:p.autoMatch??{$exists:false},qualifications:p.qualifications??{$exists:false},taxonomyVersion:p.taxonomyVersion??{$exists:false},lat:p.lat??{$exists:false},lng:p.lng??{$exists:false}}:{};
   const r=await pcol.updateOne({...profileQuery(c),credits:p.credits,[path]:{$exists:false},...autoGuard},{$set:{[path]:marker},...(accepted?{$inc:{credits:-(c.cost-c.bonus)}}:{})});
   if(r.modifiedCount===1)return marker;
  }
@@ -139,7 +139,7 @@ export async function completeLeadPurchase(D,c){
 export async function purchaseLead(D,profile,leadId,mode='manual'){
  if(!validId(profile?.id)||!validId(profile?.userId)||!validId(leadId)||!['manual','auto'].includes(mode))return conflict(400,'Invalid purchase');
  const p=await single(D,'pro_profiles',{id:profile.id}),l=await single(D,'leads',{id:leadId});
- if(!p||p.userId!==profile.userId||!l)return conflict(404,'Purchase account or lead not found');
+ if(!p||p.userId!==profile.userId||!l||(profile._id!=null&&String(profile._id)!==String(p._id)))return conflict(404,'Purchase account or lead not found');
  const id=key(leadId,p.id),claims=D.collection('lead_purchase_claims');
  let claim=await claims.findOne({_id:id});
  if(claim&&claim.userId!==p.userId)return conflict(409,'Purchase ownership requires review');
@@ -153,7 +153,7 @@ export async function purchaseLead(D,profile,leadId,mode='manual'){
  const cost=l.creditCost??svc?.creditCost??settings?.leadCost??5;
  if(!Number.isSafeInteger(cost)||cost<=0||cost>100000)return conflict(409,'Invalid lead price; review required');
  if(!Number.isSafeInteger(p.credits)||p.credits<cost)return conflict(402,'Not enough whole-number credits');
- if(mode==='auto'&&!matchesAuto(p,l,cost))return conflict(409,'Automatic match preference changed');
+ if(mode==='auto'&&!await matchesAuto(D,p,l,cost))return conflict(409,'Automatic match preference changed');
  if(await D.collection('credits_transactions').findOne({leadId,proId:p.id,type:{$in:['reveal','auto_reveal']}})){
   claim=await claims.findOne({_id:id});
   if(claim?.state==='pending'||claim?.state==='completed')return completeLeadPurchase(D,claim);
