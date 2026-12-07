@@ -34,10 +34,21 @@ export function normalizeReviews(rows){
       time_relative:typeof r.relative_time_description==='string'?r.relative_time_description.slice(0,100):''};
   });
 }
-export async function fetchPlacesReviews(placeId,{env=process.env,fetchImpl=globalThis.fetch}={}){
+// Location fixture is intentionally offline; no live lookup contract is qualified.
+export function mockPlacesLocation(query,env=process.env){
+  if(placesConfig(env).mode!=='mock')fail('PLACES_LOCATION_NOT_QUALIFIED');
+  if(typeof query!=='string'||!query.trim()||query.length>256)fail('PLACES_INVALID_QUERY',400);
+  return {mocked:true,places:[{id:'synthetic-place-001',name:'Synthetic fixture business',address:'Synthetic test address',latitude:0,longitude:0}]};
+}
+export async function fetchPlacesReviews(placeId,{env=process.env,fetchImpl=globalThis.fetch,reserveAttempt}={}){
   const id=validatePlaceId(placeId);
   const cfg=placesConfig(env);
   if(cfg.mode==='mock')return {mocked:true,reviews:normalizeReviews([{author_name:'Synthetic test reviewer',rating:4,text:'Synthetic fixture; not a customer review.'}])};
+  // A live-capable caller must reserve an approved attempt before constructing transport.
+  // The existing persistent review import route is held separately pending terms and ownership review.
+  if(typeof reserveAttempt!=='function')fail('PLACES_USAGE_UNQUALIFIED');
+  try{if(await reserveAttempt()!==true)fail('PLACES_QUOTA_EXHAUSTED',429);}
+  catch(error){if(error instanceof PlacesError)throw error;fail('PLACES_USAGE_UNQUALIFIED');}
   const url=new URL('https://maps.googleapis.com/maps/api/place/details/json');
   url.searchParams.set('place_id',id);
   url.searchParams.set('fields','reviews');
