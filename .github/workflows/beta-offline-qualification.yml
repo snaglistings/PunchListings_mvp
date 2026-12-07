@@ -253,6 +253,72 @@ jobs:
           name: npm-remediation-preview
           path: frontend/package-lock.json
           retention-days: 7
+  python-dependency-preview:
+    if: contains(github.event.head_commit.message, '[dependency-remediation]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve driver and web framework remediation separately from committed dependencies
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          source=Path('backend/requirements.txt').read_text()
+          replacements={'pymongo':'pymongo==4.18.3','motor':'motor>=3.7.1,<4','fastapi':'fastapi>=0.110.1'}
+          lines=[]
+          for line in source.splitlines():
+              name=re.match(r'^([A-Za-z0-9_-]+)',line)
+              lines.append(replacements.get(name.group(1),line) if name else line)
+          lines.append('starlette>=1.3.1')
+          Path('/tmp/pl-preview-requirements.txt').write_text('\n'.join(lines)+'\n')
+          PY
+          python -m venv /tmp/pl-python-preview
+          /tmp/pl-python-preview/bin/python -m pip install --index-url https://pypi.org/simple -r /tmp/pl-preview-requirements.txt
+          /tmp/pl-python-preview/bin/python -m pip check
+          /tmp/pl-python-preview/bin/python -m pip freeze > /tmp/pl-python-preview-resolved.txt
+          /tmp/pl-python-preview/bin/python -c 'import pymongo,motor.motor_asyncio,fastapi,starlette; print("PYTHON_PREVIEW_IMPORTS",pymongo.version,fastapi.__version__,starlette.__version__)'
+          git diff --exit-code -- backend/requirements.txt pyproject.toml uv.lock
+      - name: Verify isolated native policy and proxy behavior
+        run: |
+          env -i PATH="$PATH" HOME="$HOME" PYTHONPATH=backend CONFIRM_ISOLATED_STAGING=true DB_NAME=policy_staging_dependency_preview MONGO_URL=mongodb://127.0.0.1:42491/policy_staging_dependency_preview /tmp/pl-python-preview/bin/python -m pytest -q backend/tests/test_policy_access.py backend/tests/test_proxy_transport.py backend/tests/test_database_config.py
+      - name: Start disposable Mongo for driver verification
+        run: |
+          docker run -d --rm --name pl-python-dependency-preview --network host mongo:7.0 mongod --bind_ip 127.0.0.1 --port 27017
+          for attempt in $(seq 1 45); do
+            if docker exec pl-python-dependency-preview mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -qx 1; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Real mock-provider Mongo tests on proposed driver
+        run: env -i PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS=true GITHUB_SHA="$GITHUB_SHA" GROQ_TEST_MONGO=true GROQ_TEST_MONGO_URI=mongodb://127.0.0.1:27017 GROQ_ENABLED=false GROQ_LIVE_APPROVED=false /tmp/pl-python-preview/bin/python -m pytest -q backend/tests/test_groq_classification.py backend/tests/test_groq_live_qualification.py backend/tests/test_groq_budget.py
+      - name: Audit proposed resolved Python dependencies
+        run: |
+          python -m venv /tmp/pl-preview-audit-tool
+          /tmp/pl-preview-audit-tool/bin/python -m pip install --index-url https://pypi.org/simple pip-audit
+          set +e
+          /tmp/pl-preview-audit-tool/bin/pip-audit -r /tmp/pl-python-preview-resolved.txt --no-deps --disable-pip -f json -o /tmp/pl-python-preview-audit.json
+          rc=$?
+          set -e
+          test "$rc" -le 1
+          python -c 'import json; r=json.load(open("/tmp/pl-python-preview-audit.json")); rows=r["dependencies"]; assert not any(x.get("skip_reason") for x in rows); print("PYTHON_PREVIEW_RESIDUAL "+json.dumps([{"package":x["name"],"id":v["id"]} for x in rows for v in x.get("vulns",[])]))'
+      - name: Retain preview resolution and remove disposable container
+        if: always()
+        run: docker rm -f pl-python-dependency-preview || true
+      - name: Retain resolved preview for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-remediation-preview
+          path: |
+            /tmp/pl-preview-requirements.txt
+            /tmp/pl-python-preview-resolved.txt
+          retention-days: 7
   replica:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
