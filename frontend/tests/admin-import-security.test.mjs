@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 async function fixture(role='admin',existing=null){
  const writes=[];let sequence=0;
- const D={collection:name=>({findOne:async q=>name==='users'&&q.email===existing?.email?existing:null,insertOne:async d=>writes.push({name,d})})};
+ const D={collection:name=>({findOne:async q=>name==='users'&&existing&&((q.email?.$regex&&new RegExp(q.email.$regex,q.email.$options).test(existing.email))||q.email===existing.email)?existing:null,insertOne:async d=>writes.push({name,d})})};
  const context=vm.createContext({Date,Response,Buffer});
  const deps={'@/lib/api-helpers':{db:async()=>D,json:(b,s=200)=>Response.json(b,{status:s}),stripPwd:x=>x},'@/lib/jwt':{getUserFromRequest:async()=>({id:'staff',role})},'@/lib/audit':{logAudit:async()=>{},ipFromReq:()=>''},bcryptjs:{default:{hash:async()=>'fixture-hash'}},uuid:{v4:()=>String(++sequence)}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/admin/users/import/route.js',import.meta.url),'utf8'),{context});
