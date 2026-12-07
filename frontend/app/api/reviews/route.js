@@ -1,3 +1,4 @@
+import {sameAccountRecordId} from '@/lib/session-record-binding.mjs';
 import {uniqueProfile} from '@/lib/core-integrity.mjs';
 import {db,json} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
@@ -34,7 +35,7 @@ export async function POST(req){
   if(!pro||pro.id!==proId)return json({error:'Professional not found'},404);
   const candidate=await D.collection('jobs').findOne({clientId:actor.id,assignedProId:proId,status:'completed'});
   const completed=await uniqueScheduleRecord(D,'jobs',candidate?.id);
-  if(!completed||String(completed._id)!==String(candidate._id)||completed.clientId!==actor.id||completed.assignedProId!==proId||completed.status!=='completed')return json({error:'A completed job with this professional is required'},403);
+  if(!completed||!sameAccountRecordId(completed._id,candidate._id)||completed.clientId!==actor.id||completed.assignedProId!==proId||completed.status!=='completed')return json({error:'A completed job with this professional is required'},403);
   const reviews=D.collection('reviews');
   if(await reviews.findOne({proId,authorId:actor.id}))return json({error:'Already reviewed this pro'},409);
   // Stable unique Mongo _id prevents simultaneous requests from creating duplicates.
