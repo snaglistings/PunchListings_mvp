@@ -2,7 +2,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {googleOidcConfig,createOidcChallenge,googleAuthorizationUrl,exchangeGoogleCode} from './google-oidc.mjs';
 import {assertGoogleAuthIndexes} from './google-auth-schema.mjs';
-import {reserveOAuthStart,readOAuthCookie,oauthCookie} from './google-oauth-state.mjs';
+import {reserveOAuthStart,reserveOAuthCallback,readOAuthJson,readOAuthCookie,oauthCookie} from './google-oauth-state.mjs';
 import {googleRegistrationInput,registrationPolicies,assertGoogleRegistrationIndexes,registerGoogleAccount,recoverGoogleRegistrationReferral} from './google-registration.mjs';
 import {acceptancePatch} from './legal-policies.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
@@ -19,7 +19,7 @@ export function createGoogleSignupHandlers({getDb,getSessionUser,hashPassword,tr
     try{
       const cfg=googleSignupConfig(env);if(!cfg)return json({error:'Google signup unavailable'},503);
       if(req.headers.get('origin')!==cfg.origin||!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))return json({error:'Google signup rejected'},403);
-      const input=googleRegistrationInput(await req.json());
+      const input=googleRegistrationInput(await readOAuthJson(req));
       const D=await getDb();await assertGoogleAuthIndexes(D);await assertGoogleRegistrationIndexes(D);
       if(await getSessionUser(req,D))return json({error:'Sign out first'},409);
       if(!await reserveOAuthStart(D))return json({error:'Too many attempts'},429);
@@ -41,6 +41,7 @@ export function createGoogleSignupHandlers({getDb,getSessionUser,hashPassword,tr
       const s=await D.collection('google_oauth_states').findOneAndDelete({_id:hash(state),purpose:'signup',browserHash:hash(binding),expiresAt:{$gt:new Date()}},{includeResultMetadata:false});
       if(!s||!opaque(s.nonce)||!opaque(s.verifier)||s.role!==s.input?.role)deny();
       const input=googleRegistrationInput(s.input);
+      if(!await reserveOAuthCallback(D))deny();
       const identity=await exchange({purpose:'signup',code:p.get('code'),nonce:s.nonce,verifier:s.verifier,env});
       // Unknown random password; existing reset flow may subsequently set a real password.
       const passwordHash=await hashPassword(randomBytes(32).toString('base64url'));
