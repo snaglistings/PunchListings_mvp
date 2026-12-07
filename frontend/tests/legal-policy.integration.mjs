@@ -6,6 +6,9 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {writeFile,mkdir} from 'node:fs/promises';
 import {MongoClient} from 'mongodb';
 import bcrypt from 'bcryptjs';
+import {signAccessToken,signRefreshToken} from '../lib/jwt.js';
+import {googleIdentityKey,resolveLinkedGoogleAccount} from '../lib/google-linked-account.mjs';
+import {GOOGLE_ISSUER} from '../lib/google-oidc.mjs';
 import {isolatedTarget} from './isolated-target.mjs';
 const {base,uri,dbName}=isolatedTarget();
 assert.equal(process.env.BACKEND_URL,'http://127.0.0.1:8001');
@@ -130,6 +133,56 @@ try{
  assert.ok(list.data.find(u=>u.id===admin.id).policyStatus.every(p=>!p.accepted));
  for(const path of ['/terms','/privacy','/guidelines','/forgot-password','/reset-password'])assert.equal((await fetch(base+path)).status,200);
  check('explicit voluntary acceptance preserves historical evidence, reporting and public legal pages');
+ // Real loopback middleware/proxy requests: disabled provider routes must be
+ // reachable before authentication, but private association operations must not be.
+ for(const direct of [false,true]){
+  const status=await api('/api/auth/google/status',null,undefined,'GET',direct);
+  assert.equal(status.response.status,200);
+  assert.deepEqual(status.data,{loginEnabled:false,linkEnabled:false,signupEnabled:false,unlinkEnabled:false});
+  for(const path of ['/api/auth/google/start','/api/auth/google/signup/start'])assert.equal((await api(path,null,{role:'client'},'POST',direct)).response.status,503);
+  for(const path of ['/api/auth/google/callback','/api/auth/google/signup/callback'])assert.equal((await api(path,null,undefined,'GET',direct)).response.status,503);
+  for(const path of ['/api/auth/google/link/start','/api/auth/google/unlink','/api/auth/google/business/start'])assert.equal((await api(path,null,{},'POST',direct)).response.status,401);
+ }
+ check('real middleware and native proxy expose held pre-session Google methods only');
+ // There is no approved account-erasure route. Verify DELETE attempts cannot
+ // erase an account; never simulate deletion of a pre-existing or seeded user.
+ const target=accounts.pro.id;
+ const beforeDelete=await D.collection('users').findOne({id:target});
+ for(const [path,cookie] of [['/api/admin/users/'+target,admin.cookie],['/api/auth/account',accounts.pro.cookie]]){
+  for(const direct of [false,true]){
+   const res=await fetch((direct?process.env.BACKEND_URL:base)+path,{method:'DELETE',headers:{cookie}});
+   assert.ok([404,405].includes(res.status),path+' '+res.status);
+  }
+ }
+ assert.deepEqual(await D.collection('users').findOne({_id:beforeDelete._id}),beforeDelete);
+ check('unimplemented account-erasure methods remain unavailable through both HTTP entry points');
+ const disposable={id:randomUUID(),email:'oauth-deletion-'+randomUUID()+'@example.invalid',role:'client',status:'active',tokenVersion:0};
+ const created=await D.collection('users').insertOne(disposable);
+ const user={...disposable,_id:created.insertedId};
+ const profile={id:randomUUID(),userId:user.id};
+ await D.collection('client_profiles').insertOne(profile);
+ const identity={issuer:GOOGLE_ISSUER,subject:'test-'+randomUUID(),email:user.email,emailVerified:true};
+ const link={_id:googleIdentityKey(identity),issuer:identity.issuer,subject:identity.subject,userId:user.id,userRecordId:user._id,accountTokenVersion:0,status:'linked',revokedAt:null};
+ await D.collection('google_auth_identities').insertOne(link);
+ const access=signAccessToken(user,{bindRecord:true}),refresh=signRefreshToken(user,{bindRecord:true});
+ const boundCookie='pl_access_token='+access+'; pl_refresh_token='+refresh;
+ assert.equal((await resolveLinkedGoogleAccount(D,identity,'client')).id,user.id);
+ assert.deepEqual((await api('/api/auth/session',boundCookie)).data,{authenticated:true});
+ assert.equal((await api('/api/auth/refresh',boundCookie,{},'POST')).response.status,200);
+ assert.equal((await api('/api/classify-job',boundCookie,{description:''},'POST',true)).response.status,400);
+ assert.equal((await D.collection('users').deleteOne({_id:user._id,id:user.id,email:user.email})).deletedCount,1);
+ async function denyOrphan(){
+  await assert.rejects(resolveLinkedGoogleAccount(D,identity,'client'));
+  assert.deepEqual((await api('/api/auth/session',boundCookie)).data,{authenticated:false});
+  assert.equal((await api('/api/auth/refresh',boundCookie,{},'POST')).response.status,401);
+  assert.equal((await api('/api/classify-job',boundCookie,{description:''},'POST',true)).response.status,401);
+ }
+ await denyOrphan();
+ const replacement=await D.collection('users').insertOne({...disposable});
+ assert.notEqual(String(replacement.insertedId),String(user._id));
+ await denyOrphan();
+ assert.equal((await D.collection('google_auth_identities').findOne({_id:link._id})).userRecordId.toString(),user._id.toString());
+ check('actual synthetic deletion/replacement denies orphaned Google identity, signed access, refresh and native requests; evidence retained');
  await mkdir('../generated-artifacts',{recursive:true});
  await writeFile('../generated-artifacts/policy-integration-results.json',JSON.stringify({checks,dbName},null,2));
  console.log('PASS '+checks.length+' registration-only integration groups');
