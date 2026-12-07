@@ -57,9 +57,12 @@ function parseJSON(content) {
 
 function validateRow(row) {
   const errors = [];
-  for(const field of ['name','email','role','password','phone','businessName'])if(row[field]!=null&&typeof row[field]!=='string')errors.push(field+' must be text');
+  // Imports create local credentials only, never provider identities or trusted verification.
+  const allowed=new Set(['name','email','role','password','phone','businessName','businessname','_lineNum']);
+  if(Object.keys(row).some(k=>!allowed.has(k)))errors.push('Unsupported import field');
+  for(const field of ['name','email','role','password','phone','businessName','businessname'])if(row[field]!=null&&typeof row[field]!=='string')errors.push(field+' must be text');
   if(errors.length)return errors;
-  if((row.name||'').length>120||(row.email||'').length>254||(row.phone||'').length>40||(row.businessName||'').length>200)errors.push('Field exceeds maximum length');
+  if((row.name||'').length>120||(row.email||'').length>254||(row.phone||'').length>40||((row.businessName||row.businessname)||'').length>200)errors.push('Field exceeds maximum length');
   if (!row.name?.trim()) errors.push('name is required');
   if (!row.email?.trim()) errors.push('email is required');
   else if (!EMAIL_RE.test(row.email.trim())) errors.push('email format invalid');
@@ -104,7 +107,8 @@ export async function POST(req) {
       const email = row.email.trim().toLowerCase();
       if(seenEmails.has(email)){results.push({line:row._lineNum,email,status:'skipped',reason:'Duplicate email in import'});continue;}
       seenEmails.add(email);
-      const existing = await D.collection('users').findOne({ email });
+      const escaped=email.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
+      const existing = await D.collection('users').findOne({ email:{$regex:'^'+escaped+'$',$options:'i'} });
       if (existing) {
         results.push({ line: row._lineNum, email, status: 'skipped', reason: 'email already exists' });
         continue;
@@ -144,7 +148,7 @@ export async function POST(req) {
       if (user.role === 'pro') {
         await D.collection('pro_profiles').insertOne({
           id: uuidv4(), userId: user.id,
-          businessName: row.businessName?.trim() || user.name,
+          businessName: (row.businessName||row.businessname)?.trim() || user.name,
           ownerName: user.name, createdAt: now, updatedAt: now,
         });
       } else if (user.role === 'client') {
