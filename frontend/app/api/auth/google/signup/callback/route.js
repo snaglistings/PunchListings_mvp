@@ -8,5 +8,5 @@ import {createGoogleSignupHandlers} from '@/lib/google-signup-handlers.mjs';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(req){
-  return createGoogleSignupHandlers({getDb:db,getSessionUser,hashPassword:p=>bcrypt.hash(p,10),transaction:withGoogleRegistrationTransaction,locationForZip:zip=>ZIPS[zip]||ATLANTA_CENTER,redeem:redeemReferral,issueCookies:u=>buildAuthCookies(signAccessToken(u),signRefreshToken(u))}).callback(req);
+  return createGoogleSignupHandlers({getDb:db,getSessionUser,hashPassword:p=>bcrypt.hash(p,10),transaction:withGoogleRegistrationTransaction,locationForZip:zip=>ZIPS[zip]||ATLANTA_CENTER,redeem:redeemReferral,issueCookies:u=>buildAuthCookies(signAccessToken(u,{bindRecord:true}),signRefreshToken(u,{bindRecord:true}))}).callback(req);
 }
