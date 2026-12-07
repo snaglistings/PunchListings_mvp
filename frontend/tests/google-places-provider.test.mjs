@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {ownedProfile} from '../lib/core-integrity.mjs';
 import {placesConfig,fetchPlacesReviews,normalizeReviews,PlacesError,mockPlacesLocation} from '../lib/google-places-provider.mjs';
 const live={APP_ENV:'production',GOOGLE_PLACES_MODE:'live',GOOGLE_PLACES_ENABLED:'true',GOOGLE_PLACES_LIVE_APPROVED:'true',GOOGLE_PLACES_KEY_RESTRICTIONS_CONFIRMED:'true',GOOGLE_PLACES_API_KEY:'synthetic-not-a-secret',GOOGLE_PLACES_BUDGET_BOUND_APPROVED:'true',GOOGLE_PLACES_MAX_ATTEMPTS_DAILY:'5',GOOGLE_PLACES_MAX_ATTEMPT_COST_MICROUSD:'100',GOOGLE_PLACES_DAILY_BUDGET_MICROUSD:'500'};
 const mock={APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',GOOGLE_PLACES_MODE:'mock',GOOGLE_PLACES_ENABLED:'false',GOOGLE_PLACES_LIVE_APPROVED:'false'};
@@ -52,9 +53,9 @@ async function route(env,authorized=true){
   const path=new URL('../app/api/pros/[id]/google-reviews-import/route.js',import.meta.url);
   const context=vm.createContext({});
   const modules={
-    '@/lib/jwt':{getUserFromRequest:async()=>({id:'owner'})},
-    '@/lib/core-integrity.mjs':{ownsPro:()=>authorized},
-    '@/lib/api-helpers':{db:async()=>({collection:name=>{assert.equal(name,'pro_profiles');return {findOne:async()=>({id:'p'}),updateOne:forbidden};}}),json:(body,status=200)=>({body,status})},
+    '@/lib/jwt':{getUserFromRequest:async()=>({id:authorized?'owner':'other',role:'pro'})},
+    '@/lib/core-integrity.mjs':{ownedProfile},
+    '@/lib/api-helpers':{db:async()=>({collection:name=>{assert.equal(name,'pro_profiles');return {find:q=>({limit:()=>({toArray:async()=>[{_id:'profile-doc',id:'p',userId:'owner'}].filter(r=>q.$or?q.$or.some(x=>Object.entries(x).every(([k,v])=>r[k]===v)):Object.entries(q).every(([k,v])=>r[k]===v))})}),findOne:async()=>({id:'p'}),updateOne:forbidden};}}),json:(body,status=200)=>({body,status})},
     'uuid':{v4:forbidden},
     '@/lib/google-places-provider.mjs':{PlacesError,placesConfig:()=>placesConfig(env),fetchPlacesReviews:(id)=>fetchPlacesReviews(id,{env,fetchImpl:forbidden})}
   };
