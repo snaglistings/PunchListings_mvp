@@ -195,6 +195,64 @@ jobs:
           for v in findings: print('PYTHON_ADVISORY '+json.dumps(v,sort_keys=True))
           PY
           echo 'Advisory inventory completed; findings require separate corrective review, not automatic upgrades or security certification.'
+  dependency-remediation-preview:
+    if: contains(github.event.head_commit.message, '[dependency-remediation]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      APP_ENV: isolated
+      MONGO_URL: mongodb://127.0.0.1:1/ci_blocked
+      DB_NAME: ci_blocked
+      JWT_SECRET: ci-fixture-not-a-deployment-secret
+      APP_ORIGIN: https://example.invalid
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+      GOOGLE_OAUTH_MODE: disabled
+      GOOGLE_PLACES_ENABLED: 'false'
+      GROQ_ENABLED: 'false'
+      EMAIL_PROVIDER_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve compatible npm advisory fixes without force or lifecycle scripts
+        run: |
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --legacy-peer-deps --no-force --registry=https://registry.npmjs.org/ --json > /tmp/pl-fix.json
+          rc=$?
+          set -e
+          test "$rc" -le 1
+          git diff --exit-code -- package.json
+          python3 ../scripts/check-dependency-registries.py
+          node --input-type=module -e 'import {execFileSync} from "node:child_process"; import {readFileSync} from "node:fs"; const a=JSON.parse(execFileSync("git",["show","HEAD:frontend/package-lock.json"],{encoding:"utf8"})).packages,b=JSON.parse(readFileSync("package-lock.json","utf8")).packages; for(const k of new Set([...Object.keys(a),...Object.keys(b)])){if(JSON.stringify(a[k])!==JSON.stringify(b[k]))console.log("NPM_LOCK_CHANGE "+JSON.stringify({path:k,old:a[k]?.version??null,next:b[k]??null}));}'
+      - name: Install preview and run regression and production compilation
+        run: |
+          npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+          mapfile -t tests < <(find tests -maxdepth 1 -name '*.test.mjs' ! -name 'google-auth-disposable-mongo.test.mjs' | sort)
+          node --experimental-vm-modules --experimental-default-type=module --test "${tests[@]}"
+          npm run build
+      - name: Inventory residual advisory findings
+        if: always()
+        run: |
+          set +e
+          npm audit --omit=dev --json --registry=https://registry.npmjs.org/ >/tmp/pl-preview-audit.json
+          rc=$?
+          set -e
+          test "$rc" -le 1
+          python3 -c 'import json; r=json.load(open("/tmp/pl-preview-audit.json")); assert "error" not in r; print("NPM_PREVIEW_RESIDUAL "+json.dumps(r["metadata"]["vulnerabilities"],sort_keys=True))'
+      - name: Retain candidate lockfile for review (not committed)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-remediation-preview
+          path: frontend/package-lock.json
+          retention-days: 7
   replica:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
