@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import { db, json } from '@/lib/api-helpers';
 import { requireAdminOrSubAdmin } from '@/lib/rbac';
 import { getLandingMediaStorage } from '@/lib/landing-media-storage';
@@ -20,7 +21,7 @@ export async function POST(req, { params }) {
     const collection = D.collection('landing_page_media');
     const current = await collection.findOne({ id });
     if (!current) return json({ error: 'Media not found' }, 404);
-    if(!current._id||current.uploadPending||current.deletePending||current.replacePending||!validLandingAsset(current,id)||await collection.findOne({id,_id:{$ne:current._id}})||await collection.findOne({storageKey:current.storageKey,_id:{$ne:current._id}}))return json({error:'Media requires reconciliation'},409);
+    if(!current._id||current.uploadPending||current.deletePending||current.replacePending||current.retainedReplacementObject||!validLandingAsset(current,id)||await collection.findOne({id,_id:{$ne:current._id}})||await collection.findOne({storageKey:current.storageKey,_id:{$ne:current._id}}))return json({error:'Media requires reconciliation'},409);
 
     const form = await req.formData();
     const file = form.get('file');
@@ -34,8 +35,10 @@ export async function POST(req, { params }) {
     const started=new Date();
     const storageKey = `landing-page/${id}-${started.getTime()}.${parsed.ext}`;
     if(storageKey===current.storageKey)return json({error:'Media changed; reload'},409);
-    const guard={_id:current._id,id,storageKey:current.storageKey,updatedAt:current.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null};
-    const claimed=await collection.updateOne(guard,{$set:{replacePending:{startedAt:started,storageKey}}});
+    const guard={_id:current._id,id,storageKey:current.storageKey,updatedAt:current.updatedAt??null,uploadPending:null,deletePending:null,replacePending:null,retainedReplacementObject:null};
+    const next={id,storageKey,filename:parsed.filename,mimeType:parsed.mimeType,mediaType:parsed.mediaType,sizeBytes:file.size};
+    const sha256=createHash('sha256').update(buffer).digest('hex');
+    const claimed=await collection.updateOne(guard,{$set:{replacePending:{startedAt:started,storageKey,next,sha256}}});
     if(claimed.matchedCount!==1)return json({error:'Media changed; reload'},409);
     const uploaded = await storage.uploadFromBytes(storageKey, buffer);
     if (!uploaded.ok) {
@@ -56,14 +59,15 @@ export async function POST(req, { params }) {
       sizeBytes: file.size,
       mediaUrl: `/api/landing-media/assets/${id}?v=${now.getTime()}`,
       updatedAt: now,
+      retainedReplacementObject:current.storageKey,
     };
     const result = await collection.updateOne({_id:current._id,id,storageKey:current.storageKey,deletePending:null,'replacePending.startedAt':started,'replacePending.storageKey':storageKey}, { $set: update,$unset:{replacePending:''} });
     if (!result.matchedCount) {
       return json({ error: 'Media replacement requires reconciliation; uploaded object retained.' }, 409);
     }
-    await storage.delete(current.storageKey, { ignoreNotFound: true }).catch((err) => {
-      console.warn('[landing-media] replaced old object could not be removed:', err?.message);
-    });
+    // Preserve durable old-key evidence until cleanup is positively confirmed.
+    const cleanup=await storage.delete(current.storageKey,{ignoreNotFound:true}).catch(()=>null);
+    if(cleanup?.ok)await collection.updateOne({_id:current._id,id,storageKey,retainedReplacementObject:current.storageKey},{$unset:{retainedReplacementObject:''}});
     const updated = await collection.findOne({_id:current._id,id,storageKey});
     if(!updated)return json({error:'Media changed; reload'},409);
     const { _id, ...media } = updated;
