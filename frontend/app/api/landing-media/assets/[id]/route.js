@@ -21,7 +21,7 @@ export async function GET(req, { params }) {
       }
       media = await D.collection(LANDING_MEDIA_COLLECTION).findOne({ id });
     }
-    if (!validLandingAsset(media, id)) return json({ error: 'Media not found' }, 404);
+    if (media?.uploadPending||media?.deletePending||!validLandingAsset(media, id)) return json({ error: 'Media not found' }, 404);
 
     const storage = getLandingMediaStorage();
     const range = parseMediaRange(req.headers.get('range'), media.sizeBytes);
