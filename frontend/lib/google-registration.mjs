@@ -1,3 +1,4 @@
+import {sameAccountRecordId as same} from './session-record-binding.mjs';
 // Server-only Google registration. Transaction is mandatory; no non-atomic fallback.
 import {randomUUID} from 'node:crypto';
 import {googleIdentityKey} from './google-linked-account.mjs';
@@ -69,7 +70,7 @@ export async function recoverGoogleRegistrationReferral(D,userId,redeem){
   if(!row)return false;
   const users=await D.collection('users').find({id:row.userId}).limit(2).toArray();
   const profiles=await D.collection('pro_profiles').find({id:row.profileId}).limit(2).toArray();
-  const same=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+  
   if(row.userId!==userId||users.length!==1||users[0].role!=='pro'||(users[0].status!=null&&users[0].status!=='active')||profiles.length!==1||profiles[0].userId!==userId||
     !same(users[0]._id,row.userRecordId)||!same(profiles[0]._id,row.profileRecordId)||!/^PRO-[A-Z0-9]{5,32}$/.test(row.code))deny();
   await redeem(D,users[0],row.profileId,row.code,{userRecordId:row.userRecordId,profileRecordId:row.profileRecordId});
