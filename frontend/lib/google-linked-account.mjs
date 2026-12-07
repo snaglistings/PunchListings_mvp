@@ -1,0 +1,30 @@
+// Server-only resolution of previously, explicitly linked identities.
+// No lookup or link creation from email alone; no registration side effects.
+import {createHash} from 'node:crypto';
+import {GOOGLE_ISSUER} from './google-oidc.mjs';
+const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,255}$/.test(v);
+const deny=()=>{throw Error('GOOGLE_ACCOUNT_REJECTED');};
+export function googleIdentityKey(identity){
+  if(identity?.issuer!==GOOGLE_ISSUER||!validId(identity.subject)||identity.emailVerified!==true||typeof identity.email!=='string')deny();
+  return 'google:'+createHash('sha256').update(JSON.stringify([identity.issuer,identity.subject])).digest('hex');
+}
+async function unique(D,name,filter){
+  const rows=await D.collection(name).find(filter).limit(2).toArray();
+  return rows.length===1?rows[0]:null;
+}
+export async function resolveLinkedGoogleAccount(D,identity,role){
+  if(!['client','pro'].includes(role))deny();
+  const key=googleIdentityKey(identity);
+  const link=await unique(D,'google_auth_identities',{_id:key});
+  if(!link||link.issuer!==identity.issuer||link.subject!==identity.subject||link.status!=='linked'||!validId(link.userId)||link.revokedAt!=null)deny();
+  const byUser=await unique(D,'google_auth_identities',{userId:link.userId,status:'linked'});
+  if(byUser?._id!==key)deny();
+  const user=await unique(D,'users',{id:link.userId});
+  if(!user||user._id==null||user.role!==role||(user.status!=null&&user.status!=='active')||
+    user.email!==identity.email||!Number.isSafeInteger(user.tokenVersion??0)||(user.tokenVersion??0)<0)deny();
+  const emailOwner=await unique(D,'users',{email:user.email});
+  if(String(emailOwner?._id)!==String(user._id))deny();
+  const profile=await unique(D,role==='pro'?'pro_profiles':'client_profiles',{userId:user.id});
+  if(!profile||!validId(profile.id))deny();
+  return user;
+}
