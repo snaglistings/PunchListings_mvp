@@ -55,7 +55,7 @@ async function route(env,authorized=true){
   const modules={
     '@/lib/jwt':{getUserFromRequest:async()=>({id:authorized?'owner':'other',role:'pro'})},
     '@/lib/core-integrity.mjs':{ownedProfile},
-    '@/lib/api-helpers':{db:async()=>({collection:name=>{assert.equal(name,'pro_profiles');return {find:q=>({limit:()=>({toArray:async()=>[{_id:'profile-doc',id:'p',userId:'owner'}].filter(r=>q.$or?q.$or.some(x=>Object.entries(x).every(([k,v])=>r[k]===v)):Object.entries(q).every(([k,v])=>r[k]===v))})}),findOne:async()=>({id:'p'}),updateOne:forbidden};}}),json:(body,status=200)=>({body,status})},
+    '@/lib/api-helpers':{db:async()=>({collection:name=>{assert.equal(name,'pro_profiles');return {find:q=>({limit:()=>({toArray:async()=>[{_id:'profile-doc',id:'p',userId:'owner'}].filter(r=>q.$or?q.$or.some(x=>Object.entries(x).every(([k,v])=>r[k]===v)):Object.entries(q).every(([k,v])=>r[k]===v))})}),findOne:async q=>q._id?.$ne?null:q.userId==='owner'?{_id:'profile-doc',id:'p',userId:'owner'}:null,updateOne:forbidden};}}),json:(body,status=200)=>({body,status})},
     'uuid':{v4:forbidden},
     '@/lib/google-places-provider.mjs':{PlacesError,placesConfig:()=>placesConfig(env),fetchPlacesReviews:(id)=>fetchPlacesReviews(id,{env,fetchImpl:forbidden})}
   };
