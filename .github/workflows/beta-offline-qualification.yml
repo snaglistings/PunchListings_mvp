@@ -96,6 +96,50 @@ jobs:
       - name: Production build with blocked database
         if: ${{ !cancelled() }}
         run: npm run build
+  browser-data-refresh:
+    if: contains(github.event.head_commit.message, '[browser-data-refresh]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      APP_ENV: isolated
+      MONGO_URL: mongodb://127.0.0.1:1/ci_blocked
+      DB_NAME: ci_blocked
+      JWT_SECRET: ci-fixture-not-a-deployment-secret
+      APP_ORIGIN: https://example.invalid
+      TWILIO_MODE: mock
+      SMS_LIVE_APPROVED: 'false'
+      GOOGLE_OAUTH_MODE: disabled
+      GOOGLE_OAUTH_LIVE_APPROVED: 'false'
+      GOOGLE_BUSINESS_OAUTH_LIVE_APPROVED: 'false'
+      GOOGLE_PLACES_ENABLED: 'false'
+      GROQ_ENABLED: 'false'
+      EMAIL_PROVIDER_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependency resolver
+        run: npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - name: Prepare single browser data lock entry for review
+        run: BROWSER_DATA_REFRESH_PREVIEW=true node scripts/prepare-browser-data-refresh.mjs
+      - name: Confirm only the browser data lock entry changed
+        run: |
+          node --input-type=module -e 'import {execFileSync} from "node:child_process"; import {readFileSync} from "node:fs"; import assert from "node:assert/strict"; const before=JSON.parse(execFileSync("git",["show","HEAD:frontend/package-lock.json"],{encoding:"utf8"})),after=JSON.parse(readFileSync("package-lock.json","utf8")); delete before.packages["node_modules/caniuse-lite"];delete after.packages["node_modules/caniuse-lite"];assert.deepEqual(after,before);'
+          python3 ../scripts/check-dependency-registries.py
+      - name: Verify refreshed lock installs without lifecycle scripts
+        run: npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund --registry=https://registry.npmjs.org/
+      - name: Verify candidate data version and production compilation
+        run: |
+          node -e 'require("node:assert/strict").equal(require("caniuse-lite/package.json").version,require("./package-lock.json").packages["node_modules/caniuse-lite"].version)'
+          npm run build
+      - name: Report preview only
+        run: git diff -- package-lock.json
   replica:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
