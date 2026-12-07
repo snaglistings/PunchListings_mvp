@@ -74,6 +74,9 @@ jobs:
       - name: Real replica-set concurrency, registration rollback and ledger recovery
         working-directory: frontend
         run: env -i PATH="$PATH" HOME="$HOME" GOOGLE_AUTH_DISPOSABLE_MONGO=true 'GOOGLE_AUTH_TEST_MONGO_URI=mongodb://127.0.0.1:27097/?directConnection=true&replicaSet=pl_disposable' node --experimental-vm-modules --experimental-default-type=module --test tests/google-auth-disposable-mongo.test.mjs
+      - name: Real Places request and cost reservation concurrency
+        working-directory: frontend
+        run: env -i PATH="$PATH" HOME="$HOME" PLACES_TEST_DISPOSABLE_MONGO=true PLACES_TEST_MONGO_URI=mongodb://127.0.0.1:27097 node --experimental-vm-modules --experimental-default-type=module --test tests/places-quota-disposable.test.mjs
       - name: Remove only the disposable replica container
         if: always()
         run: docker rm -f pl-beta-auth-mongo || true
