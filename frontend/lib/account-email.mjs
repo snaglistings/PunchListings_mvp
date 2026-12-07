@@ -6,6 +6,7 @@ import {contactVerified} from './account-verification.mjs';
 import {drainOutbox} from './transactional-outbox.mjs';
 const same=(a,b)=>a!=null&&b!=null&&(a===b||typeof a.equals==='function'&&a.equals(b));
 const active=u=>u&&u._id!=null&&(u.status==null||u.status==='active');
+async function uniqueDestination(D,u){const owner=await uniqueIdentity(D,'users','email',u.email);return owner&&same(owner._id,u._id)&&owner.id===u.id;}
 const valid=v=>typeof v==='string'&&v.length>0&&v.length<=255;
 const boundEmail=u=>contactVerified(u,'email')&&u.verifiedEmailDestination===u.email&&!!u.verifiedEmailAt&&typeof u.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)&&!/[\r\n]/.test(u.email);
 const names=['welcome-homeowner','welcome-pro','security-alert','low-credit-balance','login-lockout','pro-approved'];
@@ -84,7 +85,7 @@ let scanAfter=null;
 export async function resolveAccountRecipient(D,row,threshold=null){
  if(row?.accountEventVersion!==1||!names.includes(row.name)||![row.eventId,row.revision,row.userId].every(valid)||row._id!==key(row.name,row.eventId,row.revision)||row.path!==pathFor(row.name,row.role))return null;
  const u=await uniqueIdentity(D,'users','id',row.userId);
- if(!active(u)||u.role!==row.role||!same(u._id,row.userDocumentId)||!boundEmail(u))return null;
+ if(!active(u)||u.role!==row.role||!same(u._id,row.userDocumentId)||!boundEmail(u)||!await uniqueDestination(D,u))return null;
  if(row.name==='low-credit-balance'){
   const p=await uniqueProfile(D,row.eventId,row.userId),e=p?.lowCreditEmailState;
   if(row.role!=='pro'||threshold===null||!p||!same(p._id,row.profileDocumentId)||e?.version!==1||!e.low||e.revision!==row.revision||e.threshold!==threshold||!same(e.userDocumentId,u._id)||!Number.isSafeInteger(p.credits)||p.credits<0||p.credits>threshold||u.emailPreferences?.[row.name]!==true)return null;

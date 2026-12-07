@@ -21,8 +21,9 @@ const boundChallenge=(r,u)=>r?.accountDocumentId!=null&&String(r.accountDocument
 export async function GET(req){
  try{
  const D=await db(),actor=await getUserFromRequest(req,D),user=await verificationAccount(D,actor);
- if(!user)return json({error:'Sign in to verify your account'},401);
- if(!['client','pro'].includes(user.role))return json({error:'Homeowner or professional account required'},403);
+ if(!actor)return json({error:'Sign in to verify your account'},401);
+ if(!['client','pro'].includes(actor.role))return json({error:'Homeowner or professional account required'},403);
+ if(!user)return json({error:'Account requires review'},401);
  const profile=user.role==='pro'?await verificationProfile(D,user):null;
  return json({role:user.role,email:user.email,phone:user.phone||profile?.phone||'',verifiedEmail:contactVerified(user,'email'),verifiedPhone:contactVerified(user,'phone')});
  }catch{return json({error:'Could not load verification status'},500);}
@@ -30,8 +31,9 @@ export async function GET(req){
 export async function POST(req){
  try{
  const D=await db(),actor=await getUserFromRequest(req,D),user=await verificationAccount(D,actor);
- if(!user)return json({error:'Sign in to verify your account'},401);
- if(!['client','pro'].includes(user.role))return json({error:'Homeowner or professional account required'},403);
+ if(!actor)return json({error:'Sign in to verify your account'},401);
+ if(!['client','pro'].includes(actor.role))return json({error:'Homeowner or professional account required'},403);
+ if(!user)return json({error:'Account requires review'},401);
  const body=await req.json().catch(()=>({}));
  if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid verification action'},400);
  const {channel,action}=body;

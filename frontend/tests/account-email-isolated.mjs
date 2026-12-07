@@ -32,6 +32,17 @@ try{
  await Promise.all(Array.from({length:6},()=>recoverLockoutEmails(D,10,clock)));await Promise.all(Array.from({length:6},()=>drainAccountEmails(D,deliver,5)));assert.equal(calls.filter(x=>x==='login-lockout').length,1);
  await D.collection('users').updateOne({_id:u._id},{$set:{status:'active',approvalEmailIntent:{version:1,revision:'approval-1',at:clock,role:'pro',destination:u.email,approvedBy:'admin',profileId:p.id,profileDocumentId:p._id,tokenVersion:1},approvalEmailPending:true}});
  await Promise.all(Array.from({length:6},()=>recordAccountEmail(D,u,'approval')));await drainAccountEmails(D,deliver,5);assert.equal(calls.filter(x=>x==='pro-approved').length,1);
+ // A stale in-flight lease is quarantined, not automatically sent again.
+ const col=D.collection('email_outbox'),accepted=await col.findOne({name:'login-lockout',status:'accepted'});assert.ok(accepted);
+ await col.updateOne({_id:accepted._id},{$set:{status:'working',lease:'expired-fixture',leaseUntil:new Date(Date.now()-1000)},$unset:{providerId:1}});
+ const before=calls.length;await drainAccountEmails(D,deliver,5);await drainAccountEmails(D,deliver,5);
+ assert.equal((await col.findOne({_id:accepted._id})).status,'uncertain');assert.equal(calls.length,before);
+ // A changed credential revision makes an already queued approval ineligible.
+ await D.collection('users').updateOne({_id:u._id},{$set:{approvalEmailIntent:{version:1,revision:'approval-stale',at:clock,role:'pro',destination:u.email,approvedBy:'admin',profileId:p.id,profileDocumentId:p._id,tokenVersion:1},approvalEmailPending:true}});
+ await recordAccountEmail(D,u,'approval');
+ await D.collection('users').updateOne({_id:u._id},{$inc:{tokenVersion:1}});
+ await drainAccountEmails(D,deliver,5);assert.equal(calls.filter(x=>x==='pro-approved').length,1);
+ assert.equal((await col.findOne({name:'pro-approved',revision:'approval-stale'})).status,'skipped');
  assert.equal(lowCreditThreshold({}),null);assert.equal(lowCreditThreshold({LOW_CREDIT_EMAIL_THRESHOLD:'5'}),5);assert.equal(lowCreditThreshold({LOW_CREDIT_EMAIL_THRESHOLD:'1.5'}),null);
  assert.equal(accountDeliveryEnabled({APP_ENV:'staging'}),false);
  console.log('PASS account welcome/reset/approval, durable lockout concurrency and interrupted recovery, cross-IP window dedup, low-credit episodes, opt-out and no financial writes');

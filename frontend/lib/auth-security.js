@@ -19,6 +19,7 @@ export function attemptIdentifier(email, ip) {
 export async function checkLockout(D, identifier) {
   const rec = await D.collection('login_attempts').findOne({ identifier });
   if (!rec) return { locked: false, failedCount: 0 };
+  if(await D.collection('login_attempts').findOne({identifier,_id:{$ne:rec._id}}))throw Error('Ambiguous login attempt identity');
   if (rec.lockedUntil && new Date(rec.lockedUntil).getTime() > Date.now()) {
     return { locked: true, retryAfterMs: new Date(rec.lockedUntil).getTime() - Date.now(), failedCount: rec.failedCount || 0 };
   }
