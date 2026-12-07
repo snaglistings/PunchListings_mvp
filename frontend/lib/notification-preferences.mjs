@@ -1,4 +1,4 @@
-export const optionalEmailNames=Object.freeze(['credit-purchase','low-credit-balance','dispute-opened','dispute-resolved','new-job-alert','job-match','job-posted','quote-received','quote-accepted','appointment-confirmed','appointment-reminder','new-message','job-completed','review-request','lead-photo-request']);
+export const optionalEmailNames=Object.freeze(['credit-purchase','low-credit-balance','dispute-opened','dispute-resolved','new-job-alert','job-match','job-posted','quote-received','quote-accepted','appointment-confirmed','appointment-reminder','new-message','job-completed','review-request','lead-photo-request','job-hired','job-accepted','job-cancelled']);
 const names=new Set(optionalEmailNames);
 export function readEmailPreferences(user){
  return Object.fromEntries(optionalEmailNames.map(name=>[name,user?.emailPreferences?.[name]===true]));

@@ -12,6 +12,7 @@ import * as catalog from '../lib/trade-catalog.mjs';
 import * as noteOwnership from '../lib/note-ownership.mjs';
 import * as verification from '../lib/account-verification.mjs';
 import * as chat from '../lib/chat-security.mjs';
+import * as lifecycle from '../lib/job-lifecycle-email.mjs';
 
 async function route(path,actor,records={},options={}){
  const writes=[];
@@ -31,6 +32,7 @@ async function route(path,actor,records={},options={}){
  const deps={
  '@/lib/core-integrity.mjs':core,
  '@/lib/chat-security.mjs':chat,
+ '@/lib/job-lifecycle-email.mjs':lifecycle,
  '@/lib/chat-events':{broadcastToRoom:()=>{},chatEmitter:{on(){},off(){}}},
  '@/lib/zips':{ZIPS:{'30301':{lat:33.75,lng:-84.39}}},
  '@/lib/trade-catalog.mjs':catalog,

@@ -35,3 +35,5 @@ test('all durable notification scopes have claim, lease and source recovery inde
 test('lead publication outbox indexes retain deterministic delivery history',()=>{const s=STAGING_COLLECTION_SPECS;for(const name of ['lead_outbox_pending','lead_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===name));assert.ok(s.leads.indexes.some(i=>i.options.name==='lead_email_recovery'));});
 
 test('photo request durable outbox and recovery indexes exist',()=>{const s=STAGING_COLLECTION_SPECS;for(const n of ['photo_outbox_pending','photo_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===n));assert.ok(s.leads.indexes.some(i=>i.options.name==='photo_email_recovery'));});
+
+test('lifecycle notification recovery indexes exist',()=>{const s=STAGING_COLLECTION_SPECS;for(const n of ['lifecycle_outbox_pending','lifecycle_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===n));assert.ok(s.jobs.indexes.some(i=>i.options.name==='job_lifecycle_email_recovery'));});

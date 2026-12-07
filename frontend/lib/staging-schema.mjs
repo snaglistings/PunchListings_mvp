@@ -73,7 +73,7 @@ const appSpecs = {
   // Deterministic _id is the cross-language receipt event identity. No TTL:
   // retained accepted/uncertain records prevent accidental historical replay.
   email_outbox: spec([], { name:text,eventId:text,userId:text,status:text,attempts:number,
-    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
+    receiptVersion:number,jobEventVersion:number,disputeEventVersion:number,leadEventVersion:number,photoEventVersion:number,jobLifecycleVersion:number,liveMode:{bsonType:'bool'},nextAt:dateOrText,leaseUntil:dateOrText }, [
     idx({name:1,receiptVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'receipt_outbox_pending'}),
     idx({name:1,receiptVersion:1,status:1,leaseUntil:1},{name:'receipt_outbox_expired_lease'}),
     idx({name:1,jobEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'job_outbox_pending'}),
@@ -84,6 +84,8 @@ const appSpecs = {
     idx({name:1,leadEventVersion:1,status:1,leaseUntil:1},{name:'lead_outbox_expired_lease'}),
     idx({name:1,photoEventVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'photo_outbox_pending'}),
     idx({name:1,photoEventVersion:1,status:1,leaseUntil:1},{name:'photo_outbox_expired_lease'}),
+    idx({name:1,jobLifecycleVersion:1,status:1,attempts:1,nextAt:1,createdAt:1},{name:'lifecycle_outbox_pending'}),
+    idx({name:1,jobLifecycleVersion:1,status:1,leaseUntil:1},{name:'lifecycle_outbox_expired_lease'}),
   ]),
   account_verifications: spec([], {state:text,expiresAt:dateOrText,attempts:number}, []),
   // Calendar lock ownership is retained on ambiguous interruption. Never expire it automatically.
@@ -131,9 +133,10 @@ const appSpecs = {
     idIndex,
     idx({ proId: 1, createdAt: -1 }),
   ]),
-  jobs: spec(['id'], { serviceSlug: text, status: text,jobPostedIntentVersion:number,jobPostedOutboxRecordedAt:dateOrText,jobPostedOutboxNextAt:dateOrText }, [
+  jobs: spec(['id'], { serviceSlug: text, status: text,jobPostedIntentVersion:number,jobPostedOutboxRecordedAt:dateOrText,jobPostedOutboxNextAt:dateOrText,jobLifecycleEvents:{bsonType:'array'},jobLifecycleRevision:number,jobLifecyclePending:{bsonType:'bool'},jobLifecycleNextAt:dateOrText }, [
     idIndex,
     idx({jobPostedIntentVersion:1,jobPostedOutboxRecordedAt:1,jobPostedOutboxNextAt:1,createdAt:1},{name:'job_email_recovery'}),
+    idx({jobLifecyclePending:1,jobLifecycleNextAt:1,createdAt:1},{name:'job_lifecycle_email_recovery'}),
     idx({ location: '2dsphere' }),
   ]),
   landing_page_media: spec(['id'], { isActive: { bsonType: 'bool' }, displayOrder: number }, [
