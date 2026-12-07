@@ -4,22 +4,24 @@ import { getLandingMediaStorage } from '@/lib/landing-media-storage';
 import { LANDING_MEDIA_COLLECTION } from '@/lib/landing-media-shared';
 import { getUserFromRequest } from '@/lib/jwt';
 import { parseMediaRange, sliceMediaStream } from '@/lib/landing-media-range';
+import { validLandingAsset, validLandingMediaId } from '@/lib/landing-media-safety.mjs';
 
 export const runtime = 'nodejs';
 
 export async function GET(req, { params }) {
   try {
     const { id } = await params;
+    if (!validLandingMediaId(id)) return json({ error: 'Media not found' }, 404);
     const D = await db();
     let media = await D.collection(LANDING_MEDIA_COLLECTION).findOne({ id, isActive: true });
-    if (!media) {
+    if (media?.isActive !== true) {
       const user = await getUserFromRequest(req, D);
       if (!user || !['admin', 'subAdmin'].includes(user.role)) {
         return json({ error: 'Media not found' }, 404);
       }
       media = await D.collection(LANDING_MEDIA_COLLECTION).findOne({ id });
     }
-    if (!media?.storageKey) return json({ error: 'Media not found' }, 404);
+    if (!validLandingAsset(media, id)) return json({ error: 'Media not found' }, 404);
 
     const storage = getLandingMediaStorage();
     const range = parseMediaRange(req.headers.get('range'), media.sizeBytes);
@@ -33,7 +35,7 @@ export async function GET(req, { params }) {
     stream.on('error', (err) => {
       // Normal when a byte-range response or a browser cancels a media request.
       if (err?.name !== 'AbortError' && err?.code !== 'ABORT_ERR') {
-        console.error('[landing-media] asset stream failed:', err?.message);
+        console.error('[landing-media] asset stream failed');
       }
     });
     const body = range
@@ -42,9 +44,10 @@ export async function GET(req, { params }) {
     return new Response(body, {
       status: range ? 206 : 200,
       headers: {
-        'Content-Type': media.mimeType || 'application/octet-stream',
+        'Content-Type': media.mimeType,
         'Content-Disposition': 'inline',
-        'Cache-Control': 'private, no-cache',
+        'Cache-Control': 'private, no-store',
+        'Cross-Origin-Resource-Policy': 'same-origin',
         'X-Content-Type-Options': 'nosniff',
         'Accept-Ranges': 'bytes',
         ...(media.sizeBytes ? { 'Content-Length': String(range ? range.end - range.start + 1 : media.sizeBytes) } : {}),
@@ -52,7 +55,7 @@ export async function GET(req, { params }) {
       },
     });
   } catch (err) {
-    console.error('[landing-media] asset read failed:', err?.message);
+    console.error('[landing-media] asset read failed');
     return json({ error: 'Media file is unavailable' }, 503);
   }
 }
