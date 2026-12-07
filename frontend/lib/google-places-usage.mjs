@@ -23,7 +23,7 @@ export async function reservePlacesAttempt(D,env=process.env,now=new Date()){
   catch(e){if(e?.code!==11000)throw e;}
   // One atomic conditional update reserves the attempt AND conservative cost.
   // Never release a reservation after a failed or ambiguous transport.
-  const result=await c.updateOne({_id:id,day,attempts:{$gte:0,$lt:cfg.attempts},
-    reservedMicroUsd:{$gte:0,$lte:cfg.daily-cfg.unit}},{$inc:{attempts:1,reservedMicroUsd:cfg.unit}});
+  const result=await c.updateOne({_id:id,day,attempts:{$type:['int','long'],$gte:0,$lt:cfg.attempts},
+    reservedMicroUsd:{$type:['int','long'],$gte:0,$lte:cfg.daily-cfg.unit}},{$inc:{attempts:1,reservedMicroUsd:cfg.unit}});
   return result.modifiedCount===1;
 }
