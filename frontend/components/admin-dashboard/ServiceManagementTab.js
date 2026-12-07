@@ -130,19 +130,6 @@ export default function ServiceManagementTab({ adminId }) {
     } finally { setCatSaving(false); }
   };
 
-  const removeCat = async (c) => {
-    const usedBy = services.filter(s => s.industrySlug === c.slug && s.active !== false).length;
-    const note = usedBy > 0 ? `\n\n⚠ ${usedBy} active service(s) still reference this industry.` : '';
-    if (!confirm(`Delete industry "${c.name}"?${note}`)) return;
-    const res = await fetch('/api/admin/industries?id=' + c.id, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${adminToken()}` },
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) { toast.success('Industry deleted'); load(); }
-    else toast.error(data.error || 'Failed');
-  };
-
   const toggleCatActive = async (c) => {
     const res = await putCat({ id: c.id, active: c.active === false });
     if (res.ok) { toast.success(c.active === false ? 'Industry activated' : 'Industry deactivated'); load(); }
@@ -199,7 +186,7 @@ export default function ServiceManagementTab({ adminId }) {
               <button onClick={() => moveCat(c, 1)} disabled={idx === sortedCats.length - 1} className="h-5 w-5 rounded-full flex items-center justify-center hover:bg-primary/15 hover:text-primary disabled:opacity-30 transition-colors" title="Move down" data-testid={`industry-down-${c.slug}`}><ArrowDown className="h-2.5 w-2.5" /></button>
               <button onClick={() => toggleCatActive(c)} className="h-5 w-5 rounded-full flex items-center justify-center hover:bg-primary/15 hover:text-primary transition-colors" title={c.active === false ? 'Activate' : 'Deactivate'} data-testid={`industry-toggle-${c.slug}`}>{c.active === false ? <EyeOff className="h-2.5 w-2.5" /> : <Eye className="h-2.5 w-2.5" />}</button>
               <button onClick={() => openCatEdit(c)} className="h-5 w-5 rounded-full flex items-center justify-center hover:bg-primary/15 hover:text-primary transition-colors" title="Edit industry" data-testid={`industry-edit-${c.slug}`}><Pencil className="h-2.5 w-2.5" /></button>
-              <button onClick={() => removeCat(c)} className="h-5 w-5 rounded-full flex items-center justify-center hover:bg-destructive/15 hover:text-destructive transition-colors" title="Delete industry" data-testid={`industry-delete-${c.slug}`}><Trash2 className="h-2.5 w-2.5" /></button>
+              <button disabled className="h-5 w-5 rounded-full flex items-center justify-center opacity-40 cursor-not-allowed" title="Permanent deletion held; use Deactivate to preserve historical records" aria-label="Permanent industry deletion unavailable" data-testid={`industry-delete-${c.slug}`}><Trash2 className="h-2.5 w-2.5" /></button>
             </div>
           ))}
         </div>
