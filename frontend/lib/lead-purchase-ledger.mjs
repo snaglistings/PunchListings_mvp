@@ -162,7 +162,7 @@ export async function purchaseLead(D,profile,leadId,mode='manual'){
   return conflict(409,'Historical purchase requires review');
  }
  const recipient=mode==='auto'?await single(D,'users',{id:p.userId}):null;
- const proposed={...(recipient?._id!=null&&recipient.role==='pro'?{emailMatchUserDocumentId:recipient._id}:{}),version:1,state:'pending',attempt:randomUUID(),previousAttempt:claim?.attempt??null,leadId,proId:p.id,userId:p.userId,leadRecordId:l._id,profileRecordId:p._id,cost,bonus:mode==='auto'?Math.round(cost/10):0,cap,mode,createdAt:new Date()};
+ const proposed={emailMatchUserDocumentId:recipient?._id!=null&&recipient.role==='pro'?recipient._id:null,version:1,state:'pending',attempt:randomUUID(),previousAttempt:claim?.attempt??null,leadId,proId:p.id,userId:p.userId,leadRecordId:l._id,profileRecordId:p._id,cost,bonus:mode==='auto'?Math.round(cost/10):0,cap,mode,createdAt:new Date()};
  if(claim){
   if(claim.state!=='rejected')return conflict(409,'Purchase requires review');
   await claims.updateOne({_id:id,state:'rejected',attempt:claim.attempt},{$set:proposed,$unset:{completedAt:1,reason:1,nextAttemptAt:1,lastError:1}});
