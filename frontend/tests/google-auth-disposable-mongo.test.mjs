@@ -6,6 +6,8 @@ import {GOOGLE_AUTH_INDEXES} from '../lib/google-auth-schema.mjs';
 import {createGoogleLoginState,consumeGoogleLoginState,reserveOAuthCallback} from '../lib/google-oauth-state.mjs';
 import {registerGoogleAccount} from '../lib/google-registration.mjs';
 import {POLICY_SLUGS,policyView} from '../lib/legal-policies.mjs';
+import {redeemReferral,reconcilePendingReferrals} from '../lib/referral-ledger.mjs';
+import {recoverGoogleRegistrationReferral} from '../lib/google-registration.mjs';
 import {GOOGLE_ISSUER} from '../lib/google-oidc.mjs';
 const uri='mongodb://127.0.0.1:27097/?directConnection=true&replicaSet=pl_disposable';
 const enabled=process.env.GOOGLE_AUTH_DISPOSABLE_MONGO==='true';
@@ -26,7 +28,7 @@ test('actual disposable replica set: atomic OAuth consumption, quota and registr
     assert.ok(Array.isArray(hello.hosts)&&hello.hosts.length===1&&hello.hosts[0]==='127.0.0.1:27097');
     assert.equal((await D.listCollections().toArray()).length,0);
     await D.createCollection('google_oauth_states');owned=true;
-    for(const collection of ['google_oauth_start_limits','google_auth_identities','google_registration_referrals','users','pro_profiles','client_profiles','policy_versions','cms_pages'])await D.createCollection(collection);
+    for(const collection of ['google_oauth_start_limits','google_auth_identities','google_registration_referrals','users','pro_profiles','client_profiles','policy_versions','cms_pages','referral_redemptions','credits_transactions','notifications','settings'])await D.createCollection(collection);
     for(const [collection,indexes] of Object.entries(GOOGLE_AUTH_INDEXES))for(const {key,...options} of indexes)await D.collection(collection).createIndex(key,options);
     await D.collection('users').createIndex({email:1},{unique:true});
     for(const collection of ['pro_profiles','client_profiles'])await D.collection(collection).createIndex({userId:1},{unique:true});
@@ -46,6 +48,21 @@ test('actual disposable replica set: atomic OAuth consumption, quota and registr
     for(const collection of ['users','pro_profiles','google_auth_identities','google_registration_referrals'])assert.equal(await D.collection(collection).countDocuments(),1);
     assert.equal((await D.collection('pro_profiles').findOne()).credits,20);
     assert.equal((await D.collection('google_registration_referrals').findOne()).status,'pending');
+    // Same real replica set, existing durable referral ledger, no provider dispatch.
+    const registered=await D.collection('users').findOne();
+    const profile=await D.collection('pro_profiles').findOne();
+    await D.collection('users').insertOne({id:'fixture-referrer-user',email:'referrer@example.invalid',role:'pro',status:'active'});
+    await D.collection('pro_profiles').insertOne({id:'fixture-referrer-pro',userId:'fixture-referrer-user',credits:5,referralCode:'PRO-ABCDE'});
+    await D.collection('settings').insertOne({id:'global',referrerBonus:10,refereeBonus:20});
+    const recovery=await Promise.allSettled(Array.from({length:10},()=>recoverGoogleRegistrationReferral(D,registered.id,redeemReferral)));
+    assert.ok(recovery.some(r=>r.status==='fulfilled'&&r.value===true));
+    await reconcilePendingReferrals(D);
+    assert.equal((await D.collection('pro_profiles').findOne({id:profile.id})).credits,40);
+    assert.equal((await D.collection('pro_profiles').findOne({id:'fixture-referrer-pro'})).credits,15);
+    assert.equal(await D.collection('referral_redemptions').countDocuments({state:'completed'}),1);
+    assert.equal(await D.collection('credits_transactions').countDocuments(),2);
+    assert.equal(await D.collection('notifications').countDocuments(),1);
+    assert.equal((await D.collection('google_registration_referrals').findOne()).status,'completed');
   }finally{
     try{if(owned)await D.dropDatabase();}finally{await client.close();}
   }
