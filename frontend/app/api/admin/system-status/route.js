@@ -1,3 +1,4 @@
+import {runtimeBuildIdentity} from '@/lib/runtime-build-identity.mjs';
 import {getDb} from '@/lib/mongodb';
 import {requireAdmin} from '@/lib/rbac';
 import {currentPolicies} from '@/lib/legal-policies.mjs';
@@ -22,9 +23,9 @@ export async function GET(req){
    }catch{return 'unavailable';}})(),
    bounded(()=>currentPolicies(D)).then(rows=>rows.map(({slug,version,updatedAt})=>({slug,version,updatedAt})),()=>null)
   ]);
-  const sha=process.env.PUNCHLISTINGS_BUILD_SHA||process.env.GITHUB_SHA||'';
+  const identity=await runtimeBuildIdentity();
   return reply({checkedAt:new Date().toISOString(),frontend:'available',backend,database,policies,
-    buildSha:/^[a-f0-9]{7,64}$/i.test(sha)?sha:null,
+    buildSha:identity.declaredSha,artifactBuildId:identity.artifactId,buildSourceBinding:identity.sourceBinding,
     environment:process.env.NODE_ENV==='production'?'production-mode':'development-mode',
     uptimeSeconds:Math.floor(process.uptime()),
     email:{configured:!!(process.env.RESEND_API_KEY&&process.env.RESEND_FROM_EMAIL),delivery:'unverified'},
