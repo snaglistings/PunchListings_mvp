@@ -53,3 +53,9 @@ test('scheduler rejects wrong secret and cannot deliver outside explicit product
  assert.equal((await api.POST(req('Bearer wrong'))).status,403);
  assert.equal((await api.POST(req('Bearer '+secret))).body.disabled,true);
 });
+
+test('global transport disable prevents scheduler claims even with worker flags enabled',async()=>{
+ const secret='s'.repeat(40);
+ const api=await load('internal/payment-receipt-worker',{'next/server':{NextResponse:{json:(body,{status=200}={})=>({body,status})}},'@/lib/mongodb':{getDb:async()=>{throw Error('DB must not be called');}},'@/lib/email':{sendEmail:async()=>{throw Error('provider must not be called');}},'@/lib/payment-receipt-email.mjs':{...receipts,receiptDeliveryEnabled:()=>true},'@/lib/transactional-templates.mjs':templates},{EMAIL_SCHEDULER_SECRET:secret,EMAIL_PROVIDER_ENABLED:'false'});
+ const r=await api.POST({headers:{get:()=> 'Bearer '+secret}});assert.equal(r.status,200);assert.equal(r.body.disabled,true);assert.equal(r.body.processed,0);
+});
