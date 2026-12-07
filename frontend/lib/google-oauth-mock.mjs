@@ -24,9 +24,10 @@ function binding(ctx,purpose,role){
   return {browserHash:hash(ctx.browserBinding),userId:null,profileId:null,tokenVersion:null};
 }
 // Private state/code/account/association maps; process-local fixture storage only.
-export function createMockOAuthHarness({env,now=Date.now,policies}={}){
+export function createMockOAuthHarness({env,now=Date.now,policies,associationStore=new Map()}={}){
   guard(env);
-  const states=new Map(),codes=new Map(),accounts=new Map(),emails=new Map(),associations=new Map();
+  const states=new Map(),codes=new Map(),accounts=new Map(),emails=new Map(),associations=associationStore;
+  if(typeof associations?.get!=='function'||typeof associations?.set!=='function')deny();
   const required=Object.freeze({...policies});
   if(Object.keys(required).length!==3||Object.values(required).some(v=>typeof v!=='string'||!v))deny();
   const current=()=>{guard(env);const t=now();if(!Number.isSafeInteger(t)||t<0)deny();return t;};
@@ -84,7 +85,7 @@ export function createMockOAuthHarness({env,now=Date.now,policies}={}){
   function revokeAssociation(context){
     const t=current(),b=binding(context,'business','pro'),r=associations.get(b.profileId);
     if(!r||r.userId!==b.userId||r.revokedAt!==null)deny();
-    r.revokedAt=t;r.status='revoked';r.revision=randomUUID();
+    r.revokedAt=t;r.status='revoked';r.revision=randomUUID();associations.set(b.profileId,r);
     return true;
   }
   function readAssociation(context){
