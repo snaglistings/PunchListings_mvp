@@ -126,7 +126,13 @@ class TestAdminIndustriesCRUD:
         s = admin_session["session"]
         cid = TestAdminIndustriesCRUD.created_id
         r = s.delete(f"{BASE}/api/admin/industries?id={cid}")
+        assert r.status_code == 409, r.text
+        r = s.put(f"{BASE}/api/admin/industries", json={"id": cid, "active": False})
+        assert r.status_code == 200, r.text
+        r = s.get(f"{BASE}/api/admin/industries")
         assert r.status_code == 200
+        row = next(x for x in r.json() if x["id"] == cid)
+        assert row["active"] is False and row["slug"] == TestAdminIndustriesCRUD.created_slug
 
 
 # ── Admin Services CRUD validation ───────────────────────────────────
