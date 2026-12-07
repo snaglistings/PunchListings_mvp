@@ -20,9 +20,12 @@ export async function storeLandingUpload(col,storage,item,bytes,batchId){
 // Offline operator primitive only; never invoked from public or admin HTTP.
 // Caller must independently stop writers and approve the exact isolated target.
 // Never deletes an object, and cannot publish corrupt or mismatched bytes.
-export async function recoverLandingUpload(D,storage,id,{env=process.env,action='inspect'}={}){
+export function assertOfflineMediaRecovery(D,env){
  const name=env.DB_NAME;
  if(env.APP_ENV!=='isolated'||env.CONFIRM_ISOLATED_STAGING!=='true'||env.LANDING_MEDIA_OFFLINE_RECOVERY_APPROVED!=='true'||!/^policy_staging_[A-Za-z0-9_]+$/.test(name??'')||D.databaseName!==name||env.MONGO_URL!=='mongodb://127.0.0.1:42491/'+name)throw Error('Offline disposable recovery target required');
+}
+export async function recoverLandingUpload(D,storage,id,{env=process.env,action='inspect'}={}){
+ assertOfflineMediaRecovery(D,env);
  const col=D.collection('landing_page_media'),row=await col.findOne({id}),p=row?.uploadPending;
  if(!row?._id||row.isActive!==false||!p||typeof p.token!=='string'||!/^[a-f0-9]{64}$/.test(p.sha256??'')||!validLandingAsset(row,id)||await col.findOne({id,_id:{$ne:row._id}})||await col.findOne({storageKey:row.storageKey,_id:{$ne:row._id}}))throw Error('Upload evidence requires review');
  const status=await storage.exists(row.storageKey);
