@@ -19,6 +19,10 @@ export function needsPolicySession(path, method = 'GET',guestEnabled=false) {
   path = path.replace(/\/+$/, '') || '/';
   if (!path.startsWith('/api/')) return false;
   if (method === 'OPTIONS' || PUBLIC_AUTH.has(path)) return false;
+  // Only exact pre-session Google authentication methods are public. Each
+  // handler independently checks approval, origin/state, rate and identity.
+  if(method==='GET'&&['/api/auth/google/status','/api/auth/google/callback','/api/auth/google/signup/callback'].includes(path))return false;
+  if(method==='POST'&&['/api/auth/google/start','/api/auth/google/signup/start'].includes(path))return false;
   // Stripe authenticates this callback independently using its signature.
   if (path === '/api/webhook/stripe' && method === 'POST') return false;
   // Guest submission and verification authenticate by a gated, expiring email capability.
