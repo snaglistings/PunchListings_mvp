@@ -58,9 +58,9 @@ export async function registerGoogleAccount(D,session,{input,identity,passwordHa
   Object.assign(user,accepted,{policyAcceptanceHistory:policies.map(p=>({slug:p.slug,version:p.version,at:now}))});
   for(const p of policies)await D.collection('policy_versions').updateOne({_id:p.version},{$setOnInsert:{...p,archivedAt:now}},{upsert:true,session});
   const inserted=await D.collection('users').insertOne(user,{session});
-  await D.collection(f.role==='pro'?'pro_profiles':'client_profiles').insertOne(profile,{session});
+  const insertedProfile=await D.collection(f.role==='pro'?'pro_profiles':'client_profiles').insertOne(profile,{session});
   await D.collection('google_auth_identities').insertOne({_id:key,issuer:identity.issuer,subject:identity.subject,userId:user.id,userRecordId:inserted.insertedId,accountTokenVersion:0,status:'linked',revokedAt:null,linkedAt:now},{session});
-  if(f.referralCode)await D.collection('google_registration_referrals').insertOne({_id:user.id,userId:user.id,profileId:profile.id,code:f.referralCode,status:'pending',createdAt:now},{session});
+  if(f.referralCode)await D.collection('google_registration_referrals').insertOne({_id:user.id,userId:user.id,profileId:profile.id,userRecordId:inserted.insertedId,profileRecordId:insertedProfile.insertedId,code:f.referralCode,status:'pending',attempts:0,createdAt:now},{session});
   return {...user,_id:inserted.insertedId};
 }
 // Explicit bounded recovery; shares existing idempotent referral ledger. No automatic worker startup.
@@ -69,8 +69,10 @@ export async function recoverGoogleRegistrationReferral(D,userId,redeem){
   if(!row)return false;
   const users=await D.collection('users').find({id:row.userId}).limit(2).toArray();
   const profiles=await D.collection('pro_profiles').find({id:row.profileId}).limit(2).toArray();
-  if(row.userId!==userId||users.length!==1||users[0].role!=='pro'||(users[0].status!=null&&users[0].status!=='active')||profiles.length!==1||profiles[0].userId!==userId)deny();
+  const same=(a,b)=>a!=null&&b!=null&&(a===b||(typeof a.equals==='function'&&a.equals(b)));
+  if(row.userId!==userId||users.length!==1||users[0].role!=='pro'||(users[0].status!=null&&users[0].status!=='active')||profiles.length!==1||profiles[0].userId!==userId||
+    !same(users[0]._id,row.userRecordId)||!same(profiles[0]._id,row.profileRecordId)||!/^PRO-[A-Z0-9]{5,32}$/.test(row.code))deny();
   await redeem(D,users[0],row.profileId,row.code);
-  await intents.updateOne({_id:userId,status:'pending',profileId:row.profileId,code:row.code},{$set:{status:'completed',completedAt:new Date()}});
+  await intents.updateOne({_id:userId,status:'pending',profileId:row.profileId,code:row.code},{$set:{status:'completed',completedAt:new Date()},$unset:{nextAttemptAt:1,lastError:1}});
   return true;
 }
