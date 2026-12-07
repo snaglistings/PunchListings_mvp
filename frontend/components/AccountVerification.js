@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {Card} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import GoogleAccountLink from '@/components/GoogleAccountLink';
 export default function AccountVerification({onVerified}){
  const [status,setStatus]=useState(null),[phone,setPhone]=useState(''),[codes,setCodes]=useState({email:'',phone:''}),[sent,setSent]=useState({}),[busy,setBusy]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState('');
  async function load(signal){
@@ -26,6 +27,7 @@ export default function AccountVerification({onVerified}){
  }
  return <Card className="p-4 space-y-4 mb-5" data-testid="account-verification">
  <h2 className="font-semibold text-lg">Verify your contact information</h2>
+ <GoogleAccountLink/>
  <p className="text-sm text-muted-foreground">{status?.role==='pro'?'Verify your sign-in email and personal phone number to confirm ownership and earn verification points. Separate business contact details are not verified by this process.':'Verify your email to receive estimates and invoices from professionals. Verify your phone to confirm ownership of your contact number.'}</p>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
  {message&&<p role="status" className="text-sm">{message}</p>}
