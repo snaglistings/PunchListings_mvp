@@ -195,3 +195,19 @@ PR #11 shared owner and history lookup rejects duplicate profile/owner IDs and a
 
 ## Notification controls increment
 New preference GET/PATCH requires authenticated unique client/pro account, exact BSON identity and current role/email/status/token version; unknown keys rejected and writes conditional. Receipt worker exact POST independently authenticates scheduler secret, requires production activation flags; other methods private. Candidate tests pending; NCR-019/029 remain partial.
+
+## Method-level incremental evidence — cumulative 2026-12-06 EST
+Exact e4c4579 all eight terminal workflows passed. Source increments 534d37f and ae0a55f include the following newly qualified or pending methods; the complete method-level audit is not claimed.
+
+| Method / route | Authorization predicate and evidence | Status |
+|---|---|---|
+| GET/PATCH/DELETE /jobs/[id] | Unique logical job; exact BSON _id and owner, status, assignment, revision CAS; current unique professional; denial of duplicate and illegal transition; 47736326521 focused PASS | Source/isolated, cumulative pending |
+| PATCH /schedule/appointments/[id] | Unique appointment and own calendar; exact CAS, current participant-bound intent and explicit offset; 47736326521 | Source/isolated |
+| GET /schedule/slots | Owner or client, exact unique professional for client availability | New correction pending |
+| PATCH/DELETE /schedule/slots/[slotId] | Unique slot and owned professional; exact BSON _id + booking state + revision; duplicate rejection and valid record tests | New correction pending |
+| POST /pro/documents/deliver | Existing document-owner and recipient checks; first dashboard quote intent only, no direct replay; 47736326521 | Source/isolated |
+| POST /chat/messages | Current unique room membership, exact sender, stored recipient and room identities, purchased-contact guard; private intent excluded from output; 47736326521 | Source/isolated |
+| POST /internal/lifecycle-email-worker and /internal/communication-email-worker | Exact scheduler POST, secret + production-only gates, source-bound verified recipient, scoped outbox claim | Source/isolated; operational scheduler/provider open |
+| Review recovery | Original review/profile/job record binding; unbound history excluded from automatic recovery; no rating rewrite when attribution uncertain; conflicting recipient notice not acknowledged; 47736326521 | Source/isolated; original records require private review |
+
+Preserve remaining route inventory as open until each applicable method and alternate native path has exact evidence. No actual managed DB inspection beyond existing read-only gate evidence, no historical records reassigned.

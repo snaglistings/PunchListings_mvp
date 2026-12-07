@@ -68,3 +68,9 @@ test('appointment confirmation captures durable intent and only explicit future 
  assert.equal((await f.call('PATCH',{status:'confirmed',confirmedStartAt:date+'T09:00:00-05:00'})).status,200);assert.deepEqual(f.appointments[0].lifecycleEmailIntent.names,['appointment-confirmed','appointment-reminder']);assert.equal(f.appointments[0].lifecycleEmailIntent.startAt.toISOString(),date+'T14:00:00.000Z');
  const g=await fixture('appointments/[id]',pro,{appointment:{status:'pending'}});assert.equal((await g.call('PATCH',{status:'confirmed'})).status,200);assert.deepEqual(g.appointments[0].lifecycleEmailIntent.names,['appointment-confirmed']);
 });
+
+test('slot update/delete require unique exact BSON identity and client read rejects ambiguous calendar',async()=>{
+ const dup=await fixture('slots/[slotId]',pro,{duplicateSlot:true});assert.equal((await dup.call('PATCH',{date:'2026-12-11'})).status,404);assert.equal((await dup.call('DELETE')).status,404);assert.equal(dup.writes.length,0);
+ const valid=await fixture('slots/[slotId]',pro);assert.equal((await valid.call('PATCH',{date:'2026-12-11'})).status,200);assert.equal(valid.writes[0].q._id,'slot-doc');assert.equal((await valid.call('DELETE')).status,200);assert.equal(valid.writes[1].q._id,'slot-doc');
+ const calendar=await fixture('slots',client,{duplicatePro:true});assert.equal((await calendar.call('GET',{},'proId=p1')).status,404);assert.equal(calendar.writes.length,0);
+});

@@ -37,6 +37,6 @@ export async function recoverReview(D,review,pro){
 export async function flushReviewRecovery(D,userId){
  const pro=await uniqueProfile(D,userId,userId);
  if(!pro)return;
- const rows=await D.collection('reviews').find({proId:pro.id,$or:[{summaryPending:true},{notificationPending:true}]}).sort({createdAt:1}).limit(20).toArray();
+ const rows=await D.collection('reviews').find({proId:pro.id,proDocumentId:pro._id,proUserId:pro.userId,$or:[{summaryPending:true},{notificationPending:true}]}).sort({createdAt:1}).limit(20).toArray();
  for(const row of rows)await recoverReview(D,row,pro);
 }

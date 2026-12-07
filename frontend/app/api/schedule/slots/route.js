@@ -2,7 +2,7 @@ import {withCalendarLock} from '@/lib/calendar-lock.mjs';
 import {db,json,stripPwd} from '@/lib/api-helpers';
 import {getUserFromRequest} from '@/lib/jwt';
 import {v4 as uuid} from 'uuid';
-import {ownCalendar,validId,validDate,validWindow,slotView} from '@/lib/schedule-security.mjs';
+import {ownCalendar,validId,validDate,validWindow,slotView,calendarProfessional} from '@/lib/schedule-security.mjs';
 export async function GET(req){
  try{
   const D=await db(),actor=await getUserFromRequest(req,D);
@@ -11,6 +11,7 @@ export async function GET(req){
   if(!validId(proId)||date&&!validDate(date))return json({error:'Invalid calendar'},400);
   const owner=await ownCalendar(D,actor,proId);
   if(!owner&&actor.role!=='client')return json({error:'forbidden'},403);
+  if(!owner&&!await calendarProfessional(D,proId))return json({error:'Calendar unavailable'},404);
   const filter={proId,date:date||{$gte:new Date().toISOString().slice(0,10),$lte:new Date(Date.now()+21*86400000).toISOString().slice(0,10)},...(!owner?{isBooked:false}:{})};
   const rows=await D.collection('schedule_slots').find(filter).sort({date:1,startTime:1}).limit(1000).toArray();
   return Response.json(rows.map(owner?stripPwd:slotView),{headers:{'Cache-Control':'no-store'}});
