@@ -83,7 +83,10 @@ class TestPublicIndustries:
         authoritative=admin_session["session"].get(f"{BASE}/api/admin/industries")
         assert authoritative.status_code == 200
         assert cats
-        assert {c["id"] for c in cats} == {c["id"] for c in authoritative.json()}
+        assert {c["id"] for c in cats} == {c["id"] for c in authoritative.json() if c.get("active") is not False}
+        all_rows = requests.get(f"{BASE}/api/industries?all=1")
+        assert all_rows.status_code == 200
+        assert {c["id"] for c in all_rows.json()} == {c["id"] for c in authoritative.json()}
         assert len({c["slug"] for c in cats}) == len(cats)
 
 
