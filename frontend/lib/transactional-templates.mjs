@@ -87,6 +87,7 @@ export const templates = Object.freeze({
     "message": "Review your remaining credits.",
     "action": "View credits"
   },
+  "login-lockout": {"subject":"PunchListings sign-in temporarily locked","message":"Repeated unsuccessful sign-in attempts triggered a temporary lockout. Review your account security and reset your password if needed.","action":"Review account security"},
   "security-alert": {
     "subject": "Important account security alert",
     "message": "Review recent security activity on your account.",

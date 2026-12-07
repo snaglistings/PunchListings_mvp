@@ -7,7 +7,7 @@ import {
   clientIp, attemptIdentifier, checkLockout, recordFailedAttempt,
   clearFailedAttempts, ensureAuthIndexes, MAX_FAILED_ATTEMPTS,
 } from '@/lib/auth-security';
-import { sendEmail } from '@/lib/email';
+
 
 // Constant-time-ish dummy hash used when email doesn't exist — prevents
 // user enumeration via response timing.
@@ -47,15 +47,7 @@ export async function POST(req) {
     const roleOk = !role || (user && (user.role === role || (role === 'admin' && ADMIN_ROLES.includes(user.role))));
 
     if (!credentialsOk || !roleOk) {
-      const rec = await recordFailedAttempt(D, identifier);
-      // Notify the account holder on lockout trigger
-      if (rec.locked && user?.email) {
-        await sendEmail({
-          to: user.email,
-          subject: 'Punchlistings: your account is temporarily locked',
-          body: `We detected ${MAX_FAILED_ATTEMPTS} failed sign-in attempts to your account from IP ${ip}. As a precaution, sign-in has been disabled for 15 minutes. If this wasn't you, please reset your password immediately at /forgot-password.\n\n– Punchlistings Security`,
-        }).catch(() => {});
-      }
+      const rec = await recordFailedAttempt(D, identifier, user);
       const remaining = Math.max(0, MAX_FAILED_ATTEMPTS - rec.failedCount);
       const message = !roleOk && credentialsOk ? `Not a ${role} account` : 'Invalid credentials';
       return NextResponse.json(

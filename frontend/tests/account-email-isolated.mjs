@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {MongoClient} from 'mongodb';
-import {recordAccountEmail,observeLowCredit,recordLowCreditEmail,drainAccountEmails,lowCreditThreshold,accountDeliveryEnabled} from '../lib/account-email.mjs';
+import {recordFailedAttempt,clearFailedAttempts} from '../lib/auth-security.js';
+import {recordAccountEmail,recordLockoutEmail,recoverLockoutEmails,observeLowCredit,recordLowCreditEmail,drainAccountEmails,lowCreditThreshold,accountDeliveryEnabled} from '../lib/account-email.mjs';
 const name=process.env.DB_NAME,uri=process.env.MONGO_URL;
 assert.equal(process.env.CONFIRM_ISOLATED_STAGING,'true');assert.match(name??'',/^policy_staging_[A-Za-z0-9_]+$/);assert.equal(uri,'mongodb://127.0.0.1:42491/'+name);
 const client=new MongoClient(uri);await client.connect();const D=client.db(name+'_account_email');
@@ -20,6 +21,17 @@ try{
  await D.collection('users').updateOne({_id:u._id},{$set:{'emailPreferences.low-credit-balance':false}});await drainAccountEmails(D,deliver,5);assert.equal(calls.length,2);
  await D.collection('users').updateOne({_id:u._id},{$set:{tokenVersion:1,passwordChangedAt:now,securityEmailPending:true,securityEmailIntent:{version:1,revision:'1',at:now,destination:u.email,role:'pro'}}});
  await recordAccountEmail(D,u,'security');await drainAccountEmails(D,deliver,5);assert.deepEqual(calls,['welcome-pro','low-credit-balance','security-alert']);
+ const account=await D.collection('users').findOne({_id:u._id});
+ const clock=new Date();
+ await Promise.all(Array.from({length:12},()=>recordFailedAttempt(D,'fixture-ip-1',account,clock)));
+ await Promise.all(Array.from({length:8},()=>recordFailedAttempt(D,'fixture-ip-2',account,clock)));
+ const attempts=await D.collection('login_attempts').find({}).toArray();assert.equal(attempts.length,2);assert.ok(attempts.every(x=>x.failedCount===5&&x.lockoutEmailPending));
+ await clearFailedAttempts(D,'fixture-ip-1');assert.equal((await D.collection('login_attempts').findOne({identifier:'fixture-ip-1'})).lockoutEmailPending,true);
+ const cut={collection:n=>n==='login_attempts'?{findOne:q=>D.collection(n).findOne(q),updateOne:async()=>{throw Error('interrupted');}}:D.collection(n)};
+ await assert.rejects(recordLockoutEmail(cut,attempts[0],clock));
+ await Promise.all(Array.from({length:6},()=>recoverLockoutEmails(D,10,clock)));await Promise.all(Array.from({length:6},()=>drainAccountEmails(D,deliver,5)));assert.equal(calls.filter(x=>x==='login-lockout').length,1);
+ await D.collection('users').updateOne({_id:u._id},{$set:{status:'active',approvalEmailIntent:{version:1,revision:'approval-1',at:clock,role:'pro',destination:u.email,approvedBy:'admin',profileId:p.id,profileDocumentId:p._id},approvalEmailPending:true}});
+ await Promise.all(Array.from({length:6},()=>recordAccountEmail(D,u,'approval')));await drainAccountEmails(D,deliver,5);assert.equal(calls.filter(x=>x==='pro-approved').length,1);
  assert.equal(lowCreditThreshold({}),null);assert.equal(lowCreditThreshold({LOW_CREDIT_EMAIL_THRESHOLD:'5'}),5);assert.equal(lowCreditThreshold({LOW_CREDIT_EMAIL_THRESHOLD:'1.5'}),null);
  assert.equal(accountDeliveryEnabled({APP_ENV:'staging'}),false);
  console.log('PASS account welcome/reset intent, concurrent low-credit episodes, rearm after recovery, opt-out, no financial writes and production gate');

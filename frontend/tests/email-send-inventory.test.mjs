@@ -9,7 +9,6 @@ async function walk(dir){const out=[];for(const e of await readdir(path.join(roo
 const direct={
  'frontend/app/api/auth/forgot-password/route.js':'single-use password-reset capability; intentionally synchronous, redacted',
  'frontend/app/api/auth/verification/route.js':'account challenge; provider acceptance gates confirmation',
- 'frontend/app/api/auth/login/route.js':'OPEN: direct lockout alert requires durable rate/identity redesign',
  'frontend/app/api/leads/route.js':'guest verification capability, production-only activation',
  'frontend/app/api/invoices/[id]/send/route.js':'explicit owner-authorized document delivery ledger',
  'frontend/app/api/quotes/[id]/send/route.js':'explicit owner-authorized document delivery ledger',

@@ -184,6 +184,7 @@ const appSpecs = {
   ]),
   login_attempts: spec(['identifier'], { identifier: text, failedCount: number }, [
     idx({ identifier: 1 }, { unique: true, name: 'uniq_login_attempt_identifier' }),
+    idx({lockoutEmailPending:1,lockoutEmailNextAt:1},{name:'login_lockout_email_recovery'}),
   ]),
   notifications: spec(['id', 'userId'], { userId: text, type: text, read: { bsonType: 'bool' } }, [
     idIndex,
@@ -291,6 +292,7 @@ const appSpecs = {
   sms_logs: spec(['id'], { to: text, status: text, provider: text }, [idIndex]),
   users: spec(['id', 'email', 'role'], { email: text, role: text, name: text, password: text,welcomeEmailIntent:{bsonType:'object'},welcomeEmailPending:{bsonType:'bool'},securityEmailIntent:{bsonType:'object'},securityEmailPending:{bsonType:'bool'} }, [
     idx({welcomeEmailPending:1,verifiedEmail:1,welcomeEmailNextAt:1,createdAt:1},{name:'welcome_email_recovery'}),
+    idx({approvalEmailPending:1,verifiedEmail:1,approvalEmailNextAt:1,createdAt:1},{name:'approval_email_recovery'}),
     idx({securityEmailPending:1,securityEmailNextAt:1,passwordChangedAt:1},{name:'security_email_recovery'}),
     idIndex,
     idx({ email: 1 }, { unique: true, name: 'uniq_user_email' }),
