@@ -1,5 +1,15 @@
 """Authentication boundary for native FastAPI routes. Consent is registration-only."""
 import httpx
+from bson import ObjectId
+
+
+def account_record_binding(user):
+    value = user.get('_id')
+    if isinstance(value, str) and value and len(value.encode('utf-16-le', errors='surrogatepass')) // 2 <= 512:
+        return 'string:' + value
+    if isinstance(value, ObjectId):
+        return 'objectid:' + str(value)
+    return None
 
 
 def protected_native_route(path: str, method: str) -> bool:
@@ -43,6 +53,10 @@ async def current_native_account(D, payload, required_role=None):
         return None
     if required_role is not None and role != required_role:
         return None
+    if 'record' in payload:
+        binding = account_record_binding(user)
+        if role not in ('client', 'pro') or binding is None or payload['record'] != binding:
+            return None
     if ('role' in payload and payload['role'] != role) or ('email' in payload and payload['email'] != user.get('email')):
         return None
     current, claimed = user.get('tokenVersion', 0), payload.get('tv', 0)
