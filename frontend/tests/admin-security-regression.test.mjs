@@ -1,3 +1,4 @@
+import * as sessionBinding from '../lib/session-record-binding.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -28,13 +29,13 @@ test('preview issuance restricts targets, requires audit and redacts user',async
  const res=await f.m.POST(req('',{targetUserId:'target'}));assert.equal(res.status,200);const b=await res.json();assert.equal(b.expiresIn,300);assert.equal(b.tokenType,'preview');assert.equal(Object.hasOwn(b.user,'password'),false);
 });
 test('signed preview token expires after five minutes and cannot authenticate or refresh',async()=>{
- const auth=await load('lib/jwt.js',{'./legal-policies.mjs':{currentPolicies:async()=>[],hasCurrentAcceptance:()=>true},jsonwebtoken:{default:jwt}});
+ const auth=await load('lib/jwt.js',{'./session-record-binding.mjs':sessionBinding,jsonwebtoken:{default:jwt}});
  const token=auth.signPreviewToken({id:'target',role:'client'},{id:'staff'});
  const payload=auth.verifyToken(token);assert.equal(payload.type,'preview');assert.equal(payload.actorId,'staff');assert.equal(payload.exp-payload.iat,300);
  const request={headers:{get:k=>k.toLowerCase()==='authorization'?'Bearer '+token:null},json:async()=>({refreshToken:token})};
  const db={collection:()=>{throw Error('preview must not query account');}};
  assert.equal(await auth.getSessionUser(request,db),null);assert.equal(await auth.getUserFromRequest(request,db),null);
- const refresh=await load('app/api/auth/refresh/route.js',{'@/lib/api-helpers':{db:async()=>{throw Error('preview must not acquire database');}},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/jwt':{verifyToken:auth.verifyToken,signAccessToken:auth.signAccessToken,buildAuthCookies:auth.buildAuthCookies},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}}});
+ const refresh=await load('app/api/auth/refresh/route.js',{'@/lib/api-helpers':{db:async()=>{throw Error('preview must not acquire database');}},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/session-record-binding.mjs':sessionBinding,'@/lib/jwt':{verifyToken:auth.verifyToken,signAccessToken:auth.signAccessToken,buildAuthCookies:auth.buildAuthCookies},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}}});
  assert.equal((await refresh.POST(request)).status,401);
 });
 test('CSV neutralizes formula prefixes and JSON excludes private fields',async()=>{

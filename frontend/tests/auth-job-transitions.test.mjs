@@ -1,3 +1,4 @@
+import * as sessionBinding from '../lib/session-record-binding.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFile} from 'node:fs/promises';
 import * as core from '../lib/core-integrity.mjs';
 import {uniqueIdentity} from '../lib/document-workflow.mjs';
@@ -10,7 +11,7 @@ test('login and refresh deny inactive accounts without issuing credentials',asyn
  for(const status of ['suspended','banned','disabled','active',undefined]){
   const user={_id:'account-doc',id:'u',email:'user@example.test',role:'client',status,password:'hash',tokenVersion:0};let issued=0;
   const D={collection:n=>({findOne:async q=>n==='users'&&!q._id?.$ne?user:null})};
-  const deps={'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/api-helpers':{db:async()=>D,stripPwd:x=>x},'@/lib/account-verification.mjs':{professionalVerification:x=>x},bcryptjs:{default:{compareSync:()=>true}},'@/lib/jwt':{verifyToken:()=>({type:'refresh',sub:'u',tv:0}),signAccessToken:()=>{issued++;return 'access';},signRefreshToken:()=> 'refresh',buildAuthCookies:()=>[]},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}},'@/lib/auth-security':{clientIp:()=>'',attemptIdentifier:()=>'',checkLockout:async()=>({locked:false}),recordFailedAttempt:async()=>({locked:false,failedCount:1}),clearFailedAttempts:async()=>{},ensureAuthIndexes:async()=>{},MAX_FAILED_ATTEMPTS:5},'@/lib/email':{sendEmail:async()=>{}}};
+  const deps={'@/lib/session-record-binding.mjs':sessionBinding,'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/api-helpers':{db:async()=>D,stripPwd:x=>x},'@/lib/account-verification.mjs':{professionalVerification:x=>x},bcryptjs:{default:{compareSync:()=>true}},'@/lib/jwt':{verifyToken:()=>({type:'refresh',sub:'u',tv:0}),signAccessToken:()=>{issued++;return 'access';},signRefreshToken:()=> 'refresh',buildAuthCookies:()=>[]},'next/server':{NextResponse:{json:(b,o)=>Response.json(b,o)}},'@/lib/auth-security':{clientIp:()=>'',attemptIdentifier:()=>'',checkLockout:async()=>({locked:false}),recordFailedAttempt:async()=>({locked:false,failedCount:1}),clearFailedAttempts:async()=>{},ensureAuthIndexes:async()=>{},MAX_FAILED_ATTEMPTS:5},'@/lib/email':{sendEmail:async()=>{}}};
   const login=await load('app/api/auth/login/route.js',deps),refresh=await load('app/api/auth/refresh/route.js',deps);
   const allowed=status===undefined||status==='active';
   const response=await login.POST(req({email:'user@example.test',password:'fixture'}));

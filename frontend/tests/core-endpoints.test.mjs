@@ -1,3 +1,4 @@
+import * as places from '../lib/google-places-provider.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -33,6 +34,7 @@ async function route(path,actor,records={},options={}){
  const m=new vm.SourceTextModule(source,{context:ctx});
  const deps={
  '@/lib/core-integrity.mjs':core,
+ '@/lib/google-places-provider.mjs':{...places,placesConfig:()=>{assert.fail('unauthorized review mutation reached provider configuration');},fetchPlacesReviews:async()=>{assert.fail('unauthorized review mutation reached provider transport');}},
  '@/lib/chat-security.mjs':chat,
  '@/lib/schedule-security.mjs':schedule,
  '@/lib/lifecycle-email.mjs':lifecycle,
