@@ -2,6 +2,19 @@ import {getUserFromRequest as actorFrom} from '@/lib/jwt';
 import {ownedNoteProfile as ownedPrivateProfile} from '@/lib/note-ownership.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
 
+const safeProjectImageUrl = (u) => {
+  if (typeof u !== 'string') return '';
+  const s = u.trim();
+  if (!s || s.length > 2048) return '';
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return s;
+  } catch {}
+  return '';
+};
+
 export async function PUT(req, { params }) {
   try {
     const { id } = await params;
@@ -19,20 +32,21 @@ export async function PUT(req, { params }) {
     if (body.date !== undefined) patch.date = new Date(body.date);
     if (body.address !== undefined) patch.address = body.address;
     if (body.images !== undefined) {
-      patch.images = (body.images || []).slice(0, 8).map(img => ({
-        url: img.url || '',
-        before: !!img.before,
-        after: !!img.after,
-        title: img.title || '',
-        date: img.date ? new Date(img.date) : null,
-        description: img.description || '',
+      patch.images = (Array.isArray(body.images) ? body.images : []).slice(0, 8).map(img => ({
+        url: safeProjectImageUrl(img?.url),
+        before: !!img?.before,
+        after: !!img?.after,
+        title: typeof img?.title === 'string' ? img.title.slice(0, 120) : '',
+        date: img?.date ? new Date(img.date) : null,
+        description: typeof img?.description === 'string' ? img.description.slice(0, 500) : '',
       }));
     }
     const result = await D.collection('pro_projects').updateOne({_id:proj._id,id,proId:proj.proId},{ $set: patch });
     if(!result.matchedCount)return json({error:'not found'},404);
     return json({ ok: true, project: stripPwd({ ...proj, ...patch }) });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[pro/projects] PUT failed:', err?.message);
+    return json({ error: 'Failed to update project' }, 500);
   }
 }
 
@@ -47,6 +61,7 @@ export async function DELETE(req, { params }) {
     if(!result.deletedCount)return json({error:'not found'},404);
     return json({ ok: true });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[pro/projects] DELETE failed:', err?.message);
+    return json({ error: 'Failed to delete project' }, 500);
   }
 }

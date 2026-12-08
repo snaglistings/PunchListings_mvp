@@ -32,6 +32,7 @@ export async function GET(_req, { params }) {
 
     return json({ project: publicProject(project), pro: pro ? stripPwd(pro) : null });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[pro/projects/public] GET failed:', err?.message);
+    return json({ error: 'Failed to load project' }, 500);
   }
 }

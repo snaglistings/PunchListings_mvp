@@ -3,6 +3,19 @@ import {ownedNoteProfile as ownedPrivateProfile} from '@/lib/note-ownership.mjs'
 import { db, json, stripPwd } from '@/lib/api-helpers';
 import { v4 as uuidv4 } from 'uuid';
 
+const safeProjectImageUrl = (u) => {
+  if (typeof u !== 'string') return '';
+  const s = u.trim();
+  if (!s || s.length > 2048) return '';
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return s;
+  } catch {}
+  return '';
+};
+
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
@@ -15,7 +28,8 @@ export async function GET(req) {
     const projects = await D.collection('pro_projects').find({ proId: {$in:ownership.identifiers} }).sort({ createdAt: -1 }).toArray();
     return json(projects.map(stripPwd));
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[pro/projects] GET failed:', err?.message);
+    return json({ error: 'Failed to load projects' }, 500);
   }
 }
 
@@ -38,13 +52,13 @@ export async function POST(req) {
         state: body.address?.state || '',
         zip: body.address?.zip || '',
       },
-      images: (body.images || []).slice(0, 8).map(img => ({
-        url: img.url || '',
-        before: !!img.before,
-        after: !!img.after,
-        title: img.title || '',
-        date: img.date ? new Date(img.date) : null,
-        description: img.description || '',
+      images: (Array.isArray(body.images) ? body.images : []).slice(0, 8).map(img => ({
+        url: safeProjectImageUrl(img?.url),
+        before: !!img?.before,
+        after: !!img?.after,
+        title: typeof img?.title === 'string' ? img.title.slice(0, 120) : '',
+        date: img?.date ? new Date(img.date) : null,
+        description: typeof img?.description === 'string' ? img.description.slice(0, 500) : '',
       })),
       createdAt: now, updatedAt: now,
     };
@@ -55,6 +69,7 @@ export async function POST(req) {
     await D.collection('pro_projects').insertOne(project);
     return json({ ok: true, project: stripPwd(project) });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[pro/projects] POST failed:', err?.message);
+    return json({ error: 'Failed to save project' }, 500);
   }
 }
