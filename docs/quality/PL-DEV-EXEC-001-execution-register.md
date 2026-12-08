@@ -46,7 +46,8 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10-16 | Not started in this increment | |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01 (Registration) and FUN-02 (Authentication) COMPLETE with source fixes, 393/393 frontend tests, and live Atlas staging acceptance. Next: FUN-03 (Homeowner workflow) through FUN-20. |
+| 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
 
@@ -61,3 +62,17 @@ Checks 5–7 ran directly in the primary staging shell. Login and cookie-authent
 - 2026-12-08T19:34:40.521790+00:00 admin PASS
 
 Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and live provider gates remain held.
+
+## DLC-10 Phase 3 progress, December 8, 2026
+
+### FUN-01 (Registration) & FUN-02 (Authentication) — COMPLETE
+
+- **Corrections implemented:**
+  1. `frontend/lib/legal-policies.mjs`: `archivePolicy` now sets required `id: p.version` and omits null `updatedAt`, fixing MongoDB Atlas JSON Schema validation error 121 on `policy_versions` that previously broke live registration.
+  2. `frontend/app/api/auth/logout/route.js`: server-side session revocation via atomic `$inc: { tokenVersion: 1 }` for valid access or refresh tokens before clearing cookies.
+  3. `frontend/app/api/auth/signup/route.js`: email trim/format validation, bcrypt 72-byte password bound, safe 500 error handling, and duplicate-safe `welcome_bonus` (+20) ledger upsert in `credits_transactions` for pro signups.
+  4. `frontend/app/api/admin/users/[id]/route.js`: strict `status` allowlist validation, durable duplicate-safe in-app `pro_approved` notification (`dedupeKey`) alongside `approvalEmailIntent`, and `logAudit` recording on approval/privilege/status transitions.
+  5. `frontend/app/api/auth/me/route.js`: safe 500 error handling.
+- **Regression tests:** `frontend/tests/auth-lifecycle-approval.test.mjs` added; full Node 22 frontend suite 393/393 passed (exit 0).
+- **Live Atlas staging acceptance (http://127.0.0.1:5000 against `punchlistings_staging`, exit 0):** verified policy consent enforcement (409), input validation (400), homeowner + pro registration (200), duplicate email rejection (409), pro `welcome_bonus` ledger persistence, verification status + provider fail-closed (503 `EMAIL_PROVIDER_NOT_CONFIGURED`), unauthorized approval refusal (403), invalid status refusal (400), admin `pending -> active` approval + `approvalEmailIntent` + durable `pro_approved` notification, login/me/session/refresh, server-side logout revocation (old access & refresh rejected 401), forgot-password anti-enumeration (200), legacy unbound reset token rejection (400), bound password reset + session revocation + new password login, and post-cleanup `verifyReadiness` PASS.
+- **Next unfinished requirement:** FUN-03 (Homeowner workflow) through FUN-20, followed by DLC-11–16.

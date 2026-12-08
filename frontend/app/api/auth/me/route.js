@@ -14,6 +14,6 @@ export async function GET(req) {
     if (user.role === 'client') profile = await D.collection('client_profiles').findOne({ userId: user.id });
     return NextResponse.json({ user: stripPwd(user), profile: stripPwd(profile) });
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'Authentication check failed' }, { status: 500 });
   }
 }

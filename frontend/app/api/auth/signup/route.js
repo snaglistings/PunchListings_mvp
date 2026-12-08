@@ -16,25 +16,30 @@ export async function POST(req) {
     const ALLOWED_SIGNUP_ROLES = new Set(['pro', 'client']);
     const requestedRole = (body?.role || '').toLowerCase();
     const role = ALLOWED_SIGNUP_ROLES.has(requestedRole) ? requestedRole : 'client';
-    if (!email || !password) return NextResponse.json({ error: 'email and password required' }, { status: 400 });
-    if (password.length < 6) return NextResponse.json({ error: 'password must be at least 6 characters' }, { status: 400 });
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!normalizedEmail || normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return NextResponse.json({ error: 'Valid email and password required' }, { status: 400 });
+    }
+    if (typeof password !== 'string' || password.length < 6 || Buffer.byteLength(password, 'utf8') > 72) {
+      return NextResponse.json({ error: 'password must be between 6 and 72 bytes' }, { status: 400 });
+    }
     const D = await db();
     const policies=await currentPolicies(D);
     const acceptance=acceptancePatch(body.agreements,policies);
     if(!acceptance)return NextResponse.json({error:'Review and accept all three current policies before signing up',code:'POLICY_ACCEPTANCE_REQUIRED'},{status:409});
     await archivePolicies(D,policies);
-    const exists = await D.collection('users').findOne({ email: email.toLowerCase() });
+    const exists = await D.collection('users').findOne({ email: normalizedEmail });
     if (exists) return NextResponse.json({ error: 'email already registered' }, { status: 409 });
 
     // Resolve display name: prefer firstName+lastName, fall back to name or email
     const displayName = (firstName && lastName)
       ? `${firstName} ${lastName}`
-      : (firstName || lastName || name || email);
+      : (firstName || lastName || name || normalizedEmail);
 
     const id = uuidv4();
     const now = new Date();
     const user = {
-      id, name: displayName, email: email.toLowerCase(),
+      id, name: displayName, email: normalizedEmail,
       password: bcrypt.hashSync(password, 10), role,
       ...(firstName ? { firstName } : {}),
       ...(lastName  ? { lastName  } : {}),
@@ -44,7 +49,7 @@ export async function POST(req) {
       ...acceptance,
       policyAcceptanceHistory:policies.map(p=>({slug:p.slug,version:p.version,at:now})),
       createdAt: now,
-      welcomeEmailIntent:{version:1,revision:id,at:now,role,destination:email.toLowerCase()},
+      welcomeEmailIntent:{version:1,revision:id,at:now,role,destination:normalizedEmail},
       welcomeEmailPending:true
     };
     await D.collection('users').insertOne(user);
@@ -56,7 +61,7 @@ export async function POST(req) {
         businessName: businessName || displayName,
         ownerName: displayName,
         firstName: firstName || '', lastName: lastName || '',
-        phone: phone || '', email: email.toLowerCase(),
+        phone: phone || '', email: normalizedEmail,
         street: body.street || '', city: body.city || '', state: body.state || '', zipcode: zip || '',
         businessStreet: body.businessStreet || '', businessCity: body.businessCity || '',
         businessState: body.businessState || '', businessZipcode: body.businessZipcode || zip || '',
@@ -76,6 +81,26 @@ export async function POST(req) {
         createdAt: new Date()
       };
       await D.collection('pro_profiles').insertOne(profile);
+      try {
+        await D.collection('credits_transactions').updateOne(
+          { id: `welcome-bonus:${profile.id}` },
+          {
+            $setOnInsert: {
+              id: `welcome-bonus:${profile.id}`,
+              proId: profile.id,
+              userId: id,
+              type: 'welcome_bonus',
+              amount: 20,
+              balanceAfter: 20,
+              description: 'Welcome bonus credits',
+              createdAt: now,
+            },
+          },
+          { upsert: true }
+        );
+      } catch (e) {
+        if (e?.code !== 11000) throw e;
+      }
 
       // Shared durable redemption; signup is not rolled back if referral is pending.
       if(typeof body.referralCode==='string'&&body.referralCode.trim()){
@@ -89,7 +114,7 @@ export async function POST(req) {
         firstName: firstName || '', lastName: lastName || '',
         street: body.street || '', address2: body.address2 || '',
         city: body.city || '', state: body.state || '', zipcode: zip || '',
-        phone: phone || '', email: email.toLowerCase(),
+        phone: phone || '', email: normalizedEmail,
         inspirationImages: [],
         favorites: [], moodboard: []
       };
@@ -106,6 +131,6 @@ export async function POST(req) {
     cookies.forEach((c) => res.headers.append('Set-Cookie', c));
     return res;
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'Registration failed' }, { status: 500 });
   }
 }

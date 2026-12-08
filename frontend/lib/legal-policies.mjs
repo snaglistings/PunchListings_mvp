@@ -40,6 +40,8 @@ export function acceptanceEvidenceToPreserve(user,now=new Date()){
  });
 }
 export async function archivePolicy(D,p){
- await D.collection('policy_versions').updateOne({_id:p.version},{$setOnInsert:{...p,archivedAt:new Date()}},{upsert:true});
+ const {updatedAt,...rest}=p;
+ const doc={id:p.version,...rest,...(updatedAt!=null?{updatedAt}:{}),archivedAt:new Date()};
+ await D.collection('policy_versions').updateOne({_id:p.version},{$setOnInsert:doc},{upsert:true});
 }
 export async function archivePolicies(D,policies){for(const p of policies)await archivePolicy(D,p);}

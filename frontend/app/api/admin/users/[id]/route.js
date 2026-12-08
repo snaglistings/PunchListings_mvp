@@ -56,8 +56,10 @@ export async function PUT(req, { params }) {
     // Delegated administrators may manage ordinary accounts, not staff or privilege grants.
     const staff=['admin','subAdmin','moderator'];
     const roles=[...staff,'pro','client'];
+    const ALLOWED_STATUSES = ['active', 'pending', 'suspended', 'banned', 'inactive'];
     if(actor.role!=='admin'&&(staff.includes(user.role)||(body.role!==undefined&&body.role!==user.role)||(body.isModerator!==undefined&&body.isModerator!==!!user.isModerator)))return json({error:'Privilege changes require a full administrator'},403);
     if(body.role!==undefined&&!roles.includes(body.role))return json({error:'Invalid role'},400);
+    if(body.status!==undefined&&!ALLOWED_STATUSES.includes(body.status))return json({error:'Invalid status'},400);
     if(body.isModerator!==undefined&&typeof body.isModerator!=='boolean')return json({error:'Invalid moderator flag'},400);
     if(body.email!==undefined&&(typeof body.email!=='string'||body.email.length>254||!/^\S+@\S+\.\S+$/.test(body.email.trim())))return json({error:'Invalid email'},400);
     // ── users record ──────────────────────────────────────────────────
@@ -86,9 +88,13 @@ export async function PUT(req, { params }) {
     if(emailChanged)Object.assign(userPatch,{verifiedEmail:false,verifiedEmailAt:null,verifiedEmailDestination:null});
     if(phoneChanged)Object.assign(userPatch,{verifiedPhone:false,verifiedPhoneAt:null,verifiedPhoneDestination:null});
     const privilegeChanged=(userPatch.role!==undefined&&userPatch.role!==user.role)||(userPatch.status!==undefined&&userPatch.status!==user.status)||(userPatch.isModerator!==undefined&&userPatch.isModerator!==user.isModerator);
+    let approvalEvent = null;
     if(user.role==='pro'&&user.status==='pending'&&userPatch.status==='active'&&(userPatch.role??user.role)==='pro'){
       if(!originalProfile||emailChanged)return json({error:'Approve the existing professional profile and unchanged email separately'},409);
-      Object.assign(userPatch,{approvalEmailIntent:{version:1,revision:uuidv4(),at:new Date(),approvedBy:actor.id,role:'pro',destination:user.email,profileId:originalProfile.id,profileDocumentId:originalProfile._id,tokenVersion:(user.tokenVersion??0)+1},approvalEmailPending:true,approvalEmailNextAt:new Date()});
+      const approvalAt = new Date();
+      const approvalRevision = uuidv4();
+      approvalEvent = { revision: approvalRevision, at: approvalAt };
+      Object.assign(userPatch,{approvalEmailIntent:{version:1,revision:approvalRevision,at:approvalAt,approvedBy:actor.id,role:'pro',destination:user.email,profileId:originalProfile.id,profileDocumentId:originalProfile._id,tokenVersion:(user.tokenVersion??0)+1},approvalEmailPending:true,approvalEmailNextAt:approvalAt});
     }
     const changed=await D.collection('users').updateOne({_id:user._id,id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null},{$set:userPatch,...(emailChanged||phoneChanged||privilegeChanged?{$inc:{tokenVersion:1}}:{})});
     if(!changed.matchedCount)return json({error:'Account changed; reload'},409);
@@ -125,6 +131,48 @@ export async function PUT(req, { params }) {
       if (hasProfileKeys) {
         if(originalProfile){const changed=await D.collection('client_profiles').updateOne(profileIdentity(originalProfile),{$set:profilePatch});if(!changed.matchedCount)return json({error:'Profile changed; reload account before retrying'},409);}
       }
+    }
+
+    if (approvalEvent) {
+      const dedupeKey = `pro-approved:${user.id}:${approvalEvent.revision}`;
+      try {
+        await D.collection('notifications').updateOne(
+          { dedupeKey },
+          {
+            $setOnInsert: {
+              id: `pro-approved:${approvalEvent.revision}`,
+              userId: user.id,
+              type: 'pro_approved',
+              title: 'Professional account approved',
+              message: 'Your professional account has been approved and is now active.',
+              link: '/pro/dashboard',
+              read: false,
+              dedupeKey,
+              createdAt: approvalEvent.at,
+            },
+          },
+          { upsert: true }
+        );
+      } catch (e) {
+        if (e?.code !== 11000) throw e;
+      }
+    }
+
+    if (approvalEvent || privilegeChanged || emailChanged) {
+      await logAudit(D, {
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: approvalEvent ? 'pro_approved' : 'admin_user_updated',
+        targetId: user.id,
+        targetRole: userPatch.role ?? user.role,
+        details: {
+          ...(approvalEvent ? { approvalRevision: approvalEvent.revision, profileId: originalProfile.id } : {}),
+          ...(userPatch.status !== undefined && userPatch.status !== user.status ? { previousStatus: user.status ?? 'active', newStatus: userPatch.status } : {}),
+          ...(userPatch.role !== undefined && userPatch.role !== user.role ? { previousRole: user.role, newRole: userPatch.role } : {}),
+          ...(emailChanged ? { emailChanged: true } : {}),
+        },
+        ip: ipFromReq(req),
+      }).catch(() => {});
     }
 
     // Return updated state
