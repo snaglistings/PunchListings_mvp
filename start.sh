@@ -161,9 +161,11 @@ else
 fi
 
 # ── Python backend ────────────────────────────────────────────────────────────
-echo "Installing Python dependencies..."
 cd "$ROOT/backend"
-if [[ "${PUNCHLISTINGS_ISOLATED_SUPERVISOR:-}" != true ]]; then pip install -r requirements.txt --quiet 2>&1 | tail -3; fi
+if [[ "${PUNCHLISTINGS_ISOLATED_SUPERVISOR:-}" != true ]] && ! python3 -c "import fastapi, uvicorn, motor, pymongo, jwt, httpx, apscheduler, openai, stripe, dotenv" 2>/dev/null; then
+  echo "Installing Python dependencies..."
+  pip install -r requirements.txt --quiet 2>&1 | tail -3
+fi
 
 start_backend() {
   local -a args=(server:app --host "$BIND_HOST" --port 8001)

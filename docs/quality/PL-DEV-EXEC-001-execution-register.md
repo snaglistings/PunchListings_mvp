@@ -22,7 +22,9 @@ This register tracks DLC status only and does not close NCRs.
 | Dedicated staging Groq selection | The named `PunchListings-Staging-Groq` secret is present. Staging verifies it and requires both Groq enablement flags false; startup removes inherited `GROQ_API_KEY` from the child process while retaining the dedicated secret. Groq request code continues to reject staging, so this does not activate provider calls. |
 | Latest isolated build and artifact inspection | Exact lockfile, Node 22: compile passed, 121/121 static pages; 206 trace manifests and 2168 files; 0 suspicious trace paths and 0 private sentinels in `.next`. |
 | Runtime guard parity | Next.js `verifyReadiness` and FastAPI `verify_readiness` check identical claim id/version/provisioning id/manifest hash/settings/indexes |
-| Atlas read-only probe | Still refused at TLS handshake (alert 80) after the network-list update. Workspace egress remains `136.67.18.247`; connection, grants and existing records remain unverified. No Atlas write attempted. |
+| Atlas read-only probe | Passed TLS handshake and ping to `punchlistings_staging` on `pl-staging-01.ygcv3mk.mongodb.net`. Verified authenticated user `pl_staging_app` with database-scoped `readWrite` role on `punchlistings_staging` only, matching environment marker (`pl-staging-01-v1`), and only `infrastructure_checks` prior to initialization. |
+| Guarded managed provisioning & Atlas initialization | Enforced `pl_staging_app` username across JS/Python config, passed 388/388 frontend tests, 13/13 backend config/Groq tests, and local disposable MongoDB integration test (58 collections, 162 indexes). Initialized `punchlistings_staging` on Atlas: 58 app collections (+ preserved `infrastructure_checks` = 59 total), 58 validators, 162 indexes, synthetic fixtures. Second run returned `already-completed` (idempotent). Both Next.js `verifyReadiness` and FastAPI `verify_readiness` passed against Atlas. |
+| Primary workspace activation & startup | Activated on local branch `staging/active-pl-dev-exec-001` preserving all prior branches, preservation refs, and `private-evidence/CFG-BACKUP-001` permissions. Updated firewall-blocked packages (`next@15.5.29`, `maplibre-gl@6.21.0`, `cross-spawn@^7.1.2`; removed unused `python-jose`). Frontend 388/388 tests and production build (121/121 pages) passed. `Start application` running cleanly on ports 5000 (Next.js) and 8001 (FastAPI) against Atlas with no local `mongod`; child processes have `PunchListings-Staging-Groq` set, `GROQ_API_KEY` stripped, `GROQ_ENABLED=false`, `GROQ_MODE=mock`, `TWILIO_MODE=mock`, `SMS_LIVE_APPROVED=false`. |
 
 ## Corrections made in this increment
 
@@ -37,10 +39,10 @@ This register tracks DLC status only and does not close NCRs.
 |---|---|---|
 | 01 Staging configuration | Complete offline | Dedicated staging Groq secret selected; shared key is removed from staging child processes. Both Groq live flags must remain false, and no provider call is enabled. |
 | 02 Runtime safety | Complete offline | Qualified by suites above. |
-| 03 Managed provisioning | Qualified offline; hard block retained | Atlas TLS handshake still fails; least-privilege grants and preflight identity marker cannot yet be verified. |
-| 04 Isolated build | Pass | Exact lockfile on Node 20 and Node 22; latest rebuild on Node 22 passed. |
+| 03 Managed provisioning | Complete | Enforced `pl_staging_app` user and exact-target staging guard; qualified via unit + disposable MongoDB integration tests. |
+| 04 Isolated build | Pass | Exact lockfile on Node 20 and Node 22; primary workspace build (Next 15.5.29) passed with 121/121 static pages. |
 | 05 Artifact security | Pass | Latest emitted traces inspected; sentinels absent. |
-| 06 Primary workspace activation | Not started | The primary workspace's `frontend/node_modules` has Next 16.5.0 while the lock specifies 15.5.20; activation needs a lockfile install. |
-| 07 Atlas initialization | Blocked (external) | Read-only Atlas handshake remains blocked. No database object inspection or initialization took place. |
-| 08–09 Startup / acceptance | Blocked | Depends on Atlas access and verified preflight; Groq remains disabled. |
-| 10–16 | Not started in this increment | |
+| 06 Primary workspace activation | Complete | Activated on `staging/active-pl-dev-exec-001`; preserved original branches, refs, and private evidence; installed firewall-approved dependencies. |
+| 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
+| 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
+| 09–16 | Not started in this increment | |
