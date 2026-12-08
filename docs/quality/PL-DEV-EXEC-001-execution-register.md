@@ -47,7 +47,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–18 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 397/397 pass. Next: FUN-19 (Legal, Profiles & Saved Records) and FUN-20 (Security & Authorization). |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–19 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 397/397 pass. Next: FUN-20 (Security & Authorization). |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -151,4 +151,10 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
 
 - **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified unauthenticated requests are rejected (`401`) on notification listing, mark-all-read, and email preferences; verified cross-account `userId` queries and mark-all-read are denied (`403`) and cross-account single-read returns `404`; verified unread filtering, single mark-read, mark-all-read (leaving other accounts' notifications untouched), email preference retrieval, invalid preference rejection (`400`), and toggle persistence. Cleaned all synthetic fixtures and passed `verifyReadiness`. No external email provider was activated.
 - **Code review outcome:** No defect demonstrated. Existing email outbox/recovery suites cover durable outbox and preference enforcement.
-- **Next unfinished requirement:** FUN-19 (Legal, Profiles & Saved Records), followed by FUN-20 (Security & Authorization) and DLC-11–16.
+- **Historical continuation after FUN-18:** FUN-19 (Legal, Profiles & Saved Records); the current next item is recorded below.
+
+### FUN-19 (Legal, Profiles & Saved Records) — COMPLETE
+
+- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified `GET /api/legal` returns the 3 active policies; verified client profile `GET/PUT /api/client/profile` (pro denied `403`, update persists and syncs user name); verified favorites (`POST`/`GET`/`DELETE`) and moodboard (`POST` `201`/`GET`/`DELETE`) with cross-account denials (`403`); verified pro private notes (`POST`/`GET`/`DELETE`) with cross-account denials (`403`/`404`). Cleaned all synthetic fixtures and passed `verifyReadiness`.
+- **Code review outcome:** No defect demonstrated. Existing profile, legal, client-private-records, and note-ownership suites cover these surfaces.
+- **Next unfinished requirement:** FUN-20 (Security & Authorization), followed by DLC-11–16.
