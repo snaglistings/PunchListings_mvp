@@ -16,7 +16,7 @@ export function clientDocument(doc, kind, pro) {
   result.kind=kind;
   result.businessName=pro?.businessName || 'Professional';
   result.lineItems=(Array.isArray(doc.lineItems)?doc.lineItems:[]).map(i=>({desc:i.desc||i.description||i.name||'',qty:i.qty??i.quantity??1,unitPrice:i.unitPrice??i.price??0}));
-  result.history=(Array.isArray(doc.history)?doc.history:[]).filter(h=>['sent','edit','accepted','modification_requested'].includes(h.type)).map(h=>({type:h.type,at:h.at,actorRole:h.actorRole,...(h.type==='modification_requested'?{note:h.note}:{}),...(h.type==='edit'?{fields:h.fields}: {})}));
+  result.history=(Array.isArray(doc.history)?doc.history:[]).filter(h=>['sent','edit','accepted','declined','modification_requested'].includes(h.type)).map(h=>({type:h.type,at:h.at,actorRole:h.actorRole,...(['declined','modification_requested'].includes(h.type)&&h.note?{note:h.note}:{}),...(h.type==='edit'?{fields:h.fields}: {})}));
   result.canReview=canReview(doc,kind);
   return result;
 }

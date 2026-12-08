@@ -39,6 +39,7 @@ export async function POST(req, { params }) {
       const {status,...result}=await reconcileAcceptedDelivery(D,'quotes',q,actor,body.reconcileDeliveryId);
       return json(result,status);
     }
+    if(q.status==='declined')return json({error:'Declined estimates cannot be delivered'},409);
     const idShort = String(q.id).slice(0, 8).toUpperCase();
     const shareUrl = shareUrlFor('estimate', q.id, req);
     if (!shareUrl) return json({error:'Document link origin is not configured'},503);

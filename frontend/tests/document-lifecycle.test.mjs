@@ -30,7 +30,7 @@ async function setup(){
  const helperSource=await readFile(new URL('../lib/api-helpers.js',import.meta.url),'utf8');
  const totalsSource=helperSource.slice(helperSource.indexOf('export function quoteTotals'),helperSource.indexOf('// Haversine distance'));
  const totalsModule=new vm.SourceTextModule(totalsSource,{context});await totalsModule.link(()=>{});await totalsModule.evaluate();
- const deps={'@/lib/review-recovery.mjs':{flushReviewRecovery:async()=>{}},'@/lib/api-helpers':{db:async()=>fixture.db,json:(b,s=200)=>Response.json(b,{status:s}),stripPwd:d=>{const {_id,...rest}=d;return rest;},quoteTotals:totalsModule.namespace.quoteTotals},'@/lib/jwt':{getUserFromRequest:async req=>{const id=req.headers.get('x-fixture-actor');return id==='u'?{id,role:'pro'}:id==='c'||id==='other'?{id,role:'client'}:null;}},'@/lib/document-amounts.mjs':amounts,'@/lib/document-workflow.mjs':workflow,'@/lib/communication-email.mjs':communication,'@/lib/client-documents.mjs':clients,'@/lib/core-integrity.mjs':integrity,'@/lib/document-share.mjs':share,uuid:{v4:randomUUID},'node:crypto':{createHash}};
+  const deps={'@/lib/review-recovery.mjs':{flushReviewRecovery:async()=>{}},'@/lib/api-helpers':{db:async()=>fixture.db,json:(b,s=200)=>Response.json(b,{status:s}),stripPwd:d=>{const {_id,...rest}=d;return rest;},quoteTotals:totalsModule.namespace.quoteTotals},'@/lib/jwt':{getUserFromRequest:async req=>{const id=req.headers.get('x-fixture-actor');return id==='u'?{id,role:'pro'}:id==='c'||id==='other'?{id,role:'client'}:null;}},'@/lib/document-amounts.mjs':amounts,'@/lib/document-workflow.mjs':workflow,'@/lib/communication-email.mjs':communication,'@/lib/client-documents.mjs':clients,'@/lib/core-integrity.mjs':integrity,'@/lib/document-share.mjs':share,'@/lib/password-reset-origin.mjs':{documentLinkOrigin:()=> 'https://staging.invalid'},'@/lib/document-delivery-ledger.mjs':{claimDocumentDelivery:async()=>({}),acknowledgeDocumentDelivery:async()=>({}),releaseUnsentDelivery:async()=>{},recordDeliveryHistory:async()=>true,reconcileAcceptedDelivery:async()=>({status:200})},'@/lib/email':{sendEmail:async()=>({status:'sent',msgId:'fixture'})},'@/lib/sms':{sendSms:async()=>({status:'sent',sid:'fixture'})},'@/lib/pdf':{buildDocPdf:async()=>({bytes:Buffer.alloc(0),filename:'fixture.pdf'})},uuid:{v4:randomUUID},'node:crypto':{createHash}};
  const cache=new Map();
  async function call(path,method,actor,body,id){
  if(!cache.has(path)){const src=await readFile(new URL('../app/api/'+path+'/route.js',import.meta.url),'utf8');const m=new vm.SourceTextModule(src,{context});await m.link(s=>{const d=deps[s];if(!d)throw Error('Missing mock '+s);return new vm.SyntheticModule(Object.keys(d),function(){for(const [k,v] of Object.entries(d))this.setExport(k,v);},{context});});await m.evaluate();cache.set(path,m.namespace);}
@@ -185,3 +185,27 @@ test('both quote approval routes persist one bound email intent and reject ambig
 });
 
 test('first dashboard quote delivery records a recipient-bound email intent once',async()=>{const {call,data}=await setup();const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]});const id=created.body.quote.id;assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,200);const intent=structuredClone(data.quotes[0].communicationEmailIntent);assert.equal(intent.name,'quote-received');assert.equal(intent.userDocumentId,'client-db');await call('pro/documents/deliver','POST','u',{kind:'quotes',id});assert.deepEqual(data.quotes[0].communicationEmailIntent,intent);});
+test('homeowner can decline a delivered quote and declined quotes are terminal',async()=>{
+ const {call,data}=await setup();
+ const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{desc:'Labor',qty:1,unitPrice:100}]});
+ assert.equal(created.status,200);
+ const id=created.body.quote.id;
+ assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,200);
+ const current=(await call('client/documents','GET','c')).body.quotes[0];
+ assert.equal((await call('client/documents','POST','other',{kind:'quotes',id,action:'decline',revision:current.updatedAt})).status,404);
+ assert.equal((await call('client/documents','POST','c',{kind:'quotes',id,action:'decline',revision:'stale'})).status,409);
+ const declined=await call('client/documents','POST','c',{kind:'quotes',id,action:'decline',note:'The estimate exceeds my budget',revision:current.updatedAt});
+ assert.equal(declined.status,200);
+ const stored=data.quotes[0];
+ assert.equal(stored.status,'declined');
+ assert.equal(stored.reviewStatus,'declined');
+ assert.ok(stored.history.some(h=>h.type==='declined'&&h.note==='The estimate exceeds my budget'));
+ const visible=(await call('client/documents','GET','c')).body.quotes[0];
+ assert.equal(visible.canReview,false);
+ assert.ok(visible.history.some(h=>h.type==='declined'&&h.note==='The estimate exceeds my budget'));
+ assert.equal((await call('client/documents','POST','c',{kind:'quotes',id,action:'approve',revision:visible.updatedAt})).status,409);
+ assert.equal((await call('quotes/[id]','PATCH','u',{notes:'reopen'},id)).status,409);
+ assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,409);
+ assert.equal((await call('quotes/[id]/send','POST','u',{channel:'link'},id)).status,409);
+ assert.equal(data.notifications.some(n=>n.userId==='u'&&n.title==='Estimate declined'),true);
+});

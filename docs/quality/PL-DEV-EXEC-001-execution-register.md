@@ -1,6 +1,6 @@
 # PL-DEV-EXEC-001 — Execution Register (staging, Phases 2–3)
 
-Status date: 2026-12-08. Branch `staging/runtime-safety-6aff6a45` (local only; not pushed or merged).
+Status date: 2026-12-08. Branch `staging/active-pl-dev-exec-001` (local only; not pushed or merged).
 Canonical NCR register remains `NCR-2026-12-04.md`; release gates remain HOLD (`production-release-gates.md`).
 This register tracks DLC status only and does not close NCRs.
 
@@ -25,6 +25,7 @@ This register tracks DLC status only and does not close NCRs.
 | Atlas read-only probe | Passed TLS handshake and ping to `punchlistings_staging` on `pl-staging-01.ygcv3mk.mongodb.net`. Verified authenticated user `pl_staging_app` with database-scoped `readWrite` role on `punchlistings_staging` only, matching environment marker (`pl-staging-01-v1`), and only `infrastructure_checks` prior to initialization. |
 | Guarded managed provisioning & Atlas initialization | Enforced `pl_staging_app` username across JS/Python config, passed 388/388 frontend tests, 13/13 backend config/Groq tests, and local disposable MongoDB integration test (58 collections, 162 indexes). Initialized `punchlistings_staging` on Atlas: 58 app collections (+ preserved `infrastructure_checks` = 59 total), 58 validators, 162 indexes, synthetic fixtures. Second run returned `already-completed` (idempotent). Both Next.js `verifyReadiness` and FastAPI `verify_readiness` passed against Atlas. |
 | Primary workspace activation & startup | Activated on local branch `staging/active-pl-dev-exec-001` preserving all prior branches, preservation refs, and `private-evidence/CFG-BACKUP-001` permissions. Updated firewall-blocked packages (`next@15.5.29`, `maplibre-gl@6.21.0`, `cross-spawn@^7.1.2`; removed unused `python-jose`). Frontend 388/388 tests and production build (121/121 pages) passed. `Start application` running cleanly on ports 5000 (Next.js) and 8001 (FastAPI) against Atlas with no local `mongod`; child processes have `PunchListings-Staging-Groq` set, `GROQ_API_KEY` stripped, `GROQ_ENABLED=false`, `GROQ_MODE=mock`, `TWILIO_MODE=mock`, `SMS_LIVE_APPROVED=false`. |
+| Phase 3 cumulative frontend suite after FUN-10 | Node 22: 394/394 tests passed, 0 failed on current FUN-10 source before commit. |
 
 ## Corrections made in this increment
 
@@ -46,7 +47,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01 through FUN-09 COMPLETE with source fixes, 393/393 frontend tests, and live Atlas staging acceptance. Next: FUN-10 (Quotes) through FUN-20 (Security). |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–10 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. 394/394 frontend tests pass. Next: FUN-11 (Invoices) through FUN-20 (Security). |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -75,7 +76,7 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
   5. `frontend/app/api/auth/me/route.js`: safe 500 error handling.
 - **Regression tests:** `frontend/tests/auth-lifecycle-approval.test.mjs` added; full Node 22 frontend suite 393/393 passed (exit 0).
 - **Live Atlas staging acceptance (http://127.0.0.1:5000 against `punchlistings_staging`, exit 0):** verified policy consent enforcement (409), input validation (400), homeowner + pro registration (200), duplicate email rejection (409), pro `welcome_bonus` ledger persistence, verification status + provider fail-closed (503 `EMAIL_PROVIDER_NOT_CONFIGURED`), unauthorized approval refusal (403), invalid status refusal (400), admin `pending -> active` approval + `approvalEmailIntent` + durable `pro_approved` notification, login/me/session/refresh, server-side logout revocation (old access & refresh rejected 401), forgot-password anti-enumeration (200), legacy unbound reset token rejection (400), bound password reset + session revocation + new password login, and post-cleanup `verifyReadiness` PASS.
-- **Next unfinished requirement:** FUN-10 (Quotes) through FUN-20 (Security), followed by DLC-11–16.
+- **Historical continuation after FUN-01–02:** FUN-03 through FUN-20, followed by DLC-11–16; the current next item is recorded below.
 
 ### FUN-03 through FUN-09 (Homeowner, Guest, Pro, Marketplace, 5-Buyer Concurrency, Credit Accounting, Pricing) — COMPLETE
 
@@ -91,3 +92,11 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
   - **FUN-08 (Credit accounting):** Verified whole-number atomic debit (7 credits) for all 5 winning pros (`20 -> 13`), 0 debit for rejected 6th pro (`20`), exact balance === `credits_transactions` sum across all 6 pros, and idempotent re-reveal (`alreadyRevealed: true`, no double-charge).
   - **FUN-09 (Lead pricing):** Verified non-admin refusal (403) and admin `POST /api/admin/pricing` override (`creditCost: 7`) authoritatively applied to newly created lead.
   - Post-cleanup `verifyReadiness` PASS.
+
+### FUN-10 (Quotes) — COMPLETE; FUN-04 remains provider-blocked
+
+- **Correction implemented:** The client quote-review API and dashboard now support an explicit decline state, distinct from requesting modifications. Declined quotes are terminal: the professional cannot edit or redeliver them, and the client cannot approve them afterward. The event and optional reason appear in review history, and the professional receives an in-app notification.
+- **Focused regression:** `frontend/tests/document-lifecycle.test.mjs` covers unauthorized decline, stale revision refusal, persisted decline/history/notification, and terminal-state protection.
+- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Created two quotes for an authenticated homeowner through the actual API; performed internal dashboard delivery (no email/SMS); verified cross-account reads and mutations are denied; completed homeowner modification request, professional revision and redelivery, homeowner acceptance, and a separate homeowner decline; verified accepted/declined state, actor/history, notification persistence, and refusal of post-decline send/edit/approve; removed synthetic records and passed `verifyReadiness`.
+- **Tests:** Full Node 22 frontend suite on FUN-10 source: 394/394 passed, 0 failed. Focused document lifecycle/client projection suite: 17/17 passed.
+- **Next unfinished requirement:** FUN-11 (Invoices), followed by FUN-12–20 and DLC-11–16. FUN-04 remains blocked for full guest delivery/verification while external providers are disabled; no provider activation is authorized.

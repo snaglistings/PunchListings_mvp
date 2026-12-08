@@ -42,6 +42,7 @@ export async function PATCH(req, { params }) {
     const actor=await getUserFromRequest(req,D);
     if(!await documentOwner(D,actor,existing))return json({error:'not found'},404);
     if(existing.acceptedAt || existing.status==='accepted')return json({error:'Accepted documents cannot be edited'},409);
+    if(existing.status==='declined')return json({error:'Declined estimates cannot be edited'},409);
     if (existing.status === 'approved') {
       return json({ error: 'Quote is approved (already converted to an invoice) and cannot be edited' }, 409);
     }
