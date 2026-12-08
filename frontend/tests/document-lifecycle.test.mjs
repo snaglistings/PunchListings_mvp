@@ -71,7 +71,10 @@ test('registered homeowner lifecycle through actual route handlers',async()=>{
  assert.equal((await call('client/documents','POST','c',{kind:'invoices',id:inv.id,action:'approve',revision:received.updatedAt})).status,200);
  assert.equal(data.invoices[0].status,'unpaid');assert.equal(data.invoices[0].total,115.5);
  assert.equal((await call('invoices/[id]/pay','POST','other',{},inv.id)).status,404);
- assert.equal((await call('invoices/[id]/pay','POST','u',{},inv.id)).status,200);
+  assert.equal((await call('invoices/[id]/pay','POST','u',{},inv.id)).status,200);
+  const repeatedPayment=await call('invoices/[id]/pay','POST','u',{},inv.id);
+  assert.equal(repeatedPayment.status,200);assert.equal(repeatedPayment.body.alreadyPaid,true);
+  assert.equal(data.invoices[0].history.filter(h=>h.type==='paid').length,1);
  assert.equal((await call('client/documents','GET','c')).body.invoices[0].status,'paid');
 });
 test('offline capability expires and cannot access linked records',()=>{const s=share.newShareToken(1000);const d={shareTokenHash:s.hash,shareExpiresAt:s.expiresAt};assert.equal(share.validShareToken(d,s.token,1001),true);assert.equal(share.validShareToken(d,s.token,+s.expiresAt),false);assert.equal(share.validShareToken({...d,clientId:'c'},s.token,1001),false);assert.equal(share.validShareToken(d,'wrong',1001),false);});
