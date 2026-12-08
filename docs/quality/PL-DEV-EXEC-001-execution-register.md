@@ -8,9 +8,9 @@ This register tracks DLC status only and does not close NCRs.
 
 | Check | Result |
 |---|---|
-| Frontend suite, exact-lock deps (`npm ci`, Next 15.5.20), Node 22 (CI version) | 382/382 pass, 3 consecutive runs |
+| Frontend suite, exact-lock deps (`npm ci`, Next 15.5.20), Node 22 (CI version) | 387/387 pass after dedicated staging Groq handling |
 | Frontend suite, Node 20.20.0 (workspace runtime) | Intermittent `SIGSEGV` in VM-module test harnesses (note-ownership 10/30 isolated runs; document-delivery once). 0/30 and 0 crashes on Node 22. Node 20 experimental `vm` defect, not product code. |
-| Backend offline suite (disposable mongod 127.0.0.1:42491, synthetic JWT) | 68 passed, 2 skipped (CI-only Groq Mongo tests on port 27017) |
+| Backend offline suite (disposable mongod 127.0.0.1:42491, synthetic JWT) | Previous baseline: 68 passed, 2 skipped. Current Groq/database-config regression tests: 12/12 pass. |
 | Backend import qualification, sanitized env | 13 modules import; no scheduler, no Mongo client, no threads |
 | Backend deps vs `uv.lock` | Match except `numpy` (2.4.6 installed / 2.5.1 locked) and `python-jose` not installed; neither is imported by backend code. `requirements.txt` pins `bcrypt==4.1.3` but `uv.lock`/installed use 5.0.0; bcrypt not imported by backend. |
 | Isolated build, Node 22 and Node 20, sanitized env (no secrets) | Pass: compiled, 121/121 static pages |
@@ -19,25 +19,28 @@ This register tracks DLC status only and does not close NCRs.
 | Sentinel files placed in private-evidence/, generated-artifacts/, backups/, `.env.staging.local` | Not present anywhere in `.next` |
 | Client bundles | No server secret variable names in `.next/static`; only `NEXT_PUBLIC_BACKEND_URL`, `NEXT_PUBLIC_STRIPE_PK` referenced |
 | Staging configuration (compared, values not read out) | APP_ENV, DB_NAME, DB_EXPECTED_HOST, DB_INSTANCE_ID, TWILIO_MODE=mock, SMS_LIVE_APPROVED=false, STRIPE_ENABLE_CASHAPP=0 match; MONGO_URL is `mongodb+srv` with credentials on the expected host and passes `databaseConfig`; manifest hash equals the release-computed hash; backup acceptance record valid |
+| Dedicated staging Groq selection | The named `PunchListings-Staging-Groq` secret is present. Staging verifies it and requires both Groq enablement flags false; startup removes inherited `GROQ_API_KEY` from the child process while retaining the dedicated secret. Groq request code continues to reject staging, so this does not activate provider calls. |
+| Latest isolated build and artifact inspection | Exact lockfile, Node 22: compile passed, 121/121 static pages; 206 trace manifests and 2168 files; 0 suspicious trace paths and 0 private sentinels in `.next`. |
 | Runtime guard parity | Next.js `verifyReadiness` and FastAPI `verify_readiness` check identical claim id/version/provisioning id/manifest hash/settings/indexes |
-| Atlas read-only probe | Refused at TLS handshake (alert 80) on 3 attempts — Atlas Network Access does not allow this workspace's egress IP |
+| Atlas read-only probe | Still refused at TLS handshake (alert 80) after the network-list update. Workspace egress remains `136.67.18.247`; connection, grants and existing records remain unverified. No Atlas write attempted. |
 
 ## Corrections made in this increment
 
 1. `frontend/lib/jwt.js`: build failed because route modules threw at import without `JWT_SECRET`. Enforcement is deferred only during the build phase; runtime load and every sign/verify still fail closed. Regression test `jwt-build-phase.test.mjs`.
 2. Test harnesses `core-endpoints` and `sms-mode` now map the provider-safety module added by the runtime-safety change.
 3. `test_stripe_endpoint_lifecycle.py` regressed when the staging Stripe guard was added; it now asserts staging refusal (503, no provider lookup) and then exercises handlers in explicit development mode.
+4. Staging now selects the dedicated Groq secret and ignores the inherited shared Groq key only when both live-Groq flags are false. The launcher removes the shared key from staging child processes. The staging request path remains disabled, and the managed provisioner hard block remains in place.
 
 ## DLC status
 
 | DLC | Status | Notes |
 |---|---|---|
-| 01 Staging configuration | Partially complete | All required values verified. Open: shared `GROQ_API_KEY` present in workspace; both runtimes refuse staging while any provider key is present. Owner decision required. |
+| 01 Staging configuration | Complete offline | Dedicated staging Groq secret selected; shared key is removed from staging child processes. Both Groq live flags must remain false, and no provider call is enabled. |
 | 02 Runtime safety | Complete offline | Qualified by suites above. |
-| 03 Managed provisioning | Qualified offline; hard block retained | Not lifted because Atlas is unreachable and preflight needs the pre-existing `infrastructure_checks` environment marker, which could not be verified. |
-| 04 Isolated build | Pass | Node 20 and Node 22, exact lockfile. |
-| 05 Artifact security | Pass | Emitted traces inspected, not ignore rules. |
+| 03 Managed provisioning | Qualified offline; hard block retained | Atlas TLS handshake still fails; least-privilege grants and preflight identity marker cannot yet be verified. |
+| 04 Isolated build | Pass | Exact lockfile on Node 20 and Node 22; latest rebuild on Node 22 passed. |
+| 05 Artifact security | Pass | Latest emitted traces inspected; sentinels absent. |
 | 06 Primary workspace activation | Not started | The primary workspace's `frontend/node_modules` has Next 16.5.0 while the lock specifies 15.5.20; activation needs a lockfile install. |
-| 07 Atlas initialization | Blocked (external) | Atlas Network Access. |
-| 08–09 Startup / acceptance | Blocked | Depends on 07 and the GROQ decision. |
+| 07 Atlas initialization | Blocked (external) | Read-only Atlas handshake remains blocked. No database object inspection or initialization took place. |
+| 08–09 Startup / acceptance | Blocked | Depends on Atlas access and verified preflight; Groq remains disabled. |
 | 10–16 | Not started in this increment | |

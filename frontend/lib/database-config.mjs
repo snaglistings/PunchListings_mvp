@@ -2,6 +2,7 @@ import {assertRuntime} from './build-safety.mjs';
 import {STAGING_PROVISIONING_ID,STAGING_READINESS_CLAIM_ID,STAGING_READINESS_VERSION,STAGING_COLLECTION_SPECS} from './staging-schema.mjs';
 import {buildStagingFixtures} from './staging-fixtures.mjs';
 import {createHash} from 'node:crypto';
+import {hasIsolatedStagingGroqConfiguration} from './provider-safety.mjs';
 const stable=v=>v instanceof Date?JSON.stringify(v.toISOString()):Array.isArray(v)?'['+v.map(stable).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v);
 export function expectedManifestHash(c,fixtures=buildStagingFixtures()){return createHash('sha256').update(stable({readinessVersion:STAGING_READINESS_VERSION,target:{mode:c.mode,name:c.name,host:c.host||null,instance:c.instance||null},collections:STAGING_COLLECTION_SPECS,fixtures:fixtures.hashes})).digest('hex');}
 const providers=['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY'];
@@ -16,7 +17,10 @@ export function databaseConfig(env=process.env){
   if(!['punchlistings','punchlistings_dev'].includes(name)||!['mongodb://localhost:27017','mongodb://127.0.0.1:27017','mongodb://127.0.0.1:27017/'+name].includes(uri))fail();
   return {mode,name,uri,managed:false};
  }
- if(mode!=='production'&&(providers.some(k=>env[k])||env.STRIPE_ENABLE_CASHAPP==='1'||env.TWILIO_MODE!=='mock'||env.SMS_LIVE_APPROVED!=='false'))fail();
+ const stagingGroqSafe=mode==='staging'&&hasIsolatedStagingGroqConfiguration(env);
+ if(mode==='staging'&&!stagingGroqSafe)fail();
+ const activeProviders=providers.filter(k=>!(stagingGroqSafe&&k==='GROQ_API_KEY'));
+ if(mode!=='production'&&(activeProviders.some(k=>env[k])||env.STRIPE_ENABLE_CASHAPP==='1'||env.TWILIO_MODE!=='mock'||env.SMS_LIVE_APPROVED!=='false'))fail();
  if(mode==='isolated'){
   if(env.CONFIRM_ISOLATED_STAGING!=='true'||!/^policy_staging_[A-Za-z0-9_]+$/.test(name)||uri!=='mongodb://127.0.0.1:42491/'+name)fail();
   return {mode,name,uri,managed:false};

@@ -19,11 +19,17 @@ class ClassificationError(Exception):
         super().__init__(code)
         self.code, self.status, self.retryable = code, status, retryable
 
+def selected_api_key(env):
+    """Use only the dedicated staging credential in staging; production keeps its own key."""
+    if env.get("APP_ENV") == "staging":
+        return env.get("PunchListings-Staging-Groq", "").strip()
+    return env.get("GROQ_API_KEY", "").strip()
+
 def config(env):
-    # Live classification is never available in a staging workspace, even if a
-    # shared Groq key or approval flag is present there.
+    # Groq stays disabled in staging regardless of the dedicated key or flags.
+    api_key = selected_api_key(env)
     if (env.get("APP_ENV") != "production" or env.get("GROQ_ENABLED")!="true"
-        or env.get("GROQ_LIVE_APPROVED")!="true" or not env.get("GROQ_API_KEY","").strip()):
+        or env.get("GROQ_LIVE_APPROVED")!="true" or not api_key):
         raise ClassificationError("AI_NOT_CONFIGURED")
     if env.get("GROQ_CLASSIFICATION_MODEL",MODEL)!=MODEL:
         raise ClassificationError("AI_CONFIGURATION_INVALID")
@@ -33,7 +39,7 @@ def config(env):
             if 1<=n<=ceiling: return n
         except (TypeError,ValueError): pass
         raise ClassificationError("AI_CONFIGURATION_INVALID")
-    return {"key":env["GROQ_API_KEY"],"minute":bounded("GROQ_MAX_REQUESTS_PER_MINUTE",5,30),
+    return {"key":api_key,"minute":bounded("GROQ_MAX_REQUESTS_PER_MINUTE",5,30),
             "daily":bounded("GROQ_MAX_REQUESTS_PER_USER_DAILY",25,200),
             "global_daily":bounded("GROQ_MAX_ATTEMPTS_DAILY",200,5000)}
 

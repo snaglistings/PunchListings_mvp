@@ -72,8 +72,10 @@ test('candidate staging manifest identity is independently reproducible',()=>{
 test('frontend staging config refuses each configured live provider credential',()=>{
  const base=cases[0].env;
  for(const key of ['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
-  'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY',
+  'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GOOGLE_AI_API_KEY',
   'GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY']){
   assert.throws(()=>databaseConfig({...base,[key]:'fixture-only'}),undefined,key);
  }
+ assert.throws(()=>databaseConfig({...base,GROQ_API_KEY:'fixture-only',GROQ_ENABLED:'true'}),undefined,'Groq not explicitly disabled');
+ assert.throws(()=>databaseConfig({...base,'PunchListings-Staging-Groq':'',GROQ_API_KEY:'fixture-only'}),undefined,'dedicated staging key missing');
 });

@@ -127,8 +127,13 @@ class ConfigParity(unittest.TestCase):
         )
         for key in provider_keys:
             with self.subTest(provider_key=key):
+                override = {key:'fixture-only'}
+                if key == 'GROQ_API_KEY':
+                    override['GROQ_ENABLED'] = 'true'
                 with self.assertRaises(RuntimeError):
-                    database_config({**base,key:'fixture-only'})
+                    database_config({**base,**override})
+        with self.assertRaises(RuntimeError):
+            database_config({**base,'PunchListings-Staging-Groq':'','GROQ_API_KEY':'fixture-only'})
         with self.assertRaises(RuntimeError):
             database_config({**base,'TWILIO_MODE':'live'})
         with self.assertRaises(RuntimeError):

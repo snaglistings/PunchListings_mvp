@@ -21,6 +21,9 @@ const env={
   MONGO_URL:'mongodb+srv://pl_staging_app:fixture@pl-staging-01.ygcv3mk.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin',
   TWILIO_MODE:'mock',
   SMS_LIVE_APPROVED:'false',
+  'PunchListings-Staging-Groq':'fixture-staging-groq',
+  GROQ_ENABLED:'false',
+  GROQ_LIVE_APPROVED:'false',
   CONFIRM_SYNTHETIC_PROVISION:'true',
 };
 
@@ -39,7 +42,7 @@ for(const [label,override] of Object.entries({
   production:{APP_ENV:'production'},
   local:{MONGO_URL:'mongodb://localhost:27017'},
   originalDatabase:{DB_NAME:'punchlistings',MONGO_URL:env.MONGO_URL.replace('/punchlistings_staging?','/punchlistings?')},
-  provider:{GROQ_API_KEY:'fixture'},
+  provider:{GROQ_API_KEY:'fixture',GROQ_ENABLED:'true'},
   build:{PUNCHLISTINGS_BUILD:'1'},
 })) {
   test(`rejects unsafe target: ${label}`,()=>assert.throws(()=>provisionConfig({...env,...override})));

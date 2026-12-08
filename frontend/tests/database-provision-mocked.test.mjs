@@ -204,5 +204,8 @@ test('mocked provisioner does not authorize managed staging', () => {
     MONGO_URL: 'mongodb+srv://dummy:dummy@pl-staging-01.ygcv3mk.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin',
     DB_EXPECTED_HOST: 'pl-staging-01.ygcv3mk.mongodb.net',
     DB_INSTANCE_ID: 'pl-staging-01-v1',
+    'PunchListings-Staging-Groq': 'fixture-staging-groq',
+    GROQ_ENABLED: 'false',
+    GROQ_LIVE_APPROVED: 'false',
   }), /pending runtime qualification/);
 });

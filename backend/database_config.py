@@ -7,6 +7,11 @@ STAGING_READINESS_VERSION = 2
 STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1'
 PROVIDERS = ('RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY')
 
+def has_isolated_staging_groq_configuration(env):
+    """Recognize the dedicated staging secret only while Groq is explicitly off."""
+    key = env.get('PunchListings-Staging-Groq')
+    return bool(isinstance(key, str) and key.strip()) and env.get('GROQ_ENABLED') == 'false' and env.get('GROQ_LIVE_APPROVED') == 'false'
+
 def database_config(env=None):
     env = os.environ if env is None else env
     def fail():
@@ -21,7 +26,11 @@ def database_config(env=None):
         if name not in ('punchlistings','punchlistings_dev') or uri not in ('mongodb://localhost:27017','mongodb://127.0.0.1:27017','mongodb://127.0.0.1:27017/'+name):
             fail()
         return dict(mode=mode,name=name,uri=uri,managed=False)
-    if mode != 'production' and (any(env.get(k) for k in PROVIDERS) or env.get('STRIPE_ENABLE_CASHAPP') == '1' or env.get('TWILIO_MODE') != 'mock' or env.get('SMS_LIVE_APPROVED') != 'false'):
+    staging_groq_safe = mode == 'staging' and has_isolated_staging_groq_configuration(env)
+    if mode == 'staging' and not staging_groq_safe:
+        fail()
+    active_providers = tuple(k for k in PROVIDERS if not (staging_groq_safe and k == 'GROQ_API_KEY'))
+    if mode != 'production' and (any(env.get(k) for k in active_providers) or env.get('STRIPE_ENABLE_CASHAPP') == '1' or env.get('TWILIO_MODE') != 'mock' or env.get('SMS_LIVE_APPROVED') != 'false'):
         fail()
     if mode == 'isolated':
         if env.get('CONFIRM_ISOLATED_STAGING') != 'true' or not re.fullmatch(r'policy_staging_[A-Za-z0-9_]+',name) or uri != 'mongodb://127.0.0.1:42491/'+name:

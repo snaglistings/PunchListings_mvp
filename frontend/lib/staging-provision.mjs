@@ -11,6 +11,7 @@ import {
   STAGING_READINESS_VERSION,
 } from './staging-schema.mjs';
 import { buildStagingFixtures, hashFixtureDocument, verifyStagingFixtureReconciliation } from './staging-fixtures.mjs';
+import { hasIsolatedStagingGroqConfiguration } from './provider-safety.mjs';
 
 const STAGING_HOST = 'pl-staging-01.ygcv3mk.mongodb.net';
 const STAGING_DATABASE = 'punchlistings_staging';
@@ -43,7 +44,9 @@ function expectedTarget(env) {
   if (env.CONFIRM_SYNTHETIC_PROVISION !== 'true') {
     throw new Error('Explicit synthetic provisioning confirmation required');
   }
-  const providerKeysPresent = PROVIDER_KEYS.filter((key) => Boolean(env[key]));
+  const stagingGroqSafe = config.mode === 'staging' && hasIsolatedStagingGroqConfiguration(env);
+  const providerKeysPresent = PROVIDER_KEYS.filter((key) =>
+    Boolean(env[key]) && !(stagingGroqSafe && key === 'GROQ_API_KEY'));
   if (providerKeysPresent.length || env.STRIPE_ENABLE_CASHAPP === '1' ||
       env.TWILIO_MODE !== 'mock' || env.SMS_LIVE_APPROVED !== 'false') {
     throw new Error('Staging provider safety guard refused provisioning');

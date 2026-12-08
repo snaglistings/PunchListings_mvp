@@ -29,3 +29,12 @@ export function assertLiveProviderAllowed(provider, env = process.env) {
 export function configuredLiveProviderKeys(env = process.env) {
   return LIVE_PROVIDER_KEYS.filter((key) => Boolean(env[key]));
 }
+
+// The staging workspace has its own Groq credential, but Groq remains disabled
+// until the separate provider qualification is approved. The shared credential
+// must not be required or selected by staging runtime configuration.
+export function hasIsolatedStagingGroqConfiguration(env = process.env) {
+  return Boolean(env['PunchListings-Staging-Groq']?.trim()) &&
+    env.GROQ_ENABLED === 'false' &&
+    env.GROQ_LIVE_APPROVED === 'false';
+}
