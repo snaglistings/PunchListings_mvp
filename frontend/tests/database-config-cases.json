@@ -259,5 +259,31 @@
       "TWILIO_MODE": "mock",
       "SMS_LIVE_APPROVED": "false"
     }
+  },
+  {
+    "label": "staging live SMS mode",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "live",
+      "SMS_LIVE_APPROVED": "false"
+    }
+  },
+  {
+    "label": "staging SMS approval enabled",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "true"
+    }
   }
 ]

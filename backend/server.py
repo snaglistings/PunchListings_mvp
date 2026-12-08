@@ -22,7 +22,12 @@ from urllib.parse import urlsplit
 from payment_ledger import fulfill_payment, reconcile_payments, reconcile_reserved_checkouts, validate_session_binding, record_checkout_failure, PaymentConflict, unique_payment_session
 from reversal_ledger import record_reversal, reconcile_reversals
 from coupon_ledger import snapshot_coupon, reserve_coupon, reservation_key
-from database_config import runtime_database_config, verify_readiness
+from database_config import assert_live_provider_allowed, runtime_database_config, verify_readiness
+from staging_runtime_safety import (
+    configure_runtime_scheduler,
+    payment_recovery_authorized,
+    run_payment_recovery,
+)
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -188,6 +193,7 @@ async def create_checkout(request: Request):
         actor = _get_jwt_payload(request)
         if not actor or actor.get("role") != "pro":
             return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
+        assert_live_provider_allowed("Stripe", os.environ)
         body = await request.json()
         if not isinstance(body, dict):
             return Response(content='{"error":"Invalid checkout request"}',status_code=400,media_type="application/json")
@@ -307,6 +313,7 @@ async def checkout_status(request: Request, session_id: str):
         actor = _get_jwt_payload(request)
         if not actor or actor.get("role") != "pro":
             return Response(content='{"error":"professional account required"}', status_code=403, media_type="application/json")
+        assert_live_provider_allowed("Stripe", os.environ)
         D = (await get_verified_mongo())
         if not await current_native_account(D,actor,'pro'):
             return Response(content='{"error":"professional account required"}',status_code=403,media_type="application/json")
@@ -370,6 +377,7 @@ async def checkout_status(request: Request, session_id: str):
 async def stripe_webhook(request: Request):
     """Authenticate provider events and route to durable payment/reversal accounting."""
     try:
+        assert_live_provider_allowed("Stripe", os.environ)
         stripe_key = os.environ.get("STRIPE_API_KEY", "")
         webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "") or None
         if not webhook_secret or not stripe_key.startswith(("sk_test_","sk_live_")):
@@ -452,24 +460,29 @@ async def _startup_indexes_and_cron():
     try:
         day = os.environ.get("SPOTLIGHT_CRON_DAY", "mon")
         hour = int(os.environ.get("SPOTLIGHT_CRON_HOUR", "3"))
-        scheduler = AsyncIOScheduler(timezone="UTC")
-        scheduler.add_job(
-            _refresh_spotlight_via_nextjs,
-            CronTrigger(day_of_week=day, hour=hour, minute=0),
-            id="weekly_spotlight",
-            replace_existing=True,
-            misfire_grace_time=3600,
-        )
         async def recover_payment_grants():
-            await reconcile_payments((await get_verified_mongo()))
-            await reconcile_reversals((await get_verified_mongo()))
-            key=os.environ.get("STRIPE_API_KEY","")
-            if key.startswith(("sk_test_","sk_live_")) and os.environ.get("STRIPE_WEBHOOK_SECRET"):
-                provider=StripeCheckout(api_key=key)
-                await reconcile_reserved_checkouts((await get_verified_mongo()),provider.get_checkout_status,key.startswith("sk_live_"))
-        scheduler.add_job(recover_payment_grants, "interval", seconds=60, id="payment-recovery", max_instances=1, coalesce=True, replace_existing=True)
-        scheduler.start()
-        logger.info(f"weekly spotlight cron scheduled: {day} {hour:02d}:00 UTC")
+            if not payment_recovery_authorized(os.environ):
+                logger.warning("Staging payment recovery disabled pending explicit qualification")
+                return
+            await run_payment_recovery(
+                os.environ,
+                get_verified_mongo,
+                reconcile_payments,
+                reconcile_reversals,
+                reconcile_reserved_checkouts,
+                StripeCheckout,
+            )
+        scheduler = configure_runtime_scheduler(
+            AsyncIOScheduler,
+            CronTrigger(day_of_week=day, hour=hour, minute=0),
+            _refresh_spotlight_via_nextjs,
+            recover_payment_grants,
+            os.environ,
+        )
+        if scheduler is None:
+            logger.info("Staging scheduler disabled pending explicit qualification")
+        else:
+            logger.info(f"weekly spotlight cron scheduled: {day} {hour:02d}:00 UTC")
     except Exception as e:
         logger.error(f"scheduler startup failed: {e}")
 

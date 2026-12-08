@@ -20,7 +20,9 @@ class ClassificationError(Exception):
         self.code, self.status, self.retryable = code, status, retryable
 
 def config(env):
-    if (env.get("APP_ENV") not in ("staging","production") or env.get("GROQ_ENABLED")!="true"
+    # Live classification is never available in a staging workspace, even if a
+    # shared Groq key or approval flag is present there.
+    if (env.get("APP_ENV") != "production" or env.get("GROQ_ENABLED")!="true"
         or env.get("GROQ_LIVE_APPROVED")!="true" or not env.get("GROQ_API_KEY","").strip()):
         raise ClassificationError("AI_NOT_CONFIGURED")
     if env.get("GROQ_CLASSIFICATION_MODEL",MODEL)!=MODEL:

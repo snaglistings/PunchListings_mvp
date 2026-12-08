@@ -3,6 +3,7 @@
  * Always logs to `sms_logs` for audit.
  */
 import { getDb } from './mongodb';
+import { assertLiveProviderAllowed } from './provider-safety.mjs';
 
 const SID = process.env.TWILIO_ACCOUNT_SID || '';
 const TOKEN = process.env.TWILIO_AUTH_TOKEN || '';
@@ -27,7 +28,9 @@ function getClient() {
 export async function sendSms({ to, body, from, sensitive = false }) {
   const sender = from || FROM;
   // Default to simulation until campaign approval and consent enforcement are ready.
-  const client = process.env.TWILIO_MODE === 'live' && process.env.SMS_LIVE_APPROVED === 'true' ? getClient() : null;
+  const liveRequested = process.env.TWILIO_MODE === 'live' && process.env.SMS_LIVE_APPROVED === 'true';
+  if (liveRequested) assertLiveProviderAllowed('SMS');
+  const client = liveRequested ? getClient() : null;
   const useMock = !client || !sender;
   const log = {
     to: to || 'unknown',

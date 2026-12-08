@@ -4,6 +4,14 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8001';
 const nextConfig = {
   // Tell Next.js the workspace root so it doesn't get confused by multiple lockfiles
   outputFileTracingRoot: path.join(__dirname, '..'),
+  // These directories can contain private backup evidence and local test output.
+  // Keep them out of all traced server routes even when tracing from workspace root.
+  outputFileTracingExcludes: {
+    '/*': [
+      '../private-evidence/**/*',
+      '../generated-artifacts/**/*',
+    ],
+  },
   // Allow cross-origin requests from Replit's proxied preview iframe.
   // Using a broad wildcard pattern to cover all Replit preview subdomains.
   allowedDevOrigins: [

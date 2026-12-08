@@ -1,6 +1,7 @@
 import {getUserFromRequest} from '@/lib/jwt';
 import {ownsPro} from '@/lib/core-integrity.mjs';
 import { db, json } from '@/lib/api-helpers';
+import {isLiveProviderAllowed} from '@/lib/provider-safety.mjs';
 import { v4 as uuidv4 } from 'uuid';
 
 async function fetchGoogleReviews(placeId, apiKey) {
@@ -20,6 +21,9 @@ async function fetchGoogleReviews(placeId, apiKey) {
 
 export async function POST(req, { params }) {
   try {
+    if (!isLiveProviderAllowed()) {
+      return json({ error: 'Google review import is disabled in this environment' }, 503);
+    }
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const placeId = (body.placeId || '').toString().trim();

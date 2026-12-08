@@ -35,3 +35,12 @@ test('all durable notification scopes have claim, lease and source recovery inde
 test('lead publication outbox indexes retain deterministic delivery history',()=>{const s=STAGING_COLLECTION_SPECS;for(const name of ['lead_outbox_pending','lead_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===name));assert.ok(s.leads.indexes.some(i=>i.options.name==='lead_email_recovery'));});
 
 test('photo request durable outbox and recovery indexes exist',()=>{const s=STAGING_COLLECTION_SPECS;for(const n of ['photo_outbox_pending','photo_outbox_expired_lease'])assert.ok(s.email_outbox.indexes.some(i=>i.options.name===n));assert.ok(s.leads.indexes.some(i=>i.options.name==='photo_email_recovery'));});
+
+test('expanded staging schema keeps the reviewed collection, validator and index footprint',()=>{
+ assert.equal(STAGING_COLLECTION_NAMES.length,58);
+ assert.equal(Object.keys(STAGING_COLLECTION_SPECS).length,58);
+ assert.equal(Object.values(STAGING_COLLECTION_SPECS).filter(s=>s.validator?.$jsonSchema).length,58);
+ assert.equal(Object.values(STAGING_COLLECTION_SPECS).reduce((n,s)=>n+s.indexes.length,0),104);
+ assert.deepEqual(STAGING_METADATA_COLLECTIONS,['infrastructure_checks']);
+ assert.deepEqual(Object.keys(STAGING_COLLECTION_EXCLUSIONS).sort(),['categories','demo_initialization','migrations']);
+});

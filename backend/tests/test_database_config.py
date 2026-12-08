@@ -22,29 +22,30 @@ class Cursor:
         return self.rows if length is None else self.rows[:length]
 
 class Collection:
-    def __init__(self, docs=None, indexes=None):
+    def __init__(self, docs=None, indexes=None, rows=None):
         self.docs=docs or {}
         self.indexes=indexes or []
+        self.rows=rows if rows is not None else [{'_id':'settings-global','id':'global','synthetic':True,'provisioningId':STAGING_PROVISIONING_ID}]
     async def find_one(self, query, projection=None):
         return self.docs.get(query.get('_id'))
     def find(self, query, projection=None):
-        return Cursor([{'_id':'settings-global','id':'global','synthetic':True,'provisioningId':STAGING_PROVISIONING_ID}])
+        return Cursor(self.rows)
     def list_indexes(self):
         return Cursor(self.indexes)
 
 class StagingDatabase:
-    def __init__(self, name, claim_id=STAGING_READINESS_CLAIM_ID):
+    def __init__(self, name, claim_id=STAGING_READINESS_CLAIM_ID, marker=None, settings_rows=None, users_indexes=None, credits_indexes=None):
         self.name=name
         self.infrastructure_checks=Collection({
-            'environment':{'environment':'staging','database':name,'instance':'pl-staging-fixture'},
+            'environment':marker or {'environment':'staging','database':name,'instance':'pl-staging-fixture'},
             claim_id:{'state':'completed','instance':'pl-staging-fixture','planVersion':1,
                       'readinessVersion':STAGING_READINESS_VERSION,'fixtureSet':STAGING_PROVISIONING_ID,
                       'manifestHash':'a'*64},
         })
-        self.settings=Collection()
+        self.settings=Collection(rows=settings_rows)
         self.collections={
-            'users':Collection(indexes=[{'unique':True,'key':{'email':1}}]),
-            'credits_transactions':Collection(indexes=[{'unique':True,'key':{'stripeSessionId':1},
+            'users':Collection(indexes=users_indexes if users_indexes is not None else [{'unique':True,'key':{'email':1}}]),
+            'credits_transactions':Collection(indexes=credits_indexes if credits_indexes is not None else [{'unique':True,'key':{'stripeSessionId':1},
                 'partialFilterExpression':{'stripeSessionId':{'$type':'string'}}}]),
         }
     async def command(self, _command):
@@ -89,12 +90,49 @@ class ConfigParity(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'Approved staging provisioning required'):
             asyncio.run(verify_readiness(StagingDatabase(c['name']),c))
 
+    def test_backend_readiness_rejects_invalid_identity_and_missing_settings(self):
+        case=json.loads((Path(__file__).resolve().parents[2]/'frontend/tests/database-config-cases.json').read_text())[0]
+        config=runtime_database_config({**case['env'],'DB_EXPECTED_MANIFEST_HASH':'a'*64})
+        wrong=StagingDatabase(config['name'],marker={'environment':'production','database':config['name'],'instance':'pl-staging-fixture'})
+        with self.assertRaisesRegex(RuntimeError,'identity'):
+            asyncio.run(verify_readiness(wrong,config))
+        missing=StagingDatabase(config['name'],settings_rows=[])
+        with self.assertRaisesRegex(RuntimeError,'Approved database provisioning required'):
+            asyncio.run(verify_readiness(missing,config))
+
+    def test_backend_readiness_rejects_missing_required_unique_indexes(self):
+        case=json.loads((Path(__file__).resolve().parents[2]/'frontend/tests/database-config-cases.json').read_text())[0]
+        config=runtime_database_config({**case['env'],'DB_EXPECTED_MANIFEST_HASH':'a'*64})
+        missing_users=StagingDatabase(config['name'],users_indexes=[])
+        with self.assertRaisesRegex(RuntimeError,'Required database index'):
+            asyncio.run(verify_readiness(missing_users,config))
+        missing_credits=StagingDatabase(config['name'],credits_indexes=[])
+        with self.assertRaisesRegex(RuntimeError,'Required database index'):
+            asyncio.run(verify_readiness(missing_credits,config))
+
     def test_live_provider_operations_are_denied_in_staging_and_isolated(self):
         for mode in ('staging','isolated'):
             with self.subTest(mode=mode):
                 with self.assertRaisesRegex(RuntimeError,'disabled'):
                     assert_live_provider_allowed('Stripe',{'APP_ENV':mode})
         assert_live_provider_allowed('Stripe',{'APP_ENV':'development'})
+
+    def test_staging_refuses_each_configured_live_provider_key_and_sms_approval(self):
+        base=json.loads((Path(__file__).resolve().parents[2]/'frontend/tests/database-config-cases.json').read_text())[0]['env']
+        provider_keys=(
+            'RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
+            'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY',
+            'GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY',
+            'LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY',
+        )
+        for key in provider_keys:
+            with self.subTest(provider_key=key):
+                with self.assertRaises(RuntimeError):
+                    database_config({**base,key:'fixture-only'})
+        with self.assertRaises(RuntimeError):
+            database_config({**base,'TWILIO_MODE':'live'})
+        with self.assertRaises(RuntimeError):
+            database_config({**base,'SMS_LIVE_APPROVED':'true'})
 
 if __name__=='__main__':
     unittest.main()

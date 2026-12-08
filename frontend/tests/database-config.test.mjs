@@ -12,12 +12,12 @@ test('identity is required before managed use',async()=>{
  const D={databaseName:c.name,collection:()=>({findOne:async()=>({environment:'production',database:c.name,instance:c.instance})})};
  await assert.rejects(verifyIdentity(D,c),/identity/);
 });
-function stagingReadinessDb(c,{legacy=false,settingsFixture=true,wrongManifest=false}={}){
+function stagingReadinessDb(c,{legacy=false,settingsFixture=true,wrongManifest=false,wrongIdentity=false,missingUsersIndex=false,missingCreditsIndex=false}={}){
  const claim={
   state:'completed',instance:c.instance,planVersion:1,readinessVersion:legacy?1:STAGING_READINESS_VERSION,
   fixtureSet:STAGING_PROVISIONING_ID,manifestHash:wrongManifest?'a'.repeat(64):expectedManifestHash(c),
  };
- const marker={environment:'staging',database:c.name,instance:c.instance};
+ const marker={environment:wrongIdentity?'production':'staging',database:c.name,instance:c.instance};
  return {
   databaseName:c.name,
   command:async()=>({ok:1}),
@@ -25,11 +25,11 @@ function stagingReadinessDb(c,{legacy=false,settingsFixture=true,wrongManifest=f
    findOne:async query=>name==='infrastructure_checks'?(query._id==='environment'?marker:
     query._id===STAGING_READINESS_CLAIM_ID?claim:null):null,
    find:()=>({limit:()=>({toArray:async()=>settingsFixture?[{_id:'settings-global',id:'global',synthetic:true,provisioningId:STAGING_PROVISIONING_ID}]:[]})}),
-   listIndexes:()=>({
-    toArray:async()=>name==='users'
-     ? [{unique:true,key:{email:1}}]
-     : [{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}}],
-   }),
+    listIndexes:()=>({
+     toArray:async()=>name==='users'
+      ? (missingUsersIndex?[]:[{unique:true,key:{email:1}}])
+      : (missingCreditsIndex?[]:[{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}}]),
+    }),
   }),
  };
 }
@@ -39,6 +39,12 @@ test('staging readiness requires matching completed claim and synthetic settings
  await assert.rejects(verifyReadiness(stagingReadinessDb(c,{legacy:true}),c),/provisioning required/);
  await assert.rejects(verifyReadiness(stagingReadinessDb(c,{wrongManifest:true}),c),/provisioning required/);
  await assert.rejects(verifyReadiness(stagingReadinessDb(c,{settingsFixture:false}),c),/provisioning required/);
+});
+test('staging readiness rejects invalid identity claims and missing unique indexes',async()=>{
+ const c=databaseConfig(cases[0].env);
+ await assert.rejects(verifyReadiness(stagingReadinessDb(c,{wrongIdentity:true}),c),/identity/);
+ await assert.rejects(verifyReadiness(stagingReadinessDb(c,{missingUsersIndex:true}),c),/index/);
+ await assert.rejects(verifyReadiness(stagingReadinessDb(c,{missingCreditsIndex:true}),c),/index/);
 });
 test('initial connection is single-flight; failed connection discarded and retried',async()=>{
  let calls=0,closed=0;
@@ -59,3 +65,15 @@ test('seed rejects managed database before any access',async()=>{
 });
 
 test('managed runtime requires exact release digest, not a syntactically valid substitute',()=>{const env=cases[0].env,c=databaseConfig(env),hash=expectedManifestHash(c);assert.throws(()=>runtimeDatabaseConfig(env),/manifest hash/);assert.throws(()=>runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:'0'.repeat(64)}),/manifest hash/);assert.equal(runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:hash}).expectedManifestHash,hash);});
+test('candidate staging manifest identity is independently reproducible',()=>{
+ const c={mode:'staging',name:'punchlistings_staging',host:'pl-staging-01.ygcv3mk.mongodb.net',instance:'pl-staging-01-v1'};
+ assert.equal(expectedManifestHash(c),'765784a67bbe0800d5dd432e3c15eff761e247805d4e5caeab4e9125ee1cda5c');
+});
+test('frontend staging config refuses each configured live provider credential',()=>{
+ const base=cases[0].env;
+ for(const key of ['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
+  'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY',
+  'GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY']){
+  assert.throws(()=>databaseConfig({...base,[key]:'fixture-only'}),undefined,key);
+ }
+});

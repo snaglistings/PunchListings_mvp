@@ -10,14 +10,14 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import groq_classification as g
 
-ENV={"APP_ENV":"staging","GROQ_ENABLED":"true","GROQ_LIVE_APPROVED":"true","GROQ_API_KEY":"fixture-not-a-real-key"}
+ENV={"APP_ENV":"production","GROQ_ENABLED":"true","GROQ_LIVE_APPROVED":"true","GROQ_API_KEY":"fixture-not-a-real-key"}
 ACTOR={"_id":"fixture-account","name":"Jane Example","email":"jane@example.test"}
 TRADES=[{"id":"t1","slug":"gates","name":"Gates"},{"id":"t2","slug":"plumbing","name":"Plumbing"},{"id":"t3","slug":"inactive","name":"Inactive","active":False}]
 SKILLS=[{"id":"s1","name":"Gate repair","serviceId":"t1"},{"id":"s2","name":"Pipes","serviceId":"t2"},{"id":"bad","name":"Bad","tradeId":"t1","serviceId":"t2"},{"id":"off","name":"Off","serviceId":"t1","active":False}]
 def result(trade="t1",skills=None,**extra):
     return json.dumps({"tradeId":trade,"skillIds":["s1"] if skills is None else skills,"timing":"Flexible",**extra})
 def test_activation_is_explicit_and_environment_bound():
-    for change in ({"GROQ_ENABLED":"false"},{"GROQ_LIVE_APPROVED":"false"},{"APP_ENV":"isolated"},{"GROQ_API_KEY":""}):
+    for change in ({"GROQ_ENABLED":"false"},{"GROQ_LIVE_APPROVED":"false"},{"APP_ENV":"isolated"},{"APP_ENV":"staging"},{"GROQ_API_KEY":""}):
         with pytest.raises(g.ClassificationError,match="AI_NOT_CONFIGURED"): g.config({**ENV,**change})
     assert g.config(ENV)["daily"]==25
     with pytest.raises(g.ClassificationError): g.config({**ENV,"GROQ_MAX_REQUESTS_PER_MINUTE":"999"})
@@ -36,6 +36,12 @@ def test_disabled_or_unconsented_never_calls_db_or_provider():
     def forbidden(**kw): raise AssertionError("provider called")
     for env,consent,code in [({},True,"AI_NOT_CONFIGURED"),(ENV,False,"AI_CONSENT_REQUIRED")]:
         with pytest.raises(g.ClassificationError,match=code): asyncio.run(g.classify(None,ACTOR,"gate repair",consent,env=env,client_factory=forbidden))
+
+def test_staging_classification_rejects_even_shared_live_credentials_before_db_or_provider():
+    def forbidden(**kw): raise AssertionError("provider called")
+    env={**ENV,"APP_ENV":"staging"}
+    with pytest.raises(g.ClassificationError,match="AI_NOT_CONFIGURED"):
+        asyncio.run(g.classify(None,ACTOR,"gate repair",True,env=env,client_factory=forbidden))
 
 @pytest.mark.skipif(os.environ.get("GROQ_TEST_MONGO")!="true",reason="requires dedicated disposable Mongo")
 def test_isolated_mongo_quota_and_mock_provider():
