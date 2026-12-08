@@ -11,16 +11,13 @@ expertMode = true
 [userenv.shared]
 BACKEND_URL = "http://localhost:8001"
 CORS_ORIGINS = "*"
-DB_NAME = "punchlistings"
 ENABLE_HEALTH_CHECK = "false"
-MONGO_URL = "mongodb://localhost:27017"
 NEXT_PUBLIC_BACKEND_URL = ""
-NEXT_PUBLIC_STRIPE_PK = "pk_test_51TYmLlCVrpheyYuGfogpnsGGyJ3LT4VzaTkOEofatURyshbc8IHgFg5uy2MgaSyLuwRdW142HatC3QWq5KN4vnd0005n6MCkL7"
-RESEND_FROM_EMAIL = "noreply@mail.punchlistings.com"
 SPOTLIGHT_CRON_DAY = "mon"
 SPOTLIGHT_CRON_HOUR = "3"
-STRIPE_ENABLE_CASHAPP = "1"
-LANDING_MEDIA_BUCKET_ID = "replit-objstore-136329f7-4a0a-4e58-878a-d4ed25e191a5"
+
+[userenv.development]
+STRIPE_ENABLE_CASHAPP = "0"
 
 [workflows]
 runButton = "Project"
@@ -58,5 +55,3 @@ externalPort = 3000
 path = "scripts/post-merge.sh"
 timeoutMs = 180000
 
-[objectStorage]
-defaultBucketID = "replit-objstore-136329f7-4a0a-4e58-878a-d4ed25e191a5"
