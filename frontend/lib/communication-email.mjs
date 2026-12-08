@@ -6,7 +6,7 @@ import {uniqueProfile} from './core-integrity.mjs';
 import {contactVerified} from './account-verification.mjs';
 import {drainOutbox} from './transactional-outbox.mjs';
 const rules={'quote-received':'quotes','new-message':'chat_messages','job-match':'lead_purchase_claims'};
-const same=(a,b)=>a!=null&&b!=null&&(a===b||typeof a.equals==='function'&&a.equals(b));
+import {sameAccountRecordId as same} from './session-record-binding.mjs';
 const valid=v=>typeof v==='string'&&v.length>0&&v.length<=255;
 const active=u=>u&&u._id!=null&&(u.status==null||u.status==='active');
 const key=(name,id,user)=>createHash('sha256').update(JSON.stringify([name,id,user])).digest('hex');
