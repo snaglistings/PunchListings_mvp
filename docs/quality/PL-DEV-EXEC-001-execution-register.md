@@ -41,19 +41,19 @@ This register tracks DLC status only and does not close NCRs.
 | 01 Staging configuration | Complete offline | Dedicated staging Groq secret selected; shared key is removed from staging child processes. Both Groq live flags must remain false, and no provider call is enabled. |
 | 02 Runtime safety | Complete offline | Qualified by suites above. |
 | 03 Managed provisioning | Complete | Enforced `pl_staging_app` user and exact-target staging guard; qualified via unit + disposable MongoDB integration tests. |
-| 04 Isolated build | Pass | Exact lockfile on Node 20 and Node 22; primary workspace build (Next 15.5.29) passed with 121/121 static pages. |
-| 05 Artifact security | Pass | Latest emitted traces inspected; sentinels absent. |
+| 04 Isolated build | Pass (refreshed on final source `99929e9`) | Exact lockfile on Node 22 in isolated temp worktree (`MONGO_URL` blocked, sanitized env): compiled, 121/121 static pages, exit 0. |
+| 05 Artifact security | Pass (refreshed on final source `99929e9`) | 206 `.nft.json` manifests, 2464 traced files, 0 disallowed paths; 238 `.next/static` files, 0 leaked server secret names. |
 | 06 Primary workspace activation | Complete | Activated on `staging/active-pl-dev-exec-001`; preserved original branches, refs, and private evidence; installed firewall-approved dependencies. |
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | BLOCKED (19/20 PASS, 1 PROVIDER-BLOCKED) | FUN-01–03 and FUN-05–20 (19/20) passed live synthetic Atlas staging acceptance. FUN-04 (Guest Lead Submission) remains provider-blocked because staging prohibits live SMS/email verification delivery and correctly fails closed (`401`/`503`). Current full frontend suite: 397/397 pass. |
-| 11 Financial integrity & 393-credit reconciliation | PARTIAL / GATE HELD (STAGING PASS; ORIGINAL DB HOLD) | Cleaned 6 orphaned synthetic FUN-06 `lead_purchase_claims`; baseline staging `financialDiscrepancies` now reports 0 findings. Read-only `GET /api/admin/referral-reconciliation?historical=wallet` accurately detected a synthetic 393-credit variance (`storedCredits=403`, `ledgerNet=10`, `unexplainedVariance=393`) with zero mutation and non-certification notice. Actual original/production 393-credit historical reconciliation remains HOLD (original DB access prohibited). |
-| 12 Security verification | PASS (STAGING) | FUN-20 live staging authn/JWT/RBAC/provider fail-closed/header checks passed; frontend security regression suites passed within 397/397; backend staging safety tests passed 17/17; no `.env`, `private-evidence/`, or `backups/` tracked in Git. |
-| 13 NCR closure review | HOLD (CANONICAL REGISTER PRESERVED) | Canonical `NCR-2026-12-04.md` and `production-release-gates.md` remain HOLD. Phase 3 staging defect fixes (FUN-01–02 approval intent, FUN-10 quote decline, FUN-16 dispute linkage & validation) are recorded here without prematurely closing production/provider-gated NCRs. |
-| 14 Cumulative regression | PARTIAL PASS (FE 397/397; BE UNITTEST 17/17; PYTEST N/A IN ENV) | On exact final source: Node 22 frontend suite passed 397/397 (`--experimental-vm-modules --test tests/*.test.mjs`, exit 0); backend Python `unittest` config/staging-safety suites passed 17/17 (exit 0). Workspace Python lacks `pytest`, so pytest-only backend suites were not re-run in this shell. |
-| 15 Nondestructive rollback verification | PASS | `main` (`6ff2dcd`), prior preservation branches/worktrees (`staging/aligned-344f26f1`, `staging/runtime-safety-6aff6a45`), and `private-evidence/CFG-BACKUP-001` (`drwx------`) remain intact; linear local commits on `staging/active-pl-dev-exec-001` are cleanly reversible via non-destructive `git revert`/`git checkout`; operational staging `/api/health` (HTTP 200) and Atlas `verifyReadiness` pass. |
-| 16 Phase 4 handoff | READY WITH EXPLICIT BLOCKERS (PHASE 3 NOT COMPLETE) | Phase 3 is NOT claimed complete: 19/20 internal workflows pass, while FUN-04 (provider-blocked guest verification), original-DB 393-credit historical reconciliation, pytest-only backend re-run, and canonical NCR/release gates remain explicitly held for authorized Phase 4 / provider-approved execution. |
+| 10 Application acceptance (FUN-01–20) | STAGING PASS (20/20 INTERNAL; LIVE PROVIDERS HELD) | Corrected mapping: FUN-18 = Media lifecycle (PASS via isolated `localMediaStorage` + live staging RBAC & hardened `pro/projects` media); FUN-19 = Notifications (PASS including durable `email_outbox` claim/uncertain/no-replay + preferences/isolation); Legal/Profiles/Saved Records preserved as supplementary evidence (not counted as media). FUN-04 = Guest Lead Submission (PASS via secure staging-only `isolated-sink` test boundary with real generation, rate-limit, expiration, 5-attempt lockout, binding, and one-time Atlas persistence; public endpoints remain fail-closed `401`/`503`). Live SMS/email/Stripe/Groq/Object Storage remain separately gated. |
+| 11 Financial integrity & 393-credit reconciliation | PARTIAL / GATE HELD (STAGING PASS; ORIGINAL DB HOLD) | Cleaned 6 orphaned synthetic FUN-06 `lead_purchase_claims`; baseline staging `financialDiscrepancies` reports 0 findings. Read-only `GET /api/admin/referral-reconciliation?historical=wallet` detected synthetic 393-credit variance (`storedCredits=403`, `ledgerNet=10`, `unexplainedVariance=393`) with zero mutation and non-certification notice. Financial concurrency/ledger suites pass within 401/401 FE. Actual original/production 393-credit historical reconciliation remains HOLD (original DB access prohibited). |
+| 12 Security verification | PASS (STAGING) | FUN-20 live staging authn/JWT/RBAC/provider fail-closed/header checks passed; pro project image URL XSS hardening added; frontend security suites passed within 401/401; backend staging safety tests passed 17/17; isolated build trace/bundle audit 0 findings; no `.env`, `private-evidence/`, or `backups/` tracked in Git. |
+| 13 NCR closure review | RECONCILED / HOLD PRESERVED | Canonical `NCR-2026-12-04.md` reconciled with exact `99929e9` Phase 3 evidence without closing any production/provider-held NCRs; `production-release-gates.md` remains HOLD. |
+| 14 Cumulative regression | PARTIAL PASS (FE 401/401; BE UNITTEST 17/17; PYTEST OFFLINE-UNAVAILABLE) | On exact final product source `99929e9`: Node 22 frontend suite passed 401/401 (`--experimental-vm-modules --test tests/*.test.mjs`, exit 0); backend Python `unittest` config/staging-safety suites passed 17/17 (exit 0). Verified `pytest` is absent from both workspace Python and offline `uv` cache; pytest-only backend suites require an approved environment with `pytest` (prior baseline: 68 passed, 2 skipped). |
+| 15 Nondestructive rollback verification | PASS (EXERCISED) | Exercised actual nondestructive rollback & recovery in isolated temp worktree (`99929e9` → `b37320b` → `99929e9`) verifying file state and tests at every step; `main` (`6ff2dcd`), preservation worktrees, and `private-evidence/CFG-BACKUP-001` intact; live staging `/api/health`, `/`, and FastAPI `/api/credits/packages` all HTTP 200; Atlas `verifyReadiness` PASS. |
+| 16 Phase 4 handoff | READY WITH EXPLICIT OWNER GATES | All eligible staging/offline Phase 3 closeout work completed on exact final product revision `99929e9`. Remaining owner-gated items (pytest environment, live provider qualifications, original-DB 393-credit reconciliation, canonical NCR closure, promotion) explicitly listed below. |
 
 ## DLC-09 operational acceptance, December 8, 2026
 
@@ -152,58 +152,75 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
 - **Code review outcome:** No defect demonstrated. Existing admin/forum security suites cover import, export, impersonation preview, and forum audit recovery.
 - **Historical continuation after FUN-17:** FUN-18 (Notifications & Preferences); the current next item is recorded below.
 
-### FUN-18 (Notifications & Email Preferences) — COMPLETE
+### FUN-18 (Media Upload, Display, Ownership, Access Control, Replacement, Deletion) — COMPLETE (Corrected Mapping)
 
-- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified unauthenticated requests are rejected (`401`) on notification listing, mark-all-read, and email preferences; verified cross-account `userId` queries and mark-all-read are denied (`403`) and cross-account single-read returns `404`; verified unread filtering, single mark-read, mark-all-read (leaving other accounts' notifications untouched), email preference retrieval, invalid preference rejection (`400`), and toggle persistence. Cleaned all synthetic fixtures and passed `verifyReadiness`. No external email provider was activated.
-- **Code review outcome:** No defect demonstrated. Existing email outbox/recovery suites cover durable outbox and preference enforcement.
-- **Historical continuation after FUN-18:** FUN-19 (Legal, Profiles & Saved Records); the current next item is recorded below.
+- **Demonstrated defects fixed (`99929e9`):**
+  1. `frontend/app/api/pro/projects/route.js` and `frontend/app/api/pro/projects/[id]/route.js` accepted arbitrary image URLs (including `javascript:` schemes) and returned raw `err.message` on 500 (also fixed in `[id]/public/route.js`). Added `safeProjectImageUrl` allowing only `https://`, `http://`, same-origin `/...`, and `data:image/(png|jpeg|jpg|webp|gif);base64,...` URLs, and generic 500 responses.
+- **Isolated local media storage lifecycle (`frontend/tests/media-lifecycle.test.mjs`, `staging-media-storage.test.mjs`, `landing-media.test.mjs`):** Verified magic-byte validation, disguised/MIME-mismatched rejection, path-traversal and overwrite refusal, upload, byte-range streaming (`206`), replacement with old storage key deletion, and final deletion via `localMediaStorage`.
+- **Live Atlas staging acceptance (`punchlistings_staging`, synthetic identities only):** Verified `GET /api/landing-media` public projection, `401` guest / `403` client & pro / `200` admin RBAC on `/api/admin/landing-media`; verified pro portfolio project media create (stripping `javascript:` URL), cross-pro & client read denial (`403`), public display with street masking, cross-pro replace denial (`403`), owner media replacement, cross-pro delete denial (`404`), owner deletion, and `404` post-delete. Live Replit Object Storage remains disabled on staging.
 
-### FUN-19 (Legal, Profiles & Saved Records) — COMPLETE
+### FUN-19 (Notifications — Durable Events, Preferences, Recipient Isolation, Retry, Duplicate Prevention) — COMPLETE (Corrected Mapping)
 
-- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified `GET /api/legal` returns the 3 active policies; verified client profile `GET/PUT /api/client/profile` (pro denied `403`, update persists and syncs user name); verified favorites (`POST`/`GET`/`DELETE`) and moodboard (`POST` `201`/`GET`/`DELETE`) with cross-account denials (`403`); verified pro private notes (`POST`/`GET`/`DELETE`) with cross-account denials (`403`/`404`). Cleaned all synthetic fixtures and passed `verifyReadiness`.
-- **Code review outcome:** No defect demonstrated. Existing profile, legal, client-private-records, and note-ownership suites cover these surfaces.
-- **Historical continuation after FUN-19:** FUN-20 (Security & Authorization); the current next item is recorded below.
+- **Live Atlas staging acceptance (`punchlistings_staging`, synthetic identities only):** Verified unauthenticated requests are rejected (`401`) on notification listing, mark-all-read, and email preferences; verified cross-account `userId` queries and mark-all-read are denied (`403`) and cross-account single-read returns `404`; verified unread filtering, single mark-read, mark-all-read (leaving other accounts' notifications untouched), email preference retrieval, invalid preference rejection (`400`), and toggle persistence.
+- **Durable outbox & duplicate/retry safety on live Atlas staging:** Verified `drainOutbox` against `email_outbox` claims pending rows once (`attempts: 1`, `status: 'disabled'` under simulated mock deliver), prevents duplicate replay on repeat drain (`0` processed), and transitions expired in-flight leases (`status: 'working'`, past `leaseUntil`) to `uncertain` without auto-replaying. No external email provider was activated.
+
+### Supplementary Evidence — Legal, Profiles & Saved Records (Preserved; Not Counted as FUN-18/FUN-19)
+
+- **Live Atlas staging acceptance (`punchlistings_staging`, synthetic identities only):** Verified `GET /api/legal` returns the 3 active policies; verified client profile `GET/PUT /api/client/profile` (pro denied `403`, update persists and syncs user name); verified favorites (`POST`/`GET`/`DELETE`) and moodboard (`POST` `201`/`GET`/`DELETE`) with cross-account denials (`403`); verified pro private notes (`POST`/`GET`/`DELETE`) with cross-account denials (`403`/`404`). Cleaned all synthetic fixtures and passed `verifyReadiness`.
+
+### FUN-04 (Guest Lead Submission — Staging-Only Isolated-Sink Boundary) — COMPLETE ON STAGING BOUNDARY; LIVE PROVIDER HELD
+
+- **Corrections implemented (`99929e9`, `frontend/lib/guest-lead-verification.mjs`):**
+  1. Added atomic failed-attempt tracking (`MAX_GUEST_VERIFY_ATTEMPTS = 5`) to `verifyGuestLead`: 5 wrong tokens lock the challenge (`state: 'locked'`) and unset `guestVerification.hash`, permanently rejecting even the original token.
+  2. Added fail-closed `stagingGuestTestEnabled(env)` (`APP_ENV=staging`, `NODE_ENV!==production`, `GUEST_LEAD_STAGING_TEST_BOUNDARY=isolated-sink`, loopback origin, zero live provider keys) so staging tests can exercise `sendGuestChallenge` via an in-memory sink without changing production behavior, weakening public staging `401`/`503` denials, or calling Resend/Twilio.
+- **Focused regression (`frontend/tests/guest-lead-verification.test.mjs`) & live Atlas staging acceptance:** Verified public unauthenticated `POST /api/leads` and `POST /api/leads/[id]/verify-email` remain fail-closed (`401`/`503`); verified real challenge generation, recipient rate limiting, isolated-sink delivery, expiration refusal, 5-attempt lockout, lead/email binding, one-time atomic publication (`pending_verification` → `active`, `verifiedEmail: true`, `hash` unset), and replay refusal on `punchlistings_staging`. Cleaned all synthetic fixtures and passed `verifyReadiness`.
 
 ### FUN-20 (Security & Authorization) — COMPLETE
 
 - **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified unauthenticated denials (`401`/`403`) across protected routes (`/api/auth/me`, `/api/leads`, `/api/quotes`, `/api/invoices`, `/api/disputes`, `/api/notifications`, `/api/client/profile`, `/api/admin/*`, `/api/classify-job`); verified public `GET /api/jobs` returns only `open` jobs with private contact/address fields redacted; verified `alg:none` and malformed JWTs are rejected (`401`); verified `client`, `pro`, and `subAdmin` RBAC privilege boundaries and `creditCost` forgery denial (`403`); verified staging external-provider fail-closed guards on `/api/classify-job`, `/api/credits/checkout`, and guest lead submission; verified homepage security headers (`Content-Security-Policy` with `style-src-attr 'unsafe-inline'`, `X-Content-Type-Options: nosniff`). Cleaned all synthetic fixtures and passed `verifyReadiness`.
-- **DLC-10 disposition:** 19/20 workflows PASS on live staging; FUN-04 remains explicitly provider-blocked while live SMS/email delivery is disabled.
+- **DLC-10 disposition:** 20/20 internal staging workflows PASS (with explicit provider-boundary qualification for FUN-04 live email/SMS delivery and FUN-18 live Object Storage).
 
-## DLC-11 through DLC-16 Phase 3 Execution Evidence, December 8, 2026
+## DLC-11 through DLC-16 Final Closeout Evidence (Exact Product Source `99929e9`), December 8, 2026
 
 ### DLC-11 (Financial Integrity & Read-Only Reconciliation) — STAGING PASS / ORIGINAL-DB GATE HELD
 
-- **Staging discrepancy remediation:** Read-only `GET /api/admin/referral-reconciliation` initially detected 15 findings from 5 completed (+1 rejected) orphaned `lead_purchase_claims` created at `2026-12-08T21:20:04Z` during the earlier synthetic FUN-06 5-pro cap concurrency test (all 6 verified to have no lead, profile, or user records). Removing those 6 synthetic leftovers reduced baseline staging `financialDiscrepancies` findings to **0**.
-- **Synthetic 393-credit variance verification:** Against a synthetic staging pro (`storedCredits=403`, single `admin_grant` ledger entry `amount=10`), `GET /api/admin/referral-reconciliation?historical=wallet&limit=100` accurately returned `unexplainedVariance=393`, included the read-only non-certification notice, and performed zero balance mutation. Read-only `leadDebit` and `leadAccess` endpoints also returned HTTP 200 without PII. Cleaned synthetic records and passed `verifyReadiness`.
-- **Open release gate (HOLD):** Actual historical 393-credit reconciliation against the original/production database was NOT executed because original/production DB access is strictly prohibited during Phase 3 (`production-release-gates.md`).
+- **Staging discrepancy remediation:** Removed 6 orphaned synthetic FUN-06 `lead_purchase_claims` (`2026-12-08T21:20:04Z`, verified no lead/profile/user); baseline staging `financialDiscrepancies` reports **0 findings**.
+- **Synthetic 393-credit variance verification:** `GET /api/admin/referral-reconciliation?historical=wallet&limit=100` accurately returned `unexplainedVariance=393` (`storedCredits=403`, `ledgerNet=10`) with non-certification notice and zero balance mutation. Read-only `leadDebit` and `leadAccess` returned HTTP 200 without PII.
+- **Open release gate (HOLD):** Actual historical 393-credit reconciliation against the original/production database remains HOLD (`production-release-gates.md`).
 
 ### DLC-12 (Security Verification) — PASS (STAGING)
 
-- **Live staging:** Verified in FUN-20 (authn `401`/`403`, public `/api/jobs` redaction, `alg:none`/malformed JWT rejection, RBAC and `creditCost` forgery denials, staging provider fail-closed guards on Groq/Stripe/guest leads, and CSP/`X-Content-Type-Options` headers).
-- **Automated & static checks:** All frontend security regression suites passed inside the 397/397 Node 22 run; backend staging safety & database config suites passed 17/17; `git ls-files` confirmed zero `.env*`, `private-evidence/`, or `backups/` files tracked in Git.
+- Live FUN-20 staging checks passed; pro project media URL sanitization and 5-attempt guest verification lockout added in `99929e9`; isolated build trace inspection (`206` `.nft.json`, `2464` traced files, `0` disallowed paths) and client bundle scan (`238` `.next/static` files, `0` leaked server secret names) passed; `git ls-files` confirmed zero `.env*`, `private-evidence/`, or `backups/` files tracked in Git.
 
-### DLC-13 (NCR Closure Review) — HOLD
+### DLC-13 (NCR Closure Review) — RECONCILED / HOLD PRESERVED
 
-- Canonical `docs/quality/NCR-2026-12-04.md` and `docs/quality/production-release-gates.md` remain **HOLD**.
-- Staging defects corrected in Phase 3 (FUN-01–02 approval email intent, FUN-10 quote explicit decline, FUN-16 dispute input bounds and homeowner dashboard lead/pro linkage) are documented in this register with regression tests; no NCRs are closed prior to production/provider gates.
+- Reconciled `docs/quality/NCR-2026-12-04.md` with exact `99929e9` Phase 3 evidence without closing any production/provider-held NCRs. `docs/quality/production-release-gates.md` remains **HOLD**.
 
-### DLC-14 (Cumulative Regression on Exact Final Source) — PARTIAL PASS
+### DLC-14 (Cumulative Regression on Exact Final Product Source `99929e9`) — PARTIAL PASS
 
-- **Frontend (Node 22):** `--experimental-vm-modules --test tests/*.test.mjs` → **397/397 pass, 0 fail** (exit 0).
+- **Frontend (Node 22):** `--experimental-vm-modules --test tests/*.test.mjs` → **401/401 pass, 0 fail** (exit 0).
 - **Backend (`unittest`, sanitized offline env):** `tests/test_database_config.py`, `tests/test_groq_staging_safety.py`, `tests/test_staging_runtime_safety.py` → **17/17 pass, 0 fail** (exit 0).
-- **Gap noted:** `pytest` is not installed in the workspace Python environment, so pytest-based backend tests (`test_stripe_endpoint_lifecycle.py`, `test_proxy_transport.py`, `test_reversal_policy.py`, etc.) were not re-executed in this shell (prior baseline: 68 passed, 2 skipped).
+- **Isolated sanitized production build (Node 22, temp worktree, blocked `MONGO_URL`):** **PASS** (121/121 static pages, exit 0, 0 bad traces, 0 leaked secret names).
+- **Gap noted:** `pytest` is absent from workspace Python and `uv --offline` cache; pytest-only backend suites were not re-executed without network/package install (prior baseline: 68 passed, 2 skipped).
 
-### DLC-15 (Nondestructive Rollback Verification) — PASS
+### DLC-15 (Nondestructive Rollback Verification) — PASS (EXERCISED)
 
-- Verified `main` (`6ff2dcd`), preservation worktrees (`staging/aligned-344f26f1` at `6aff6a4`, `staging/runtime-safety-6aff6a45` at `c3ffa69`), and `private-evidence/CFG-BACKUP-001` (`drwx------`) are intact and untouched.
-- Verified clean linear local commit history on `staging/active-pl-dev-exec-001` (not pushed, not merged to `main`), reversible via non-destructive `git revert` or `git checkout`.
-- Verified live staging operational health: `Start application` running, `GET http://127.0.0.1:5000/api/health` HTTP 200, and Atlas `punchlistings_staging` `verifyReadiness` PASS.
+- Exercised actual nondestructive rollback & recovery in an isolated temporary worktree: `99929e9` (final tests PASS) → `git checkout --detach b37320b` (verified `dispute-validation.mjs` absent, `document-lifecycle.test.mjs` PASS) → `git checkout --detach 99929e9` (verified files restored, `guest-lead-verification.test.mjs`, `media-lifecycle.test.mjs`, and `dispute-validation.test.mjs` PASS), then removed the temp worktree cleanly.
+- Verified `main` (`6ff2dcd`), preservation worktrees (`staging/aligned-344f26f1` at `6aff6a4`, `staging/runtime-safety-6aff6a45` at `c3ffa69`), and `private-evidence/CFG-BACKUP-001` (`drwx------`) remain intact.
+- Verified live staging health: `Start application` running, `GET /api/health` HTTP 200, `GET /` HTTP 200, FastAPI `GET /api/credits/packages` HTTP 200, and Atlas `verifyReadiness` PASS.
 
-### DLC-16 (Phase 4 Handoff & Remaining Blockers) — PHASE 3 NOT CLAIMED COMPLETE
+### DLC-16 (Phase 4 Handoff, Provider Matrix & Remaining Owner Decisions)
 
-- **Verified passed:** 19/20 functional workflows (FUN-01–03, FUN-05–20), DLC-11 staging financial integrity & synthetic 393-credit read-only review, DLC-12 staging security, DLC-14 frontend 397/397 + backend unittest 17/17, DLC-15 non-destructive rollback & operational readiness.
-- **Explicit blockers preventing Phase 3 completion / Phase 4 production release:**
-  1. **FUN-04 (Guest Lead Submission):** Provider-blocked while live SMS/email verification delivery is disabled on staging (correctly fails closed).
-  2. **Original-DB 393-credit historical reconciliation:** Held pending authorized read-only snapshot review outside Phase 3 staging scope.
-  3. **Backend pytest cumulative re-run:** Requires `pytest` availability in an approved test environment (no package installs performed without authorization).
-  4. **Canonical NCR closure & production release gates:** Remain HOLD in `NCR-2026-12-04.md` and `production-release-gates.md`.
+- **Exact final product revision:** `99929e93a8929f1b950ce521cdc5e6dbd8bc5a7e` (register/NCR documentation commit follows immediately with zero product code changes).
+- **Genuine completion counts:** 20/20 internal staging workflows PASS (with FUN-04 via staging `isolated-sink` and FUN-18 via `localMediaStorage` + live staging RBAC/projects); 401/401 FE tests; 17/17 BE `unittest` tests; 121/121 isolated build pages (0 trace/bundle findings); isolated rollback & recovery PASS.
+- **Provider isolation matrix (all live providers remain disabled/isolated):**
+  - **Groq:** `GROQ_ENABLED=false`, `GROQ_MODE=mock`, `GROQ_API_KEY` stripped, staging request path refuses calls.
+  - **Stripe:** Staging checkout refuses live calls (`503`); live/test-mode Stripe qualification held for Phase 4.
+  - **Resend / Email:** `EMAIL_PROVIDER_ENABLED` unset/false; `email_outbox` records `disabled`/`uncertain`; FUN-04 uses `isolated-sink` only in test invocation.
+  - **Twilio / SMS:** `TWILIO_MODE=mock`, `SMS_LIVE_APPROVED=false`.
+  - **Replit Object Storage:** Refused on staging; media storage verified via `localMediaStorage`.
+- **Explicit remaining owner decisions / Phase 4 gates:**
+  1. Authorize a `pytest`-enabled CI/test environment to re-run the pytest-only backend suites on exact final revision `99929e9` (completing DLC-14).
+  2. Authorize private read-only original/production snapshot review for the historical 393-credit reconciliation (DLC-11 / `production-release-gates.md`).
+  3. Authorize controlled test-mode provider qualifications (Stripe, Resend, Object Storage, and optional SMS/Groq) before closing production-gated NCRs in `NCR-2026-12-04.md`.
+  4. Authorize branch promotion / merge / deployment only after all gates above are signed off.
