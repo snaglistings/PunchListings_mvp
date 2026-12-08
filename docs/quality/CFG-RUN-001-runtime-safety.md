@@ -72,7 +72,8 @@ Rollback is nondestructive: preserve this successor and create a separate fresh 
 ## Preserved release and owner gates
 
 - The existing CFG-BACKUP-001 acceptance and evidence remain intact and were not revalidated here.
-- The aligned revision and local preservation references remain available; the successor is isolated on its own local branch and has not been pushed or merged.
+- The original staging revision remains at `refs/preservation/staging-feature-17e64d8209d7197cf4266153cc64912fe630201f`; all ten commits unique to it versus the qualified candidate remain reachable there. The aligned revision remains at `refs/preservation/aligned-staging-6aff6a45`. Those divergent commits were not merged into this successor.
+- The successor is isolated on its own local branch and has not been pushed or merged.
 - `infrastructure_checks` was not accessed in any real database.
 - Production release status remains **HOLD** with NCRs `005`, `011`, `014`, `019`, `028–036`, and `060–075`. This work does not close or alter those NCRs.
 - Owner-side confirmation remains required for the configured manifest secret, effective provider-secret scope and non-secret staging flags, Atlas authentication/billing readiness, and separate authorization to unblock managed provisioning and start the application.
