@@ -1,7 +1,7 @@
 """Environment and readiness checks; no connection on import."""
 import os
 import re
-from urllib.parse import urlsplit, parse_qsl
+from urllib.parse import urlsplit, parse_qsl, unquote
 STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v2'
 STAGING_READINESS_VERSION = 2
 STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1'
@@ -42,6 +42,8 @@ def database_config(env=None):
     try:
         url = urlsplit(uri)
         if url.scheme != 'mongodb+srv' or not re.fullmatch(r'([a-z0-9-]+\.)+mongodb\.net',host) or url.hostname != host or url.port or url.fragment or url.path != '/'+name or not url.username or not url.password or not re.fullmatch(r'pl-[a-z0-9-]{8,80}',instance):
+            fail()
+        if mode == 'staging' and unquote(url.username) != 'pl_staging_app':
             fail()
         pairs = parse_qsl(url.query,keep_blank_values=True,strict_parsing=True)
         allowed = {'retryWrites': lambda v:v=='true','w':lambda v:v=='majority','appName':lambda v:re.fullmatch(r'[a-zA-Z0-9_-]{1,60}',v),'authSource':lambda v:v=='admin','tls':lambda v:v=='true'}

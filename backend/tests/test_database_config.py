@@ -134,6 +134,12 @@ class ConfigParity(unittest.TestCase):
                     database_config({**base,**override})
         with self.assertRaises(RuntimeError):
             database_config({**base,'PunchListings-Staging-Groq':'','GROQ_API_KEY':'fixture-only'})
+
+    def test_staging_rejects_non_staging_database_user(self):
+        base=json.loads((Path(__file__).resolve().parents[2]/'frontend/tests/database-config-cases.json').read_text())[0]['env']
+        uri=base['MONGO_URL'].replace('pl_staging_app','other_user')
+        with self.assertRaises(RuntimeError):
+            database_config({**base,'MONGO_URL':uri})
         with self.assertRaises(RuntimeError):
             database_config({**base,'TWILIO_MODE':'live'})
         with self.assertRaises(RuntimeError):

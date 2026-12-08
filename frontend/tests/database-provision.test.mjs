@@ -27,8 +27,13 @@ const env={
   CONFIRM_SYNTHETIC_PROVISION:'true',
 };
 
-test('managed staging provisioning remains blocked on the cumulative candidate',()=>{
-  assert.throws(()=>provisionConfig(env),/pending runtime qualification/);
+test('managed staging provisioning requires the explicit exact-target confirmation',()=>{
+  const config=provisionConfig(env);
+  assert.equal(config.mode,'staging');
+  assert.equal(config.name,'punchlistings_staging');
+  assert.equal(config.host,'pl-staging-01.ygcv3mk.mongodb.net');
+  assert.equal(config.instance,'pl-staging-01-v1');
+  assert.throws(()=>provisionConfig({...env,CONFIRM_SYNTHETIC_PROVISION:'false'}),/confirmation required/);
 });
 
 for(const [label,override] of Object.entries({

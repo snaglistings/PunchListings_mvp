@@ -52,9 +52,12 @@ function expectedTarget(env) {
     throw new Error('Staging provider safety guard refused provisioning');
   }
   if (config.mode === 'staging') {
-    // The expanded plan is not yet connected to both managed runtime guards.
-    // Keep actual Atlas initialization unavailable on this cumulative candidate.
-    throw new Error('Cumulative managed provisioning is blocked pending runtime qualification');
+    if (config.host !== STAGING_HOST || config.name !== STAGING_DATABASE ||
+        config.instance !== STAGING_INSTANCE ||
+        decodeURIComponent(new URL(config.uri).username) !== STAGING_USER) {
+      throw new Error('Synthetic provisioning target refused');
+    }
+    return config;
   }
   if (config.mode === 'isolated' && env.GITHUB_ACTIONS === 'true' &&
       /^policy_staging_[A-Za-z0-9_]+$/.test(config.name)) {

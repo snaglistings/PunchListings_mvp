@@ -6,6 +6,7 @@ import {hasIsolatedStagingGroqConfiguration} from './provider-safety.mjs';
 const stable=v=>v instanceof Date?JSON.stringify(v.toISOString()):Array.isArray(v)?'['+v.map(stable).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v);
 export function expectedManifestHash(c,fixtures=buildStagingFixtures()){return createHash('sha256').update(stable({readinessVersion:STAGING_READINESS_VERSION,target:{mode:c.mode,name:c.name,host:c.host||null,instance:c.instance||null},collections:STAGING_COLLECTION_SPECS,fixtures:fixtures.hashes})).digest('hex');}
 const providers=['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY'];
+const STAGING_DATABASE_USER='pl_staging_app';
 const fail=()=>{throw Error('Database environment configuration refused')};
 export function databaseConfig(env=process.env){
  assertRuntime('Database configuration',env);
@@ -29,6 +30,7 @@ export function databaseConfig(env=process.env){
  let url;try{url=new URL(uri)}catch{fail()}
  const host=env.DB_EXPECTED_HOST,instance=env.DB_INSTANCE_ID;
   if(url.protocol!=='mongodb+srv:'||!host||!/^([a-z0-9-]+\.)+mongodb\.net$/.test(host)||url.hostname!==host||url.port||url.hash||url.pathname!=='/'+name||!url.username||!url.password||!/^pl-[a-z0-9-]{8,80}$/.test(instance??''))fail();
+ if(mode==='staging'&&decodeURIComponent(url.username)!==STAGING_DATABASE_USER)fail();
  const seen=new Set();
  const allowed=new Map([['retryWrites',v=>v==='true'],['w',v=>v==='majority'],['appName',v=>/^[a-zA-Z0-9_-]{1,60}$/.test(v)],['authSource',v=>v==='admin'],['tls',v=>v==='true']]);
  for(const [key,value] of url.searchParams){

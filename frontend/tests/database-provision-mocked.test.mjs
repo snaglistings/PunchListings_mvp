@@ -196,16 +196,19 @@ test('mocked provisioning refuses pre-existing non-fixture records before any wr
   assert.equal(database.writes, 0);
 });
 
-test('mocked provisioner does not authorize managed staging', () => {
-  assert.throws(() => provisionConfig({
+test('managed staging target config passes exact synthetic safety checks without database writes', () => {
+  const c = provisionConfig({
     ...env,
     APP_ENV: 'staging',
     DB_NAME: 'punchlistings_staging',
-    MONGO_URL: 'mongodb+srv://dummy:dummy@pl-staging-01.ygcv3mk.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin',
+    MONGO_URL: 'mongodb+srv://pl_staging_app:fixture@pl-staging-01.ygcv3mk.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin',
     DB_EXPECTED_HOST: 'pl-staging-01.ygcv3mk.mongodb.net',
     DB_INSTANCE_ID: 'pl-staging-01-v1',
     'PunchListings-Staging-Groq': 'fixture-staging-groq',
     GROQ_ENABLED: 'false',
     GROQ_LIVE_APPROVED: 'false',
-  }), /pending runtime qualification/);
+  });
+  assert.equal(c.mode,'staging');
+  assert.equal(c.name,'punchlistings_staging');
+  assert.equal(c.instance,'pl-staging-01-v1');
 });
