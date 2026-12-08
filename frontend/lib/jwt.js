@@ -28,7 +28,7 @@ export function signPreviewToken(user,actor) {
 
 export function signRefreshToken(user, {bindRecord=false}={}) {
   return jwt.sign(
-    { sub: user.id, type: 'refresh', tv: user.tokenVersion ?? 0, ...sessionRecordClaims(user,bindRecord) },
+    { sub: user.id, type: 'refresh', tv: user.tokenVersion ?? 0, ...sessionRecordClaims(user,bindRecord), ...(bindRecord?{role:user.role,email:user.email}:{}) },
     JWT_SECRET,
     { algorithm: JWT_ALGORITHM, expiresIn: REFRESH_TOKEN_EXPIRES }
   );

@@ -1,0 +1,57 @@
+name: Google OAuth replica-set and signed-session qualification
+on:
+  push:
+    branches: [fix/places-provider-isolation-20261207, release/google-integrated-beta-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  google-auth:
+    if: github.ref == 'refs/heads/fix/places-provider-isolation-20261207' || github.ref == 'refs/heads/release/google-integrated-beta-candidate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOOGLE_AUTH_DISPOSABLE_MONGO: 'true'
+      GOOGLE_AUTH_TEST_MONGO_URI: mongodb://127.0.0.1:27097/?directConnection=true&replicaSet=pl_disposable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify locked registry configuration
+        run: python3 scripts/check-dependency-registries.py
+      - name: Install locked dependencies
+        run: npm --prefix frontend ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000 --registry=https://registry.npmjs.org/
+      - name: Start dedicated loopback-only replica set
+        shell: bash
+        run: |
+          set -euo pipefail
+          for key in MONGO_URL DB_NAME JWT_SECRET GOOGLE_OAUTH_CLIENT_SECRET GOOGLE_BUSINESS_CLIENT_SECRET GOOGLE_PLACES_API_KEY GROQ_API_KEY STRIPE_API_KEY STRIPE_SECRET_KEY RESEND_API_KEY TWILIO_AUTH_TOKEN; do
+            if [[ -n "${!key:-}" ]]; then echo "Forbidden application/provider environment: $key"; exit 1; fi
+          done
+          docker run -d --name pl-google-auth-ci --network host mongo:8.0 --bind_ip 127.0.0.1 --port 27097 --replSet pl_disposable
+          for i in $(seq 1 60); do
+            if docker exec pl-google-auth-ci mongosh --quiet --port 27097 --eval 'quit(db.adminCommand({ping:1}).ok===1?0:1)' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec pl-google-auth-ci mongosh --quiet --port 27097 --eval 'const r=rs.initiate({_id:"pl_disposable",members:[{_id:0,host:"127.0.0.1:27097"}]}); quit(r.ok===1?0:1)'
+          for i in $(seq 1 60); do
+            if docker exec pl-google-auth-ci mongosh --quiet --port 27097 --eval 'quit(db.hello().isWritablePrimary===true?0:1)' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec pl-google-auth-ci mongosh --quiet --port 27097 --eval 'const h=db.hello(); quit(h.isWritablePrimary===true && h.setName==="pl_disposable" && h.hosts.length===1 && h.hosts[0]==="127.0.0.1:27097"?0:1)'
+      - name: Execute actual replica-set and signed-session tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd frontend
+          node --experimental-vm-modules --experimental-default-type=module --test --test-concurrency=1 tests/google-auth-disposable-mongo.test.mjs tests/google-lifecycle-replica-set.test.mjs tests/google-session-integration.test.mjs tests/google-account-lifecycle.test.mjs tests/google-session-abuse.test.mjs tests/google-registration.test.mjs tests/google-oidc-login.test.mjs tests/google-oauth-mock.test.mjs tests/google-business-association.test.mjs tests/google-business-oauth.test.mjs tests/google-business-public-link.test.mjs tests/google-business-repository.test.mjs | tee "$RUNNER_TEMP/google-auth.log"
+          grep -Eq '^# skipped 0$' "$RUNNER_TEMP/google-auth.log"
+          grep -F 'PASS actual replica-set signup replay, signed refresh and real referral ledger recovery' "$RUNNER_TEMP/google-auth.log"
+          grep -F 'PASS actual replica-set explicit link, login, unlink tombstone and session revocation' "$RUNNER_TEMP/google-auth.log"
+          grep -F 'PASS actual replacement-account denial with retained historical ledger' "$RUNNER_TEMP/google-auth.log"
+      - name: Remove only dedicated test container
+        if: always()
+        run: docker rm -f pl-google-auth-ci || true

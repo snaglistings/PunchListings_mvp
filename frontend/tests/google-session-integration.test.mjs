@@ -31,7 +31,7 @@ test('actual signed OAuth access and refresh tokens carry exact document and ver
   const F=fixture(),u=F.get(),access=jwt.signAccessToken(u,{bindRecord:true}),refresh=jwt.signRefreshToken(u,{bindRecord:true});
   const cookies=jwt.buildAuthCookies(access,refresh);
   for(const cookie of cookies)for(const flag of ['HttpOnly','Secure','SameSite=Lax','Path=/'])assert.ok(cookie.includes(flag));
-  assert.equal(jwt.verifyToken(access).record,'string:record-a');assert.equal(jwt.verifyToken(refresh).record,'string:record-a');
+  assert.equal(jwt.verifyToken(access).record,'string:record-a');assert.equal(jwt.verifyToken(refresh).record,'string:record-a');assert.equal(jwt.verifyToken(refresh).role,u.role);assert.equal(jwt.verifyToken(refresh).email,u.email);
   const accessReq=request(cookies[0].split(';')[0]);
   assert.equal((await jwt.getSessionUser(accessReq,F.D)).id,u.id);
   assert.equal(await jwt.getSessionUser(request(cookies[1].split(';')[0]),F.D),null);
@@ -46,7 +46,7 @@ test('actual refresh endpoint preserves record binding and rejects replaced or r
   const r=await call(req());assert.equal(r.status,200);
   assert.equal(r.headers.get('cache-control'),'private, no-store');
   assert.equal(jwt.verifyToken((await r.json()).token).record,'string:record-a');
-  for(const changed of [{...u,_id:'replacement'},{...u,tokenVersion:5},{...u,status:'suspended'},{...u,role:'admin'}]){
+  for(const changed of [{...u,_id:'replacement'},{...u,tokenVersion:5},{...u,status:'suspended'},{...u,role:'admin'},{...u,role:'pro'},{...u,email:'changed@example.invalid'}]){
     F.replace(changed);assert.equal((await call(req())).status,401);
   }
   F.replace(u);

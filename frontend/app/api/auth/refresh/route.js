@@ -21,7 +21,7 @@ export async function POST(req) {
     const D = await db();
     const user = await uniqueIdentity(D,'users','id',payload.sub);
     if (!user || (user.status != null && user.status !== 'active')||!['client','pro','admin','subAdmin','moderator'].includes(user.role)) return NextResponse.json({ error: 'session unavailable' }, { status: 401 });
-    if (!validSessionVersion(payload,user)||!validSessionRecord(payload,user)) return NextResponse.json({ error: 'session expired' }, { status: 401 });
+    if (!validSessionVersion(payload,user)||!validSessionRecord(payload,user)||(Object.hasOwn(payload,'record')&&(payload.role!==user.role||payload.email!==user.email))) return NextResponse.json({ error: 'session expired' }, { status: 401 });
     const accessToken = signAccessToken(user,{bindRecord:Object.hasOwn(payload,'record')});
     const res = NextResponse.json({ token: accessToken },{headers:{'Cache-Control':'private, no-store'}});
     const cookies = buildAuthCookies(accessToken, token);
