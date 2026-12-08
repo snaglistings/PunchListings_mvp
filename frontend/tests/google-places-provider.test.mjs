@@ -1,3 +1,4 @@
+import {STAGING_COLLECTION_SPECS} from '../lib/staging-schema.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -5,7 +6,8 @@ import vm from 'node:vm';
 import {placesConfig,fetchPlacesReviews,normalizeReviews,PlacesError,mockPlacesLocation} from '../lib/google-places-provider.mjs';
 const live={APP_ENV:'production',GOOGLE_PLACES_MODE:'live',GOOGLE_PLACES_ENABLED:'true',GOOGLE_PLACES_LIVE_APPROVED:'true',GOOGLE_PLACES_KEY_RESTRICTIONS_CONFIRMED:'true',GOOGLE_PLACES_API_KEY:'synthetic-not-a-secret',GOOGLE_PLACES_BUDGET_BOUND_APPROVED:'true',GOOGLE_PLACES_MAX_ATTEMPTS_DAILY:'5',GOOGLE_PLACES_MAX_ATTEMPT_COST_MICROUSD:'100',GOOGLE_PLACES_DAILY_BUDGET_MICROUSD:'500'};
 const mock={APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',GOOGLE_PLACES_MODE:'mock',GOOGLE_PLACES_ENABLED:'false',GOOGLE_PLACES_LIVE_APPROVED:'false'};
-const ledger=(allowed=true)=>({collection:()=>({listIndexes:()=>({toArray:async()=>[{name:'places_usage_day_review',key:{day:1}}]}),updateOne:async(query,update)=>({modifiedCount:update.$inc?(allowed?1:0):0})})});
+const qualifiedCollections=()=>({toArray:async()=>[{name:'google_places_usage',type:'collection',options:{validator:structuredClone(STAGING_COLLECTION_SPECS.google_places_usage.validator),validationLevel:'strict',validationAction:'error'}}]});
+const ledger=(allowed=true)=>({listCollections:qualifiedCollections,collection:()=>({listIndexes:()=>({toArray:async()=>[{name:'places_usage_day_review',key:{day:1}}]}),updateOne:async(query,update)=>({modifiedCount:update.$inc?(allowed?1:0):0})})});
 const forbidden=()=>{throw new Error('unexpected network or database write');};
 test('disabled and invalid configurations fail before dispatch, even with a key',async()=>{
   for(const env of [{},{GOOGLE_PLACES_API_KEY:live.GOOGLE_PLACES_API_KEY},...[

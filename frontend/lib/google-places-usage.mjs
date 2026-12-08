@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from 'node:util';
+import {STAGING_COLLECTION_SPECS} from './staging-schema.mjs';
 // Durable, conservative Google Places attempt accounting. No schema creation or I/O at import.
 export const PLACES_USAGE_COLLECTION='google_places_usage';
 export const PLACES_USAGE_INDEX='places_usage_day_review';
@@ -13,9 +15,16 @@ export function placesBudget(env=process.env){
 export async function reservePlacesAttempt(D,env=process.env,now=new Date()){
   const cfg=placesBudget(env);
   const day=now.toISOString().slice(0,10);
+  // A named index alone cannot prove that malformed usage rows are rejected.
+  const metadata=await D.listCollections({name:PLACES_USAGE_COLLECTION},{nameOnly:false}).toArray();
+  const options=metadata.length===1&&metadata[0].type==='collection'?metadata[0].options:null;
+  if(!options||!isDeepStrictEqual(options.validator,STAGING_COLLECTION_SPECS[PLACES_USAGE_COLLECTION].validator)
+      ||(options.validationLevel??'strict')!=='strict'||(options.validationAction??'error')!=='error')
+    throw Error('PLACES_USAGE_UNQUALIFIED');
   const c=D.collection(PLACES_USAGE_COLLECTION);
   const indexes=await c.listIndexes().toArray();
-  if(!indexes.some(i=>i.name===PLACES_USAGE_INDEX&&Object.keys(i.key).length===1&&i.key.day===1)
+  if(!indexes.some(i=>i.name===PLACES_USAGE_INDEX&&Object.keys(i.key).length===1&&i.key.day===1
+      &&!i.partialFilterExpression&&i.sparse!==true&&i.hidden!==true)
       ||indexes.some(i=>Object.hasOwn(i,'expireAfterSeconds')))throw Error('PLACES_USAGE_UNQUALIFIED');
   const id='global:'+day;
   // The reviewed collection/index must exist. Initialization is idempotent.

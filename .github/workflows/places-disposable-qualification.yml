@@ -1,0 +1,46 @@
+name: Places disposable quota qualification
+on:
+  push:
+    branches: [fix/places-provider-isolation-20261207]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  places-quota:
+    if: github.ref == 'refs/heads/fix/places-provider-isolation-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8.0
+        ports: ['27097:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PLACES_TEST_DISPOSABLE_MONGO: 'true'
+      PLACES_TEST_MONGO_URI: mongodb://127.0.0.1:27097
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify pinned registry configuration
+        run: python3 scripts/check-dependency-registries.py
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm --prefix frontend ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000 --registry=https://registry.npmjs.org/
+      - name: Focused provider and actual disposable Mongo acceptance (no live HTTP)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for key in MONGO_URL DB_NAME JWT_SECRET GOOGLE_OAUTH_CLIENT_SECRET GOOGLE_BUSINESS_CLIENT_SECRET GOOGLE_PLACES_API_KEY GROQ_API_KEY STRIPE_API_KEY STRIPE_SECRET_KEY RESEND_API_KEY TWILIO_AUTH_TOKEN; do
+            if [[ -n "${!key:-}" ]]; then echo "Forbidden application/provider environment: $key"; exit 1; fi
+          done
+          cd frontend
+          node --experimental-vm-modules --experimental-default-type=module --test tests/google-places-provider.test.mjs tests/provider-budget-reconciliation.test.mjs tests/places-quota-disposable.test.mjs | tee "$RUNNER_TEMP/places-qualification.log"
+          grep -Eq '^# skipped 0$' "$RUNNER_TEMP/places-qualification.log"
+          grep -F 'PASS actual Mongo + injected HTTP:' "$RUNNER_TEMP/places-qualification.log"
