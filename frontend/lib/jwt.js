@@ -1,12 +1,20 @@
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET) {
-  throw new Error(
-    'JWT_SECRET environment variable is not set. ' +
-    'Set a strong random secret (e.g. openssl rand -hex 32) before starting the server.'
-  );
+function jwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error(
+      'JWT_SECRET environment variable is not set. ' +
+      'Set a strong random secret (e.g. openssl rand -hex 32) before starting the server.'
+    );
+  }
+  return secret;
 }
+// Compilation evaluates route modules but must not require runtime secrets
+// (same build-phase signal as lib/build-safety.mjs). A running server still
+// fails closed at load, and every sign/verify re-checks the secret.
+const BUILD_PHASE = process.env.PUNCHLISTINGS_BUILD === '1' || process.env.NEXT_PHASE === 'phase-production-build';
+if (!BUILD_PHASE) jwtSecret();
 const JWT_ALGORITHM = 'HS256';
 const ACCESS_TOKEN_EXPIRES = '7d';
 const REFRESH_TOKEN_EXPIRES = '30d';
@@ -14,7 +22,7 @@ const REFRESH_TOKEN_EXPIRES = '30d';
 export function signAccessToken(user) {
   return jwt.sign(
     { sub: user.id, email: user.email, role: user.role, type: 'access', tv: user.tokenVersion || 0 },
-    JWT_SECRET,
+    jwtSecret(),
     { algorithm: JWT_ALGORITHM, expiresIn: ACCESS_TOKEN_EXPIRES }
   );
 }
@@ -22,20 +30,21 @@ export function signAccessToken(user) {
 // Preview tokens are intentionally rejected by all access and refresh guards.
 export function signPreviewToken(user,actor) {
   return jwt.sign({sub:user.id,role:user.role,type:'preview',actorId:actor.id,tv:user.tokenVersion||0},
-    JWT_SECRET,{algorithm:JWT_ALGORITHM,expiresIn:'5m'});
+    jwtSecret(),{algorithm:JWT_ALGORITHM,expiresIn:'5m'});
 }
 
 export function signRefreshToken(user) {
   return jwt.sign(
     { sub: user.id, type: 'refresh', tv: user.tokenVersion || 0 },
-    JWT_SECRET,
+    jwtSecret(),
     { algorithm: JWT_ALGORITHM, expiresIn: REFRESH_TOKEN_EXPIRES }
   );
 }
 
 export function verifyToken(token) {
+  const secret = jwtSecret();
   try {
-    return jwt.verify(token, JWT_SECRET, { algorithms: [JWT_ALGORITHM] });
+    return jwt.verify(token, secret, { algorithms: [JWT_ALGORITHM] });
   } catch (_) {
     return null;
   }

@@ -54,6 +54,13 @@ def test_stripe_endpoint_lifecycle(monkeypatch):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url="http://test") as h:
                 poll="/api/credits/checkout/status/"+t["sessionId"]
                 webhook="/api/webhook/stripe"
+                # Staging refuses Stripe operations before any provider lookup.
+                monkeypatch.setenv("APP_ENV","staging")
+                assert (await h.get(poll,headers=auth(t["userId"]))).status_code==503
+                assert not calls
+                # The provider client is patched above, so exercise the handlers
+                # in an explicitly provider-permitted mode.
+                monkeypatch.setenv("APP_ENV","development")
                 assert (await h.get(poll,headers=auth("other"))).status_code==404
                 assert not calls
                 dup_user=await D['users'].insert_one({'id':t['userId'],'role':'pro','tokenVersion':0})

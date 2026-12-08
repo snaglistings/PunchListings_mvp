@@ -47,6 +47,8 @@ async function route(path,actor,records={},options={}){
  '@/lib/boost-ledger.mjs':boost,
  '@/lib/financial-discrepancies.mjs':discrepancies,
  '@/lib/account-verification.mjs':verification,
+ // Ownership checks must run even where live providers are permitted.
+ '@/lib/provider-safety.mjs':{isLiveProviderAllowed:()=>true,assertLiveProviderAllowed:()=>{}},
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
  '@/lib/mongodb':{getDb:async()=>D},
