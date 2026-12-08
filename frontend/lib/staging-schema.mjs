@@ -1,3 +1,4 @@
+import {GOOGLE_AUTH_INDEXES} from './google-auth-schema.mjs';
 const text = { bsonType: ['string', 'null'] };
 const dateOrText = { bsonType: ['date', 'string'] };
 const number = { bsonType: ['double', 'int', 'long', 'decimal'] };
@@ -32,9 +33,46 @@ const spec = (_fixtureRequired = [], properties = {}, indexes = []) => ({
 const idx = (key, options = {}) => ({ key, options });
 const idIndex = null;
 
+// Newly introduced security ledgers have no legacy row formats. Require strict
+// validation without changing the existing application's moderate schemas.
+const nonnegativeInteger={bsonType:['int','long'],minimum:0};
+const accountDocumentId={bsonType:['objectId','string']};
+const str={bsonType:'string'};
+const timestamp={bsonType:'date'};
+const opaqueChallenge={bsonType:'string',pattern:'^[A-Za-z0-9_-]{43}$'};
+const millis={bsonType:['int','long','double'],minimum:0};
+const secureSpec=(required,properties,indexes=[])=>({
+  validationLevel:'strict',validator:{$jsonSchema:{bsonType:'object',required,additionalProperties:false,properties}},indexes,
+});
+const oauthIndexes=name=>GOOGLE_AUTH_INDEXES[name].map(({key,...options})=>idx(key,options));
 const appSpecs = {
+  google_oauth_states: secureSpec(
+    ['_id','purpose','role','browserHash','verifier','expiresAt'],
+    {_id:{bsonType:'string',pattern:'^[a-f0-9]{64}$'},purpose:{enum:['login','link','signup','business']},role:{enum:['client','pro']},
+      browserHash:{bsonType:'string',pattern:'^[a-f0-9]{64}$'},verifier:opaqueChallenge,nonce:opaqueChallenge,expiresAt:timestamp,
+      input:{bsonType:'object'},userId:str,userRecordId:accountDocumentId,tokenVersion:nonnegativeInteger,email:str,
+      profileId:str,profileRecordId:accountDocumentId,placeId:str,publicDisplayApproved:{bsonType:'bool'},expectedRevision:text},
+    oauthIndexes('google_oauth_states')),
+  google_oauth_start_limits: secureSpec(['_id','attempts','expiresAt'],
+    {_id:str,attempts:nonnegativeInteger,expiresAt:timestamp},oauthIndexes('google_oauth_start_limits')),
+  google_auth_identities: secureSpec(['_id','issuer','subject','userId','userRecordId','accountTokenVersion','status','revokedAt','linkedAt'],
+    {_id:{bsonType:'string',pattern:'^google:[a-f0-9]{64}$'},issuer:{enum:['https://accounts.google.com']},subject:str,userId:str,userRecordId:accountDocumentId,
+      accountTokenVersion:nonnegativeInteger,status:{enum:['linked','revoked']},revokedAt:{bsonType:['date','null']},linkedAt:timestamp,
+      reauthenticatedAt:timestamp,revocationReason:str},oauthIndexes('google_auth_identities')),
+  google_registration_referrals: secureSpec(['_id','userId','profileId','userRecordId','profileRecordId','code','status','attempts','createdAt'],
+    {_id:str,userId:str,profileId:str,userRecordId:accountDocumentId,profileRecordId:accountDocumentId,code:str,
+      status:{enum:['pending','completed','review_required']},attempts:nonnegativeInteger,createdAt:timestamp,nextAttemptAt:timestamp,
+      completedAt:timestamp,reviewedAt:timestamp,lastError:str},
+    [idx({status:1,nextAttemptAt:1,createdAt:1},{name:'google_referral_recovery_due'})]),
+  google_business_associations: secureSpec(['_id','source','status','profileId','userId','userRecordId','profileRecordId','ownerTokenVersion','placeId','locationName','ownerAuthorizationConfirmed','publicDisplayApproved','verifiedAt','expiresAt','revokedAt','revision'],
+    {_id:{bsonType:'string',pattern:'^google-business:[a-f0-9]{64}$'},source:{enum:['google-business-profile-oauth']},status:{enum:['verified','revoked']},
+      profileId:str,userId:str,userRecordId:accountDocumentId,profileRecordId:accountDocumentId,ownerTokenVersion:nonnegativeInteger,
+      placeId:str,locationName:str,ownerAuthorizationConfirmed:{bsonType:'bool'},publicDisplayApproved:{bsonType:'bool'},
+      verifiedAt:millis,expiresAt:millis,revokedAt:{bsonType:['int','long','double','null']},revision:str},
+    [idx({profileId:1},{unique:true,name:'google_business_one_per_profile'})]),
   // Empty on provisioning; only an approved provider reservation can populate daily rows.
   google_places_usage: {
+    validationLevel:'strict',
     validator: {$jsonSchema: {
       bsonType:'object',
       required:['_id','day','attempts','reservedMicroUsd','createdAt'],
@@ -331,6 +369,7 @@ export const STAGING_COLLECTION_SPECS = Object.freeze(
       name,
       Object.freeze({
         validator: value.validator || generic,
+        ...(value.validationLevel?{validationLevel:value.validationLevel}:{}),
         indexes: Object.freeze(value.indexes || []),
       }),
     ]),

@@ -123,6 +123,7 @@ function cursorRows(collection, filter = {}) {
 }
 
 function indexOptionsMatch(actual, expected) {
+  if((expected.name&&actual.name!==expected.name)||actual.hidden===true)return false;
   const keys = ['unique', 'sparse', 'expireAfterSeconds', 'partialFilterExpression'];
   if (!keys.every((key) => stable(actual[key] ?? null) === stable(expected[key] ?? null))) return false;
   // MongoDB expands a collation with server defaults; compare only the declared fields.
@@ -184,7 +185,7 @@ async function preflight(D, config, fixtures, env, evidence) {
     if (info.options?.validationAction && info.options.validationAction !== 'error') {
       throw conflict(`Existing validation action differs for ${name}`);
     }
-    if (info.options?.validationLevel && info.options.validationLevel !== 'moderate') {
+    if (existingValidator && (info.options?.validationLevel??'strict') !== (STAGING_COLLECTION_SPECS[name].validationLevel??'moderate')) {
       throw conflict(`Existing validation level differs for ${name}`);
     }
     const indexes = await collection.listIndexes().toArray();
@@ -289,7 +290,7 @@ async function ensureCollectionsAndValidators(D, config, env, evidence, existing
       await guardedMutation(D, config, env, evidence, () =>
         D.createCollection(name, {
           validator: spec.validator,
-          validationLevel: 'moderate',
+          validationLevel: spec.validationLevel??'moderate',
           validationAction: 'error',
         }));
     } else if (!info.options?.validator) {
@@ -297,7 +298,7 @@ async function ensureCollectionsAndValidators(D, config, env, evidence, existing
         D.command({
           collMod: name,
           validator: spec.validator,
-          validationLevel: 'moderate',
+          validationLevel: spec.validationLevel??'moderate',
           validationAction: 'error',
         }));
     }
@@ -344,7 +345,7 @@ async function verifyProvisionedState(D, config, env, evidence, fixtures, manife
   for (const name of STAGING_COLLECTION_NAMES) {
     if (!names.has(name)) throw new Error(`Required collection missing: ${name}`);
     const info = infoByName.get(name);
-    if (stable(info.options?.validator) !== stable(STAGING_COLLECTION_SPECS[name].validator)) {
+    if (stable(info.options?.validator) !== stable(STAGING_COLLECTION_SPECS[name].validator) || (info.options?.validationLevel??'strict') !== (STAGING_COLLECTION_SPECS[name].validationLevel??'moderate') || (info.options?.validationAction??'error') !== 'error') {
       throw new Error(`Required collection validator missing: ${name}`);
     }
     const collection = D.collection(name);
@@ -448,7 +449,7 @@ async function verifyProvisionedStateWithoutCompletedClaim(D, config, env, evide
   const infoByName = new Map((await listCollectionInfo(D)).map((item) => [item.name, item]));
   for (const name of STAGING_COLLECTION_NAMES) {
     const info = infoByName.get(name);
-    if (!info || stable(info.options?.validator) !== stable(STAGING_COLLECTION_SPECS[name].validator)) {
+    if (!info || stable(info.options?.validator) !== stable(STAGING_COLLECTION_SPECS[name].validator) || (info.options?.validationLevel??'strict') !== (STAGING_COLLECTION_SPECS[name].validationLevel??'moderate') || (info.options?.validationAction??'error') !== 'error') {
       throw new Error(`Required collection validator missing: ${name}`);
     }
     const indexes = await D.collection(name).listIndexes().toArray();

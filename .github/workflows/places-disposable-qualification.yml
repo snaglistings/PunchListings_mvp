@@ -1,13 +1,13 @@
 name: Places disposable quota qualification
 on:
   push:
-    branches: [fix/places-provider-isolation-20261207]
+    branches: [fix/places-provider-isolation-20261207, release/google-integrated-beta-candidate]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   places-quota:
-    if: github.ref == 'refs/heads/fix/places-provider-isolation-20261207'
+    if: github.ref == 'refs/heads/fix/places-provider-isolation-20261207' || github.ref == 'refs/heads/release/google-integrated-beta-candidate'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:

@@ -70,3 +70,9 @@ test('guest verification exception is narrowly enabled and lead worker exact POS
 test('lifecycle worker exception applies to exact independently authenticated POST only',()=>{const p='/api/internal/lifecycle-email-worker';assert.equal(needsPolicySession(p,'POST'),false);for(const m of ['GET','PATCH','PUT','DELETE'])assert.equal(needsPolicySession(p,m),true);assert.equal(needsPolicySession(p+'/other','POST'),true);});
 
 test('account worker exception is exact POST only',()=>{const p='/api/internal/account-email-worker';assert.equal(needsPolicySession(p,'POST'),false);for(const m of ['GET','PATCH','PUT','DELETE'])assert.equal(needsPolicySession(p,m),true);assert.equal(needsPolicySession(p+'/other','POST'),true);});
+
+test('Google login and signup exceptions are exact method-specific capabilities; link and unlink stay private',()=>{
+ const allowed=[['POST','/api/auth/google/start'],['POST','/api/auth/google/signup/start'],['GET','/api/auth/google/status'],['GET','/api/auth/google/callback'],['GET','/api/auth/google/signup/callback'],['GET','/api/pros/example/google-business-link']];
+ for(const [verb,path] of allowed){assert.equal(needsPolicySession(path,verb),false);for(const wrong of ['POST','GET','PUT','DELETE','PATCH'].filter(m=>m!==verb))assert.equal(needsPolicySession(path,wrong),true);assert.equal(needsPolicySession(path+'/extra',verb),true);}
+ for(const path of ['/api/auth/google/link/start','/api/auth/google/link/callback','/api/auth/google/unlink','/api/auth/google/business/start','/api/auth/google/business/callback','/api/auth/google/business/status','/api/pros/example/google-reviews-import'])for(const verb of ['GET','POST','PUT','DELETE'])assert.equal(needsPolicySession(path,verb),true);
+});

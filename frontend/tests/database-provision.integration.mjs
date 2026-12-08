@@ -1,3 +1,7 @@
+import {assertGoogleAuthIndexes} from '../lib/google-auth-schema.mjs';
+import {assertGoogleRegistrationIndexes} from '../lib/google-registration.mjs';
+import {createGoogleLoginState,consumeGoogleLoginState,reserveOAuthCallback} from '../lib/google-oauth-state.mjs';
+import {reservePlacesAttempt} from '../lib/google-places-usage.mjs';
 import assert from 'node:assert/strict';
 import {MongoClient} from 'mongodb';
 import {
@@ -72,7 +76,7 @@ try {
   for(const name of STAGING_COLLECTION_NAMES){
     const info=await D.listCollections({name},{nameOnly:false}).next();
     assert.ok(info?.options?.validator,`missing validator for ${name}`);
-    assert.equal(info.options.validationLevel,'moderate');
+    assert.equal(info.options.validationLevel,STAGING_COLLECTION_SPECS[name].validationLevel??'moderate');
     assert.equal(info.options.validationAction,'error');
     const indexes=await D.collection(name).listIndexes().toArray();
     totalIndexes+=indexes.length;
@@ -111,6 +115,29 @@ try {
   assert.equal(repeat.status,'already-completed');
   assert.deepEqual(await counts(D),beforeCounts);
   assert.equal((await D.collection('infrastructure_checks').findOne({_id:preserved._id})).marker,preserved.marker);
+
+  // Exercise actual provisioned security schemas, not hand-created test collections.
+  const googleCollections=['google_oauth_states','google_oauth_start_limits','google_auth_identities','google_registration_referrals','google_business_associations','google_places_usage'];
+  for(const n of googleCollections){
+    assert.equal(await D.collection(n).countDocuments(),0);
+    const idx=await D.collection(n).listIndexes().toArray();
+    assert.equal(idx.filter(i=>i.expireAfterSeconds!==undefined).length,['google_oauth_states','google_oauth_start_limits'].includes(n)?1:0);
+    await assert.rejects(D.collection(n).insertOne({_id:'malformed-fixture'}),e=>e.code===121);
+  }
+  await assertGoogleAuthIndexes(D);await assertGoogleRegistrationIndexes(D);
+  const state=await createGoogleLoginState(D,{role:'client'});
+  assert.equal((await consumeGoogleLoginState(D,{state:state.state,browserBinding:state.browserBinding})).role,'client');
+  await assert.rejects(consumeGoogleLoginState(D,{state:state.state,browserBinding:state.browserBinding}));
+  assert.equal(await reserveOAuthCallback(D),true);
+  const quota={GOOGLE_PLACES_BUDGET_BOUND_APPROVED:'true',GOOGLE_PLACES_MAX_ATTEMPTS_DAILY:'1',GOOGLE_PLACES_MAX_ATTEMPT_COST_MICROUSD:'100',GOOGLE_PLACES_DAILY_BUDGET_MICROUSD:'100'};
+  const day=new Date('2026-12-08T00:00:00Z');
+  assert.equal(await reservePlacesAttempt(D,quota,day),true);
+  assert.equal(await reservePlacesAttempt(D,quota,day),false);
+  const retained=await D.collection('google_places_usage').findOne({_id:'global:2026-12-08'});
+  assert.equal(retained.reservedMicroUsd,100);
+  await assert.rejects(provisionSynthetic(D,env),/Pre-existing records/);
+  assert.deepEqual(await D.collection('google_places_usage').findOne({_id:retained._id}),retained);
+  console.log('PASS provisioned Google security schemas, strict validation, OAuth state, exact indexes, Places budget and retained records');
 
   // A mid-fixture interruption leaves a failed claim; rerun resumes without duplicate rows.
   const recovery=client.db('policy_staging_mdb_recovery_ci');

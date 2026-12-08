@@ -259,5 +259,61 @@
       "TWILIO_MODE": "mock",
       "SMS_LIVE_APPROVED": "false"
     }
+  },
+  {
+    "label": "staging inherited GOOGLE_OAUTH_CLIENT_ID",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "GOOGLE_OAUTH_CLIENT_ID": "synthetic-fixture-only"
+    }
+  },
+  {
+    "label": "staging inherited GOOGLE_OAUTH_CLIENT_SECRET",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "GOOGLE_OAUTH_CLIENT_SECRET": "synthetic-fixture-only"
+    }
+  },
+  {
+    "label": "staging inherited GOOGLE_BUSINESS_CLIENT_ID",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "GOOGLE_BUSINESS_CLIENT_ID": "synthetic-fixture-only"
+    }
+  },
+  {
+    "label": "staging inherited GOOGLE_BUSINESS_CLIENT_SECRET",
+    "valid": false,
+    "env": {
+      "APP_ENV": "staging",
+      "DB_NAME": "punchlistings_staging",
+      "MONGO_URL": "mongodb+srv://test:fixture@staging.example.mongodb.net/punchlistings_staging?retryWrites=true&w=majority&authSource=admin",
+      "DB_EXPECTED_HOST": "staging.example.mongodb.net",
+      "DB_INSTANCE_ID": "pl-staging-fixture",
+      "TWILIO_MODE": "mock",
+      "SMS_LIVE_APPROVED": "false",
+      "GOOGLE_BUSINESS_CLIENT_SECRET": "synthetic-fixture-only"
+    }
   }
 ]

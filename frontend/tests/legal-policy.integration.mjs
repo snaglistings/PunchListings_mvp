@@ -39,6 +39,16 @@ async function rejectedSignup(D,role,versions){
 }
 try{
  await mongo.connect();const D=mongo.db(dbName);
+ const googleStatus=await api('/api/auth/google/status');
+ assert.equal(googleStatus.response.status,200);
+ assert.deepEqual(googleStatus.data,{loginEnabled:false,linkEnabled:false,signupEnabled:false,unlinkEnabled:false});
+ for(const path of ['/api/auth/google/start','/api/auth/google/signup/start'])assert.equal((await api(path,null,{role:'client'})).response.status,503);
+ for(const path of ['/api/auth/google/callback','/api/auth/google/signup/callback'])assert.equal((await api(path)).response.status,503);
+ for(const path of ['/api/auth/google/link/start','/api/auth/google/unlink','/api/auth/google/business/start'])assert.equal((await api(path,null,{})).response.status,401);
+ for(const path of ['/api/auth/google/link/callback','/api/auth/google/business/callback','/api/auth/google/business/status'])assert.equal((await api(path)).response.status,401);
+ assert.deepEqual((await api('/api/pros/synthetic/google-business-link')).data,{link:null});
+ assert.equal((await api('/api/pros/synthetic/google-business-link',null,null,'DELETE')).response.status,401);
+ check('actual HTTP middleware permits only public Google entry points while provider flags remain disabled');
  const initial=(await api('/api/legal')).data.policies;
  assert.equal(initial.length,3);
  for(const role of ['client','pro']){

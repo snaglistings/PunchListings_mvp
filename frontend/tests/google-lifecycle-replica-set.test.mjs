@@ -1,3 +1,4 @@
+import {STAGING_COLLECTION_SPECS} from '../lib/staging-schema.mjs';
 // Real disposable MongoDB + actual OAuth handlers and JWT; injected Google exchange only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,9 +56,10 @@ test('real replica set: OAuth callbacks, signed sessions, referral ledger, link/
     assert.equal(hello.setName,'pl_disposable');assert.equal(hello.isWritablePrimary,true);
     assert.deepEqual(hello.hosts,['127.0.0.1:27097']);
     assert.equal((await D.listCollections().toArray()).length,0);
-    await D.createCollection('google_oauth_states');owned=true;
-    for(const n of ['google_oauth_start_limits','google_auth_identities','google_registration_referrals','users','pro_profiles','client_profiles','policy_versions','cms_pages','referral_redemptions','credits_transactions','notifications','settings'])await D.createCollection(n);
-    for(const [n,indexes] of Object.entries(GOOGLE_AUTH_INDEXES))for(const {key,...opts} of indexes)await D.collection(n).createIndex(key,opts);
+    const createSecurity=async n=>{const spec=STAGING_COLLECTION_SPECS[n];assert.equal(spec.validationLevel,'strict');await D.createCollection(n,{validator:spec.validator,validationLevel:spec.validationLevel,validationAction:'error'});for(const index of spec.indexes)await D.collection(n).createIndex(index.key,index.options);};
+    await createSecurity('google_oauth_states');owned=true;
+    for(const n of ['google_oauth_start_limits','google_auth_identities','google_registration_referrals','google_business_associations'])await createSecurity(n);
+    for(const n of ['users','pro_profiles','client_profiles','policy_versions','cms_pages','referral_redemptions','credits_transactions','notifications','settings'])await D.createCollection(n);
     await D.collection('users').createIndex({email:1},{unique:true});
     for(const n of ['pro_profiles','client_profiles'])await D.collection(n).createIndex({userId:1},{unique:true});
     await D.collection('settings').insertOne({id:'global',referrerBonus:10,refereeBonus:20});

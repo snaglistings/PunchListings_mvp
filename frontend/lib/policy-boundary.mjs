@@ -19,6 +19,12 @@ export function needsPolicySession(path, method = 'GET',guestEnabled=false) {
   path = path.replace(/\/+$/, '') || '/';
   if (!path.startsWith('/api/')) return false;
   if (method === 'OPTIONS' || PUBLIC_AUTH.has(path)) return false;
+  // Login/signup are signed-out flows; the exact handlers enforce origin,
+  // provider gates, one-time state, nonce and account identity independently.
+  if(method==='POST'&&['/api/auth/google/start','/api/auth/google/signup/start'].includes(path))return false;
+  if(method==='GET'&&['/api/auth/google/status','/api/auth/google/callback','/api/auth/google/signup/callback'].includes(path))return false;
+  // The read-only public source link returns only the qualified business URL.
+  if(method==='GET'&&/^\/api\/pros\/[^/]+\/google-business-link$/.test(path))return false;
   // Stripe authenticates this callback independently using its signature.
   if (path === '/api/webhook/stripe' && method === 'POST') return false;
   // Guest submission and verification authenticate by a gated, expiring email capability.

@@ -1,7 +1,7 @@
 name: Cumulative provisioner qualification
 on:
   push:
-    branches: [release/coordinated-production-candidate, fix/groq-classification-safeguards]
+    branches: [release/coordinated-production-candidate, fix/groq-classification-safeguards, release/google-integrated-beta-candidate]
   workflow_dispatch:
 permissions:
   contents: read
