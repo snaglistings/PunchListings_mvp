@@ -47,7 +47,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–13 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 395/395 pass. Next: FUN-14 (Reviews) through FUN-20 (Security). |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–14 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 395/395 pass. Next: FUN-15 (Refunds) through FUN-20 (Security). |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -118,4 +118,10 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
 - **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified homeowner-created lead-linked room, homeowner message persistence, cross-account read denial, sender-ID spoof refusal, professional reply refusal with `402 unlockRequired` before lead purchase, successful pro reply after reveal, recipient read-state persistence, and post-cleanup `verifyReadiness`.
 - **Provider boundary:** Chat writes only create in-app notification/email-intent records; no external message provider was activated. The tested product behavior allows the homeowner to initiate and the pro to read that lead-linked inquiry before purchase; the pro cannot reply until the lead is unlocked.
 - **Code review outcome:** No defect demonstrated; existing ownership and sender checks behaved as intended. Existing core endpoint tests cover participant spoofing and message-intent privacy.
-- **Next unfinished requirement:** FUN-14 (Reviews), followed by FUN-15–20 and DLC-11–16.
+- **Historical continuation after FUN-13:** FUN-14 (Reviews); the current next item is recorded below.
+
+### FUN-14 (Reviews) — COMPLETE
+
+- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Created a job, assigned a pro, completed it through the API, then submitted a 5-star homeowner review. Verified eligibility gating (no completed-job relationship, wrong role, duplicate submission), review persistence bound to the exact completed job and professional, pro rating/count summary, in-app notification, public-field redaction, and private author filtering. Removed synthetic records and passed `verifyReadiness`; no external provider was activated.
+- **Code review outcome:** No defect demonstrated. Existing `frontend/tests/review-security.test.mjs` covers role, eligibility, duplicate, profile identity, and public privacy behavior.
+- **Next unfinished requirement:** FUN-15 (Refunds), followed by FUN-16–20 and DLC-11–16.
