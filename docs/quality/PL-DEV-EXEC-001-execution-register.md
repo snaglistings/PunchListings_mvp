@@ -45,4 +45,19 @@ This register tracks DLC status only and does not close NCRs.
 | 06 Primary workspace activation | Complete | Activated on `staging/active-pl-dev-exec-001`; preserved original branches, refs, and private evidence; installed firewall-approved dependencies. |
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
-| 09–16 | Not started in this increment | |
+| 09 | COMPLETE. See operational evidence below. |
+| 10-16 | Not started in this increment | |
+
+## DLC-09 operational acceptance, December 8, 2026
+
+PHASE 2 — OPERATIONAL STAGING COMPLETE. 10/10 operational checks passed.
+
+Application checkout 23d0cfc2ae1410de1c7145d33b4db85eb1a45df7. Probe commit 4e7fd47. Launcher started before this checkout commit recorded its edits. Earlier same-checkout checks 1–4 and 8–10 cover running services, frontend and backend HTTP, synthetic Atlas data, database and provider isolation in the observed requests, and disabled scheduler.
+
+Checks 5–7 ran directly in the primary staging shell. Login and cookie-authenticated /api/auth/me each returned HTTP 200. Exact fixture ID, email and role matched. Probe exit 0.
+
+- 2026-12-08T19:34:37.038165+00:00 client PASS
+- 2026-12-08T19:34:38.894469+00:00 pro PASS
+- 2026-12-08T19:34:40.521790+00:00 admin PASS
+
+Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and live provider gates remain held.
