@@ -47,7 +47,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–19 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 397/397 pass. Next: FUN-20 (Security & Authorization). |
+| 10 Application acceptance (FUN-01–20) | BLOCKED (19/20 PASS, 1 PROVIDER-BLOCKED) | FUN-01–03 and FUN-05–20 (19/20) passed live synthetic Atlas staging acceptance. FUN-04 (Guest Lead Submission) remains provider-blocked because staging prohibits live SMS/email verification delivery and correctly fails closed (`401`/`503`). Current full frontend suite: 397/397 pass. |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -157,4 +157,10 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
 
 - **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified `GET /api/legal` returns the 3 active policies; verified client profile `GET/PUT /api/client/profile` (pro denied `403`, update persists and syncs user name); verified favorites (`POST`/`GET`/`DELETE`) and moodboard (`POST` `201`/`GET`/`DELETE`) with cross-account denials (`403`); verified pro private notes (`POST`/`GET`/`DELETE`) with cross-account denials (`403`/`404`). Cleaned all synthetic fixtures and passed `verifyReadiness`.
 - **Code review outcome:** No defect demonstrated. Existing profile, legal, client-private-records, and note-ownership suites cover these surfaces.
-- **Next unfinished requirement:** FUN-20 (Security & Authorization), followed by DLC-11–16.
+- **Historical continuation after FUN-19:** FUN-20 (Security & Authorization); the current next item is recorded below.
+
+### FUN-20 (Security & Authorization) — COMPLETE
+
+- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified unauthenticated denials (`401`/`403`) across protected routes (`/api/auth/me`, `/api/leads`, `/api/quotes`, `/api/invoices`, `/api/disputes`, `/api/notifications`, `/api/client/profile`, `/api/admin/*`, `/api/classify-job`); verified public `GET /api/jobs` returns only `open` jobs with private contact/address fields redacted; verified `alg:none` and malformed JWTs are rejected (`401`); verified `client`, `pro`, and `subAdmin` RBAC privilege boundaries and `creditCost` forgery denial (`403`); verified staging external-provider fail-closed guards on `/api/classify-job`, `/api/credits/checkout`, and guest lead submission; verified homepage security headers (`Content-Security-Policy` with `style-src-attr 'unsafe-inline'`, `X-Content-Type-Options: nosniff`). Cleaned all synthetic fixtures and passed `verifyReadiness`.
+- **DLC-10 disposition:** 19/20 workflows PASS on live staging; FUN-04 remains explicitly provider-blocked while live SMS/email delivery is disabled.
+- **Next unfinished requirement:** DLC-11 (Financial Integrity & Read-Only Reconciliation), followed by DLC-12–16.
