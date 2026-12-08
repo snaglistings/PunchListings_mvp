@@ -47,7 +47,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–17 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 397/397 pass. Next: FUN-18 (Notifications & Preferences) through FUN-20 (Security). |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–18 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 397/397 pass. Next: FUN-19 (Legal, Profiles & Saved Records) and FUN-20 (Security & Authorization). |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -145,4 +145,10 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
 
 - **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified non-admin denial (`403`) and invalid role filter rejection (`400`) on `GET /api/admin/users`; verified `subAdmin` cannot elevate roles or edit full admins (`403`); verified admin account suspension increments `tokenVersion` and immediately invalidates the prior session (`401` on `/api/auth/me`) while reactivation restores login; verified idempotent `POST /api/admin/credits` with UUID `operationId` and admin credit history; verified `subAdmin` is denied `GET /api/admin/audit-log` (`403`) while full admin reads sanitized audit records; verified forum post creation, reporting, non-moderator denial (`403`), moderator `reportedOnly=1`, `remove` (hides from public `404`, visible to moderator with `includeRemoved=1`), `restore`, `pin`, `clearReports`, and 4 flushed moderation audit records. Cleaned all synthetic fixtures and passed `verifyReadiness`.
 - **Code review outcome:** No defect demonstrated. Existing admin/forum security suites cover import, export, impersonation preview, and forum audit recovery.
-- **Next unfinished requirement:** FUN-18 (Notifications & Preferences), followed by FUN-19–20 and DLC-11–16.
+- **Historical continuation after FUN-17:** FUN-18 (Notifications & Preferences); the current next item is recorded below.
+
+### FUN-18 (Notifications & Email Preferences) — COMPLETE
+
+- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified unauthenticated requests are rejected (`401`) on notification listing, mark-all-read, and email preferences; verified cross-account `userId` queries and mark-all-read are denied (`403`) and cross-account single-read returns `404`; verified unread filtering, single mark-read, mark-all-read (leaving other accounts' notifications untouched), email preference retrieval, invalid preference rejection (`400`), and toggle persistence. Cleaned all synthetic fixtures and passed `verifyReadiness`. No external email provider was activated.
+- **Code review outcome:** No defect demonstrated. Existing email outbox/recovery suites cover durable outbox and preference enforcement.
+- **Next unfinished requirement:** FUN-19 (Legal, Profiles & Saved Records), followed by FUN-20 (Security & Authorization) and DLC-11–16.
