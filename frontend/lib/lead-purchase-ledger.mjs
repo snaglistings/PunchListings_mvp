@@ -145,7 +145,7 @@ export async function purchaseLead(D,profile,leadId,mode='manual'){
  const id=key(leadId,p.id),claims=D.collection('lead_purchase_claims');
  let claim=await claims.findOne({_id:id});
  if(claim&&claim.userId!==p.userId)return conflict(409,'Purchase ownership requires review');
- if(claim?.state==='pending'||claim?.state==='completed')return completeLeadPurchase(D,claim);
+ if(claim?.state==='pending'||claim?.state==='completed'){const r=await completeLeadPurchase(D,claim);return claim.state==='completed'&&r.status===200?{...r,alreadyRevealed:true}:r;}
  if(l.revealedBy?.includes(p.id))return {status:200,lead:l,pro:p,cap:leadCap(await D.collection('lead_scores').findOne({leadId})),alreadyRevealed:true};
  if(!available(l,new Date())||(l.guestVerification&&l.guestVerification.state!=='verified'))return conflict(410,'Lead unavailable');
  const score=await D.collection('lead_scores').findOne({leadId}),cap=leadCap(score);

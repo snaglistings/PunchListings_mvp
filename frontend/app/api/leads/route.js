@@ -66,7 +66,7 @@ export async function GET(req) {
       };
     }));
   } catch (err) {
-    return json({ error: err.message }, 500);
+    return json({ error: 'Failed to load leads' }, 500);
   }
 }
 

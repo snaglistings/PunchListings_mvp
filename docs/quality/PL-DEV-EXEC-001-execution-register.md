@@ -46,7 +46,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01 (Registration) and FUN-02 (Authentication) COMPLETE with source fixes, 393/393 frontend tests, and live Atlas staging acceptance. Next: FUN-03 (Homeowner workflow) through FUN-20. |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01 through FUN-09 COMPLETE with source fixes, 393/393 frontend tests, and live Atlas staging acceptance. Next: FUN-10 (Quotes) through FUN-20 (Security). |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -75,4 +75,19 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
   5. `frontend/app/api/auth/me/route.js`: safe 500 error handling.
 - **Regression tests:** `frontend/tests/auth-lifecycle-approval.test.mjs` added; full Node 22 frontend suite 393/393 passed (exit 0).
 - **Live Atlas staging acceptance (http://127.0.0.1:5000 against `punchlistings_staging`, exit 0):** verified policy consent enforcement (409), input validation (400), homeowner + pro registration (200), duplicate email rejection (409), pro `welcome_bonus` ledger persistence, verification status + provider fail-closed (503 `EMAIL_PROVIDER_NOT_CONFIGURED`), unauthorized approval refusal (403), invalid status refusal (400), admin `pending -> active` approval + `approvalEmailIntent` + durable `pro_approved` notification, login/me/session/refresh, server-side logout revocation (old access & refresh rejected 401), forgot-password anti-enumeration (200), legacy unbound reset token rejection (400), bound password reset + session revocation + new password login, and post-cleanup `verifyReadiness` PASS.
-- **Next unfinished requirement:** FUN-03 (Homeowner workflow) through FUN-20, followed by DLC-11–16.
+- **Next unfinished requirement:** FUN-10 (Quotes) through FUN-20 (Security), followed by DLC-11–16.
+
+### FUN-03 through FUN-09 (Homeowner, Guest, Pro, Marketplace, 5-Buyer Concurrency, Credit Accounting, Pricing) — COMPLETE
+
+- **Corrections implemented:**
+  1. `frontend/lib/lead-purchase-ledger.mjs`: idempotent replay of an already-completed lead purchase claim now accurately returns `alreadyRevealed: true` without re-debiting credits.
+  2. `frontend/app/api/leads/route.js`: replaced raw `err.message` on 500 with safe generic `'Failed to load leads'`.
+- **Live Atlas staging acceptance (http://127.0.0.1:5000 against `punchlistings_staging`, exit 0):**
+  - **FUN-03 (Homeowner workflow):** Created job via `POST /api/leads`, edited `details` via `PATCH /api/leads/[id]` pre-unlock (200), verified post-unlock edit lock rejection.
+  - **FUN-04 (Guest homeowner workflow):** Verified unauthenticated guest submission fails closed (401/503) while external email/SMS verification providers remain disabled in staging.
+  - **FUN-05 (Professional workflow):** Verified pro profile + trade/service assignment via `PUT /api/pros/[id]` (200) and cross-pro ownership isolation (403).
+  - **FUN-06 (Lead marketplace contact-only access):** Verified `clientPhone`/`clientEmail` redacted in `GET /api/leads` pre-unlock and disclosed only to unlocking pros on `POST /api/leads/[id]/reveal`.
+  - **FUN-07 (Lead purchase limits):** Fired 6 concurrent `POST /api/leads/[id]/reveal` requests against one lead — exactly 5 succeeded (200), 6th rejected (409/410), `revealedBy.length === 5`.
+  - **FUN-08 (Credit accounting):** Verified whole-number atomic debit (7 credits) for all 5 winning pros (`20 -> 13`), 0 debit for rejected 6th pro (`20`), exact balance === `credits_transactions` sum across all 6 pros, and idempotent re-reveal (`alreadyRevealed: true`, no double-charge).
+  - **FUN-09 (Lead pricing):** Verified non-admin refusal (403) and admin `POST /api/admin/pricing` override (`creditCost: 7`) authoritatively applied to newly created lead.
+  - Post-cleanup `verifyReadiness` PASS.
