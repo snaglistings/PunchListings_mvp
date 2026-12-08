@@ -67,6 +67,62 @@ try{
     await boxes.nth(2).check();
     assert.equal(await page.getByTestId('auth-submit-btn').isEnabled(),true);
   }
+  // Real disabled-provider browser entry points; simulated UI capability and
+  // failed starts are intercepted locally, never dispatched to Google.
+  const googlePage=await browser.newPage();
+  try{
+    let external=0,starts=0;
+    await googlePage.route('https://accounts.google.com/**',r=>{external++;return r.abort();});
+    await googlePage.route('https://example.invalid/**',r=>{external++;return r.abort();});
+    await googlePage.route('https://*.googleapis.com/**',r=>{external++;return r.abort();});
+    for(const path of ['/login','/pro/login','/signup','/pro/signup']){
+      const status=googlePage.waitForResponse(r=>r.url().endsWith('/api/auth/google/status'));
+      await googlePage.goto(base+path);
+      assert.equal((await status).status(),200);
+      const button=googlePage.getByTestId('google-signin-option').getByRole('button');
+      await button.waitFor();assert.equal(await button.isDisabled(),true);
+    }
+    await googlePage.goto(base+'/admin/login');assert.equal(await googlePage.getByTestId('google-signin-option').count(),0);
+    await googlePage.goto(base+'/auth/google/complete');
+    await googlePage.getByText('Unable to complete Google sign-in.',{exact:true}).waitFor();
+    assert.equal(await googlePage.evaluate(()=>localStorage.getItem('pl_user')),null);
+    await googlePage.route('**/api/auth/google/status',r=>r.fulfill({status:200,json:{loginEnabled:true,signupEnabled:true}}));
+    await googlePage.route('**/api/auth/google/start',r=>{
+      starts++;assert.deepEqual(r.request().postDataJSON(),{role:'client'});
+      return r.fulfill({status:200,json:{authorizationUrl:'https://example.invalid/not-google'}});
+    });
+    await googlePage.goto(base+'/login');
+    const loginButton=googlePage.getByRole('button',{name:'Sign in with Google',exact:true});
+    await loginButton.waitFor();
+    const loginFailure=googlePage.waitForResponse(r=>r.url().endsWith('/api/auth/google/start'));
+    await loginButton.click();await loginFailure;
+    await googlePage.getByText('Google sign-in unavailable. Use email and password.',{exact:true}).waitFor();
+    assert.equal(new URL(googlePage.url()).pathname,'/login');
+    assert.equal(starts,1);
+    await googlePage.route('**/api/auth/google/signup/start',r=>{
+      starts++;const body=r.request().postDataJSON();assert.ok(['client','pro'].includes(body.role));
+      assert.equal(Object.keys(body.agreements).length,3);
+      assert.ok(Object.values(body.agreements).every(v=>typeof v==='string'&&v.length>0));
+      return r.fulfill({status:409,json:{error:'Synthetic stale policy'}});
+    });
+    for(const path of ['/signup','/pro/signup']){
+      await googlePage.goto(base+path);
+      const boxes=googlePage.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+      await boxes.nth(2).waitFor();
+      const button=googlePage.getByRole('button',{name:'Sign up with Google',exact:true});
+      assert.equal(await button.isDisabled(),true);
+      await boxes.nth(0).check();await boxes.nth(1).check();assert.equal(await button.isDisabled(),true);
+      await boxes.nth(2).check();
+      const rejected=googlePage.waitForResponse(r=>r.url().endsWith('/api/auth/google/signup/start'));
+      await button.click();assert.equal((await rejected).status(),409);
+      await googlePage.getByText('Google sign-in unavailable. Use email and password.',{exact:true}).waitFor();
+      assert.equal(await button.isDisabled(),true);
+      for(let i=0;i<3;i++)assert.equal(await boxes.nth(i).isChecked(),false);
+    }
+    assert.equal(starts,3);assert.equal(external,0);
+    checks.push('Google browser disabled entry points, guest completion denial, unsafe redirect rejection and stale consent reset; zero external dispatch');
+    console.log('PASS Google browser entry points and failure recovery (provider disabled; intercepted UI responses only)');
+  }finally{await googlePage.close();}
   await page.setViewportSize({width:390,height:844});
   await page.goto(base+'/signup');
   await page.locator('[data-testid="policy-checks"] input').nth(2).waitFor();

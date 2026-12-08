@@ -74,11 +74,12 @@ export async function PUT(req, { params }) {
     // Unique email check before committing
     if (body.email) {
       const emailLower = body.email.trim().toLowerCase();
-      if (emailLower !== user.email) {
-        const conflict = await D.collection('users').findOne({ email: emailLower, id: { $ne: id } });
-        if (conflict) return json({ error: 'email already in use by another account' }, 409);
-        userPatch.email = emailLower;
-      }
+      // Normalize even when the submitted spelling matches the existing address.
+      // Historical mixed-case records must not bypass the collision check.
+      const escaped=emailLower.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const conflict = await D.collection('users').findOne({ email:{$regex:'^'+escaped+'$',$options:'i'}, _id: { $ne: user._id } },{projection:{_id:1}});
+      if (conflict) return json({ error: 'email already in use by another account' }, 409);
+      userPatch.email = emailLower;
     }
 
     const emailChanged=userPatch.email!==undefined&&userPatch.email!==user.email;

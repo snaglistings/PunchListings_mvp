@@ -7,6 +7,7 @@ async function fixture(actorRole,targetRole='pro',options={}){
  const writes=[],user={_id:'user-db',id:'target',role:targetRole,email:'old@example.test',tokenVersion:0,verifiedEmail:true,status:options.status??'active'};
  const profile={_id:'profile-db',id:'profile',userId:'target',paymentGrants:{x:20},reversalSettlements:{x:{journal:[{version:1}]}}};
  const D={collection:name=>({findOne:async q=>{
+  if(name==='users'&&q.email?.$regex){return options.conflictEmail&&new RegExp(q.email.$regex,q.email.$options).test(options.conflictEmail)?{_id:'other-doc'}:null;}
   if(q._id?.$ne)return ((name==='users'&&options.duplicateUser)||(name!=='users'&&options.duplicateProfile))?{_id:'duplicate'}:null;
   return name==='users'?(q.id==='target'?user:null):profile;
  },updateOne:async(q,u)=>{writes.push({name,q,u});return {matchedCount:name!=='users'&&options.stale?0:1};}})};
@@ -51,3 +52,18 @@ test('administrator profile edit binds exact documents and cannot replace financ
 });
 
 test('pending professional activation alone persists exact approval intent',async()=>{for(const actor of ['admin','subAdmin']){const f=await fixture(actor,'pro',{status:'pending'});assert.equal((await f.call({status:'active'})).status,200);const w=f.writes[0];assert.equal(w.q.status,'pending');assert.equal(w.u.$inc.tokenVersion,1);const e=w.u.$set.approvalEmailIntent;assert.equal(e.approvedBy,'admin-actor');assert.equal(e.profileDocumentId,'profile-db');assert.equal(e.destination,'old@example.test');assert.equal(e.tokenVersion,1);assert.equal(w.u.$set.approvalEmailPending,true);}for(const [role,status] of [['pro','active'],['pro','suspended'],['client','pending']]){const f=await fixture('admin',role,{status});assert.equal((await f.call({status:'active'})).status,200);assert.equal(f.writes[0].u.$set.approvalEmailIntent,undefined);}const f=await fixture('admin','pro',{status:'pending'});assert.equal((await f.call({status:'active',email:'changed@example.test'})).status,409);assert.equal(f.writes.length,0);});
+
+test('same normalized email does not invalidate verified destination or revoke sessions',async()=>{
+ const f=await fixture('admin');assert.equal((await f.call({email:' OLD@EXAMPLE.TEST '})).status,200);
+ const w=f.writes[0];assert.equal(w.u.$set.email,'old@example.test');assert.equal(w.u.$inc,undefined);assert.equal(w.u.$set.verifiedEmail,undefined);
+ assert.equal(f.writes.length,1);
+});
+test('case-insensitive email collision denies update before writes; regex metacharacters are literal',async()=>{
+ for(const email of ['NEW@example.test','old@example.test']){
+ const f=await fixture('admin','pro',{conflictEmail:email.toUpperCase()});
+ assert.equal((await f.call({email})).status,409);assert.equal(f.writes.length,0);}
+ const f=await fixture('admin','pro',{conflictEmail:'axplus@example.test'});
+ assert.equal((await f.call({email:'a.plus@example.test'})).status,200);
+ const g=await fixture('admin','pro',{conflictEmail:'A.PLUS@EXAMPLE.TEST'});
+ assert.equal((await g.call({email:'a.plus@example.test'})).status,409);assert.equal(g.writes.length,0);
+});
