@@ -15,6 +15,7 @@ import * as chat from '../lib/chat-security.mjs';
 import * as schedule from '../lib/schedule-security.mjs';
 import * as lifecycle from '../lib/lifecycle-email.mjs';
 import * as communication from '../lib/communication-email.mjs';
+import * as disputeValidation from '../lib/dispute-validation.mjs';
 
 async function route(path,actor,records={},options={}){
  const writes=[];
@@ -37,6 +38,7 @@ async function route(path,actor,records={},options={}){
  '@/lib/schedule-security.mjs':schedule,
  '@/lib/lifecycle-email.mjs':lifecycle,
  '@/lib/communication-email.mjs':communication,
+ '@/lib/dispute-validation.mjs':disputeValidation,
  '@/lib/chat-events':{broadcastToRoom:()=>{},chatEmitter:{on(){},off(){}}},
  '@/lib/zips':{ZIPS:{'30301':{lat:33.75,lng:-84.39}}},
  '@/lib/trade-catalog.mjs':catalog,

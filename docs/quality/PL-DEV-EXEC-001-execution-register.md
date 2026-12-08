@@ -47,7 +47,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–15 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 395/395 pass. Next: FUN-16 (Disputes) through FUN-20 (Security). |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–16 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 397/397 pass. Next: FUN-17 (Admin & Moderation) through FUN-20 (Security). |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -130,4 +130,13 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
 
 - **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Created and purchased a synthetic lead; used synthetic-only guarantee score, engagement, and aged reveal timestamps to exercise a currently eligible `auto_full` evaluation; verified dry-run output, cross-pro denial, pro-authorized processing, exact refund amount, balance-to-ledger reconciliation, one refund transaction, applied decision, and idempotent retry. Removed every synthetic fixture and passed `verifyReadiness`. No provider or historical customer record was changed.
 - **Code review outcome:** No refund defect demonstrated in the actual lifecycle. Existing isolated refund tests cover concurrent claims, interrupted fulfillment and recovery, historical evidence guards, and one-time ledger completion.
-- **Next unfinished requirement:** FUN-16 (Disputes), followed by FUN-17–20 and DLC-11–16.
+- **Historical continuation after FUN-15:** FUN-16 (Disputes); the current next item is recorded below.
+
+### FUN-16 (Disputes) — COMPLETE
+
+- **Demonstrated defects fixed:**
+  1. Homeowner dashboard Help! modal (`frontend/app/client/dashboard/page.js`) submitted disputes without `leadId` or `proId`, causing `POST /api/disputes` to reject every submission with HTTP 400. Updated the modal to bind to an eligible matched service request and professional (with clear empty-state guidance when none exist).
+  2. `POST /api/disputes` (`frontend/app/api/disputes/route.js`) accepted non-string `subject`/`description` values (such as objects) and unbounded payloads. Added `frontend/lib/dispute-validation.mjs` (`normalizeDisputeInput`) enforcing trimmed non-empty strings bounded to 128 chars for IDs, 200 chars for `subject`, and 5000 chars for `description`.
+- **Focused regression & full frontend suite:** Added `frontend/tests/dispute-validation.test.mjs` (3 tests) and wired `@/lib/dispute-validation.mjs` into `frontend/tests/core-endpoints.test.mjs`. Full Node 22 frontend suite (`--experimental-vm-modules --test tests/*.test.mjs`): **397/397 pass**.
+- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified unlinked/non-string/oversized/unrelated-pro payloads are rejected (`400`/`404`); valid linked dispute creation trims and persists `open` status; client and pro see their disputes while outsiders receive empty list and `404` on detail; internal email metadata is redacted; non-admins receive `403` on `PATCH /api/disputes/[id]`; synthetic admin transitions `open` → `in_review` → `resolved` with `adminNote` and `resolution`, persisting timeline, `disputeEmailEvents`, and in-app notifications to both parties. Cleaned all synthetic fixtures and passed `verifyReadiness`.
+- **Next unfinished requirement:** FUN-17 (Admin & Moderation), followed by FUN-18–20 and DLC-11–16.
