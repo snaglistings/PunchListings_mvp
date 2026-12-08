@@ -5,7 +5,12 @@ import {clientOwnsDocument,visibleDocument} from './client-documents.mjs';
 export async function documentOwner(D,actor,doc){
  if(!doc||!actor||actor.role!=='pro')return null;
  const ownership=await ownedNoteProfile(D,actor,doc.proId);
- return ownership?.profile.id===doc.proId ? ownership.profile : null;
+ const p=ownership?.profile;
+ if(p?.id!==doc.proId)return null;
+ const sent=doc.communicationEmailIntent,accepted=doc.quoteEmailIntent;
+ if(sent?.name==='quote-received'&&(sent.version!==1||sent.proId!==p.id||!sameAccountRecordId(sent.proDocumentId,p._id)))return null;
+ if(accepted&&(accepted.version!==1||accepted.proId!==p.id||!sameAccountRecordId(accepted.proDocumentId,p._id)))return null;
+ return p;
 }
 // Resolve the authenticated professional from an explicit canonical or legacy key.
 export async function documentProfile(D,actor,requested){
@@ -43,7 +48,13 @@ export async function recipientFor(D,doc){
   id=lead.clientId;
  }
  const client=await uniqueIdentity(D,'users','id',id);
- return client?.role==='client'?client:null;
+ if(client?.role!=='client'||(client.status!=null&&client.status!=='active'))return null;
+ // Existing durable delivery/acceptance evidence is authoritative when present.
+ // Do not attribute a previously bound document to a replacement account.
+ const sent=doc.communicationEmailIntent,accepted=doc.quoteEmailIntent;
+ if(sent?.name==='quote-received'&&(sent.version!==1||sent.userId!==client.id||!sameAccountRecordId(sent.userDocumentId,client._id)))return null;
+ if(accepted&&(accepted.version!==1||accepted.clientId!==client.id||!sameAccountRecordId(accepted.clientDocumentId,client._id)))return null;
+ return client;
 }
 export async function resolveRecipient(D,pro,body){
  if(body.leadId){
@@ -93,7 +104,11 @@ export async function flushDocumentNotifications(D,userId){
 
 export async function documentProfessional(D,doc){
  const p=await uniqueProfile(D,doc?.proId);
- return p?.id===doc?.proId?p:null;
+ if(p?.id!==doc?.proId)return null;
+ const sent=doc.communicationEmailIntent,accepted=doc.quoteEmailIntent;
+ if(sent?.name==='quote-received'&&(sent.version!==1||sent.proId!==p.id||!sameAccountRecordId(sent.proDocumentId,p._id)))return null;
+ if(accepted&&(accepted.version!==1||accepted.proId!==p.id||!sameAccountRecordId(accepted.proDocumentId,p._id)))return null;
+ return p;
 }
 // Both quote approval routes persist the same versioned intent with the acceptance.
 export async function quoteAcceptedIntent(D,doc,client,pro,now){
