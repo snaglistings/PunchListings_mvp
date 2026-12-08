@@ -35,7 +35,8 @@ export default function ClientDashboard() {
   const [services, setServices] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [disputeModal, setDisputeModal] = useState(false);
-  const [disputeForm, setDisputeForm] = useState({ subject: '', description: '' });
+  const [disputeForm, setDisputeForm] = useState({ subject: '', description: '', leadId: '', proId: '' });
+  const [disputeProNames, setDisputeProNames] = useState({});
   const [moodModalOpen, setMoodModalOpen] = useState(false);
   const [moodEditing, setMoodEditing] = useState(null); // null = creating, otherwise item being edited
   const [moodForm, setMoodForm] = useState({ url: '', title: '', note: '', industry: 'general' });
@@ -98,10 +99,35 @@ export default function ClientDashboard() {
   };
 
   const submitDispute = async () => {
-    if (!disputeForm.subject || !disputeForm.description) { toast.error('Please fill in all fields'); return; }
-    const res = await fetch('/api/disputes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: user.id, ...disputeForm }) });
-    if (res.ok) { toast.success('Help request filed. Our team will review it.'); setDisputeModal(false); setDisputeForm({ subject: '', description: '' }); }
-    else toast.error('Failed to submit');
+    const selectedCase = disputeCases.find(item => item.lead.id === disputeForm.leadId);
+    if (!selectedCase || !selectedCase.proIds.includes(disputeForm.proId)) {
+      toast.error('Choose a request and matched professional');
+      return;
+    }
+    if (!disputeForm.subject.trim() || !disputeForm.description.trim()) {
+      toast.error('Please fill in all fields');
+      return;
+    }
+    try {
+      const res = await fetch('/api/disputes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: user.id,
+          leadId: disputeForm.leadId,
+          proId: disputeForm.proId,
+          subject: disputeForm.subject,
+          description: disputeForm.description,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to submit help request');
+      toast.success('Help request filed. Our team will review it.');
+      setDisputeModal(false);
+      setDisputeForm({ subject: '', description: '', leadId: '', proId: '' });
+    } catch (error) {
+      toast.error(error.message || 'Failed to submit');
+    }
   };
 
   const openMoodCreate = () => {
@@ -147,6 +173,43 @@ export default function ClientDashboard() {
     toast('Removed from moodboard');
   };
 
+  const disputeCases = leads.flatMap(lead => {
+    const proIds = [...new Set([
+      lead.assignedProId,
+      ...(Array.isArray(lead.revealedBy) ? lead.revealedBy : []),
+    ].filter(id => typeof id === 'string' && id.length > 0))];
+    return proIds.length ? [{ lead, proIds }] : [];
+  });
+  const selectedDisputeCase = disputeCases.find(item => item.lead.id === disputeForm.leadId);
+  const openDisputeModal = () => {
+    const firstCase = disputeCases[0];
+    setDisputeForm(form => ({
+      ...form,
+      leadId: firstCase?.lead.id || '',
+      proId: firstCase?.proIds[0] || '',
+    }));
+    setDisputeModal(true);
+  };
+
+  useEffect(() => {
+    if (!disputeModal) return;
+    let active = true;
+    const ids = [...new Set(disputeCases.flatMap(item => item.proIds))];
+    Promise.all(ids.map(async id => {
+      try {
+        const response = await fetch(`/api/pros/${encodeURIComponent(id)}`);
+        if (!response.ok) return [id, null];
+        const profile = await response.json();
+        return [id, profile.businessName || profile.ownerName || null];
+      } catch {
+        return [id, null];
+      }
+    })).then(entries => {
+      if (active) setDisputeProNames(Object.fromEntries(entries.filter(([, name]) => name)));
+    });
+    return () => { active = false; };
+  }, [disputeModal, leads]);
+
   const filteredMood = moodFilter === 'all' ? moodboard : moodboard.filter((m) => (m.industry || 'general') === moodFilter);
 
   if (!user) return <div><Header variant="client"/><main className="p-10 text-center space-y-3"><p role="status">{sessionError||'Loading your account…'}</p>{sessionError&&<div className="flex justify-center gap-2"><Button onClick={()=>router.push('/login')}>Sign in</Button><Button variant="outline" onClick={()=>window.location.reload()}>Retry</Button></div>}</main></div>;
@@ -164,7 +227,7 @@ export default function ClientDashboard() {
           <div className="flex gap-2">
             <Button variant="outline" onClick={()=>router.push('/client/profile')} data-testid="edit-client-profile"><Pencil className="h-4 w-4 mr-2"/>My Profile</Button>
             <Button onClick={() => setModalOpen(true)} className="btn-primary">+ New request</Button>
-            <Button variant="outline" onClick={() => setDisputeModal(true)}>Help!</Button>
+            <Button variant="outline" onClick={openDisputeModal}>Help!</Button>
           </div>
         </div>
 
@@ -528,12 +591,75 @@ export default function ClientDashboard() {
             <DialogDescription>Our team reviews help requests within 2 business days.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <div><Label>Subject</Label><Input value={disputeForm.subject} onChange={e => setDisputeForm({ ...disputeForm, subject: e.target.value })} placeholder="e.g. Pro didn't complete the job" /></div>
-            <div><Label>Description</Label><Textarea rows={4} value={disputeForm.description} onChange={e => setDisputeForm({ ...disputeForm, description: e.target.value })} placeholder="Describe the issue in detail..." /></div>
+            {disputeCases.length === 0 ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Help requests must be linked to a service request shared with a professional. You do not have an eligible request yet.
+              </p>
+            ) : (
+              <>
+                <div>
+                  <Label>Service request</Label>
+                  <Select
+                    value={disputeForm.leadId}
+                    onValueChange={leadId => {
+                      const nextCase = disputeCases.find(item => item.lead.id === leadId);
+                      setDisputeForm(form => ({ ...form, leadId, proId: nextCase?.proIds[0] || '' }));
+                    }}
+                  >
+                    <SelectTrigger data-testid="dispute-lead-select"><SelectValue placeholder="Choose a request" /></SelectTrigger>
+                    <SelectContent>
+                      {disputeCases.map(({ lead }) => (
+                        <SelectItem key={lead.id} value={lead.id}>
+                          {(lead.serviceSlug || 'Service request').replace(/-/g, ' ')} · {new Date(lead.createdAt).toLocaleDateString()}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Professional</Label>
+                  <Select
+                    value={disputeForm.proId}
+                    onValueChange={proId => setDisputeForm(form => ({ ...form, proId }))}
+                    disabled={!selectedDisputeCase}
+                  >
+                    <SelectTrigger data-testid="dispute-pro-select"><SelectValue placeholder="Choose a professional" /></SelectTrigger>
+                    <SelectContent>
+                      {(selectedDisputeCase?.proIds || []).map(id => (
+                        <SelectItem key={id} value={id}>
+                          {disputeProNames[id] || `Professional ${id.slice(-6)}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
+            <div>
+              <Label>Subject</Label>
+              <Input
+                maxLength={200}
+                value={disputeForm.subject}
+                onChange={e => setDisputeForm({ ...disputeForm, subject: e.target.value })}
+                placeholder="e.g. Pro didn't complete the job"
+                data-testid="dispute-subject"
+              />
+            </div>
+            <div>
+              <Label>Description</Label>
+              <Textarea
+                rows={4}
+                maxLength={5000}
+                value={disputeForm.description}
+                onChange={e => setDisputeForm({ ...disputeForm, description: e.target.value })}
+                placeholder="Describe the issue in detail..."
+                data-testid="dispute-description"
+              />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDisputeModal(false)}>Cancel</Button>
-            <Button onClick={submitDispute} className="btn-primary">Submit help request</Button>
+            <Button onClick={submitDispute} className="btn-primary" disabled={disputeCases.length === 0}>Submit help request</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,6 +1,7 @@
 import {getUserFromRequest} from '@/lib/jwt';
 import {isAdmin,ownsPro,ownedProfile,uniqueProfile} from '@/lib/core-integrity.mjs';
 import { db, json, stripPwd } from '@/lib/api-helpers';
+import {normalizeDisputeInput} from '@/lib/dispute-validation.mjs';
 import { v4 as uuidv4 } from 'uuid';
 
 export async function GET(req) {
@@ -29,9 +30,10 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const body = await req.json();
-    const { clientId, proId, leadId, subject, description } = body;
-    if (!subject || !description) return json({ error: 'subject and description required' }, 400);
+    const body = await req.json().catch(() => null);
+    const input = normalizeDisputeInput(body);
+    if (!input) return json({ error: 'A linked request, professional, subject, and description are required' }, 400);
+    const { clientId, proId, leadId, subject, description } = input;
     const D = await db();
     const actor=await getUserFromRequest(req,D);
     if(!actor)return json({error:'unauthorized'},401);
@@ -42,7 +44,7 @@ export async function POST(req) {
     if(pro?.id!==proId)return json({error:'not found'},404);
     if(!lead||!pro||lead.clientId!==clientId||!(lead.assignedProId===proId||lead.revealedBy?.includes(proId)))return json({error:'not found'},404);
     if(!isAdmin(actor)&&!(actor.role==='client'&&actor.id===clientId)&&!ownsPro(actor,pro))return json({error:'not found'},404);
-    const dispute = { id: uuidv4(), clientId: clientId || null, proId: proId || null, leadId: leadId || null, subject, description, status: 'open', resolution: '', createdAt: new Date() };
+    const dispute = { id: uuidv4(), clientId, proId, leadId, subject, description, status: 'open', resolution: '', createdAt: new Date() };
     const source={...dispute,disputeEmailVersion:1,disputeEmailProUserId:pro.userId,disputeEmailProfileId:pro._id,
       disputeEmailEvents:[{id:dispute.id+':opened',name:'dispute-opened',at:dispute.createdAt}]};
     await D.collection('disputes').insertOne(source);
