@@ -23,6 +23,7 @@ This is a local, isolated preparation branch only. It was not pushed, merged, or
 - `.gitignore` and `.replitignore` both retain `/generated-artifacts/` and add `/private-evidence/`. The repository-local `.git/info/exclude` also excludes `/private-evidence/` for linked worktrees.
 - The ten acceptance-package files remain only in the protected primary workspace, with directory mode `0700`, file mode `0600`, nine manifest entries verified, zero tracked private-evidence files, and no copy into the candidate worktree.
 - The acceptance record was validated on both the current staging revision and the candidate using only `readBackupAcceptanceEvidence`. Record ID: `CFG-BACKUP-001-IR-001`; digest: `5fd642652e6f9cbace2baa796275fa099974fff30689104d62f0847fa0c3cf83`; verified time: `2026-12-08T06:23:00.000Z`.
+- The previously authorized standalone validation exited `0` on both revisions. It was not rerun during this alignment.
 
 ## Candidate-specific manifest
 
@@ -67,6 +68,8 @@ Candidate application files were otherwise left unchanged. The local alignment c
 - The alignment branch remains local and inactive. Separate owner approval is required before activating or using it.
 - `DB_EXPECTED_MANIFEST_HASH` must be set to the candidate-specific value above.
 - The staging probe needs a separately approved compatibility update before use.
-- Existing staging provider credentials remain untouched. Candidate configuration guards fail closed when provider keys are present in staging; no provider was called.
+- A presence-only check found `GROQ_API_KEY` configured. Candidate staging configuration guards fail closed when provider credentials are present; startup is not qualified until the owner resolves this through secure staging configuration. No secret was read or changed, and no provider was called.
+- No supported worker/scheduler-disable flag was found in the candidate configuration. The `SPOTLIGHT_CRON_DAY` and `SPOTLIGHT_CRON_HOUR` settings schedule work; they do not disable it. No worker was started, and any future startup remains blocked until worker behavior is separately qualified.
+- Twilio mode and SMS approval secret values were not inspected. Their existing secret entries remain unchanged; live SMS behavior is therefore not runtime-verified.
 - Candidate `.replitignore` is configured, but deployment exclusion has not been tested by a build or publish.
 - Managed staging initialization remains **HOLD**. No schema or records may be created or changed until separate provisioning authorization and all runtime gates pass.
