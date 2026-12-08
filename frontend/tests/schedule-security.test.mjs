@@ -75,4 +75,15 @@ test('slot update/delete require unique exact BSON identity and client read reje
  const calendar=await fixture('slots',client,{duplicatePro:true});assert.equal((await calendar.call('GET',{},'proId=p1')).status,404);assert.equal(calendar.writes.length,0);
 });
 
+test('reserved appointments must be cancelled and rebooked; cancellation releases the claimed slot',async()=>{
+ const booked=await fixture('appointments/[id]',pro,{appointment:{slotId:'slot'},slot:{isBooked:true,appointmentId:'a1'}});
+ assert.equal((await booked.call('PATCH',{date:'2026-12-11',startTime:'11:00',endTime:'12:00'})).status,409);
+ assert.equal(booked.writes.length,0);
+ const cancelled=await fixture('appointments/[id]',pro,{appointment:{slotId:'slot'},slot:{isBooked:true,appointmentId:'a1'}});
+ assert.equal((await cancelled.call('PATCH',{status:'cancelled'})).status,200);
+ assert.equal(cancelled.appointments[0].status,'cancelled');
+ assert.equal(cancelled.slots[0].isBooked,false);
+ assert.equal(cancelled.slots[0].appointmentId,null);
+});
+
 test('confirmed instant projection rejects pending or stale appointment evidence',()=>{const a={...appointment,lifecycleEmailIntent:{version:1,date:appointment.date,startTime:appointment.startTime,endTime:appointment.endTime,startAt:new Date('2026-12-10T14:00:00Z')}};assert.equal(security.confirmedAppointmentStart(a),'2026-12-10T14:00:00.000Z');for(const b of [{...a,status:'pending'},{...a,status:'cancelled'},{...a,startTime:'08:00'},{...a,lifecycleEmailIntent:{...a.lifecycleEmailIntent,startAt:null}}])assert.equal(security.confirmedAppointmentStart(b),null);});

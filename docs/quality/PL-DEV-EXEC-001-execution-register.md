@@ -47,7 +47,7 @@ This register tracks DLC status only and does not close NCRs.
 | 07 Atlas initialization | Complete | Initialized `punchlistings_staging` (58 app collections, 58 validators, 162 indexes, synthetic fixtures; preserved `infrastructure_checks`); verified idempotency and JS + Python readiness. |
 | 08 Startup / operational check | Complete | `Start application` running on ports 5000 & 8001 against Atlas; homepage renders PunchListings STAGING, `/api/industries` and `/api/services` serve Atlas fixtures, `/api/health` and `/api/credits/packages` return 200, `/api/classify-job` enforces auth (401), Groq/SMS remain disabled/mock. |
 | 09 | COMPLETE. See operational evidence below. |
-| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–11 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 394/394 pass. Next: FUN-12 (Appointments) through FUN-20 (Security). |
+| 10 Application acceptance (FUN-01–20) | IN PROGRESS | FUN-01–03 and FUN-05–12 have live synthetic Atlas staging acceptance; FUN-04 remains blocked for full guest verification while providers are disabled. Current full frontend suite: 395/395 pass. Next: FUN-13 (Messaging) through FUN-20 (Security). |
 | 11-16 | Not started in this increment | |
 
 ## DLC-09 operational acceptance, December 8, 2026
@@ -105,4 +105,10 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
 
 - **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Created an invoice for a purchased lead, delivered it through the internal dashboard notification path, verified only the recipient could see it, recorded homeowner approval, and marked it paid through the professional's offline payment-status action. Verified paid state and history persisted, repeat marking is idempotent, cross-account reads/payment are denied, and post-cleanup `verifyReadiness` passed. No external payment, email, or SMS provider was called.
 - **Code review outcome:** No route defect demonstrated in the live lifecycle. Added a focused regression assertion that repeated payment marking returns `alreadyPaid: true` and records only one `paid` history event.
-- **Next unfinished requirement:** FUN-12 (Appointments), followed by FUN-13–20 and DLC-11–16.
+- **Historical continuation after FUN-11:** FUN-12 (Appointments); the current next item is recorded below.
+
+### FUN-12 (Appointments) — COMPLETE
+
+- **Live Atlas staging acceptance (dedicated `punchlistings_staging`, synthetic identities only):** Verified professional slot creation and homeowner availability, booking and slot reservation, double-booking refusal, booked-slot privacy, participant/other-account access denial, professional confirmation, the approved rule that reserved-slot appointments must be cancelled and rebooked, flexible appointment reschedule proposal and homeowner rejection, cancellation and slot release, and a second homeowner rebooking the released slot. Confirmed appointment lifecycle intent and persisted state, cleaned synthetic records, and passed `verifyReadiness`. Scheduler remains disabled; no external notifications were sent.
+- **Regression coverage:** `frontend/tests/schedule-security.test.mjs` now verifies that reserved appointments cannot be rescheduled in place and cancellation releases their exact slot.
+- **Next unfinished requirement:** FUN-13 (Messaging), followed by FUN-14–20 and DLC-11–16.
