@@ -12,6 +12,7 @@ export async function POST(req,{params}){
  // Deterministic MongoDB _id is a uniqueness constraint even on standalone MongoDB.
  const key='quote-invoice:'+createHash('sha256').update(id).digest('hex');
  const recipient=await recipientFor(D,quote);
+ if((quote.clientId||quote.leadId)&&!recipient)return json({error:'Recipient identity requires reconciliation'},409);
  const expectedClient=recipient?.id??quote.clientId??null;
  let invoice=await invoices.findOne({quoteId:id,proId:quote.proId});
  if(invoice&&(!invoice._id||await invoices.findOne({quoteId:id,proId:quote.proId,_id:{$ne:invoice._id}})))return json({error:'Conversion identity conflict'},409);
