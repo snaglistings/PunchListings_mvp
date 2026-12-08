@@ -6,7 +6,7 @@ export async function documentOwner(D,actor,doc){
  if(!doc||!actor||actor.role!=='pro')return null;
  const ownership=await ownedNoteProfile(D,actor,doc.proId);
  const p=ownership?.profile;
- if(p?.id!==doc.proId)return null;
+ if(!p||p.id!==doc.proId)return null;
  const sent=doc.communicationEmailIntent,accepted=doc.quoteEmailIntent;
  if(sent?.name==='quote-received'&&(sent.version!==1||sent.proId!==p.id||!sameAccountRecordId(sent.proDocumentId,p._id)))return null;
  if(accepted&&(accepted.version!==1||accepted.proId!==p.id||!sameAccountRecordId(accepted.proDocumentId,p._id)))return null;
@@ -104,7 +104,7 @@ export async function flushDocumentNotifications(D,userId){
 
 export async function documentProfessional(D,doc){
  const p=await uniqueProfile(D,doc?.proId);
- if(p?.id!==doc?.proId)return null;
+ if(!p||!doc||p.id!==doc.proId)return null;
  const sent=doc.communicationEmailIntent,accepted=doc.quoteEmailIntent;
  if(sent?.name==='quote-received'&&(sent.version!==1||sent.proId!==p.id||!sameAccountRecordId(sent.proDocumentId,p._id)))return null;
  if(accepted&&(accepted.version!==1||accepted.proId!==p.id||!sameAccountRecordId(accepted.proDocumentId,p._id)))return null;
