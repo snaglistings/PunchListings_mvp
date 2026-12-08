@@ -185,3 +185,23 @@ test('both quote approval routes persist one bound email intent and reject ambig
 });
 
 test('first dashboard quote delivery records a recipient-bound email intent once',async()=>{const {call,data}=await setup();const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]});const id=created.body.quote.id;assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,200);const intent=structuredClone(data.quotes[0].communicationEmailIntent);assert.equal(intent.name,'quote-received');assert.equal(intent.userDocumentId,'client-db');await call('pro/documents/deliver','POST','u',{kind:'quotes',id});assert.deepEqual(data.quotes[0].communicationEmailIntent,intent);});
+
+test('durable document participant evidence refuses replaced homeowner and professional records',async()=>{
+ const {call,data}=await setup();
+ const created=await call('quotes','POST','u',{proId:'p',recipientEmail:'c@example.test',lineItems:[{qty:1,unitPrice:100}]});
+ assert.equal(created.status,200);const id=created.body.quote.id;
+ assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,200);
+ const doc=data.quotes[0],intent=structuredClone(doc.communicationEmailIntent);
+ assert.equal(intent.userDocumentId,'client-db');assert.equal(intent.proDocumentId,'profile-document');
+ assert.equal((await call('quotes/[id]','GET','c',undefined,id)).status,200);
+ const client=data.users.find(u=>u.id==='c');client._id='replacement-client-db';
+ assert.equal((await call('quotes/[id]','GET','c',undefined,id)).status,404);
+ assert.equal((await call('client/documents','GET','c')).body.quotes.length,0);
+ assert.equal((await call('quotes/[id]/accept','POST','c',{revision:new Date(doc.updatedAt).toISOString()},id)).status,404);
+ assert.deepEqual(data.quotes[0].communicationEmailIntent,intent);
+ client._id='client-db';
+ const profile=data.pro_profiles.find(p=>p.id==='p');profile._id='replacement-profile-db';
+ assert.equal((await call('quotes/[id]','GET','u',undefined,id)).status,404);
+ assert.equal((await call('pro/documents/deliver','POST','u',{kind:'quotes',id})).status,404);
+ assert.deepEqual(data.quotes[0].communicationEmailIntent,intent);
+});
