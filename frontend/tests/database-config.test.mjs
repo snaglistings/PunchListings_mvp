@@ -87,7 +87,7 @@ test('production runtime requires exact manifest and completed non-synthetic rea
    find:()=>({limit:()=>({toArray:async()=>[{id:'global',synthetic,environment:'production',provisioningVersion:PRODUCTION_READINESS_VERSION}]})}),
    listIndexes:()=>({toArray:async()=>name==='users'
     ?[{unique:true,key:{email:1}}]
-    :[{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}]}),
+    :[{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}}]}),
   }),
  });
  await verifyReadiness(makeDb(),c);
