@@ -81,7 +81,8 @@ export async function POST(req, { params }) {
 
     return json({ ok: true, imported: docs.length, totalReviews: all.length, newAvgRating: Math.round(avg * 10) / 10, mocked });
   } catch (err) {
-    return json({ error: err.message }, 500);
+    console.error('[google-reviews-import] POST failed:', err?.message);
+    return json({ error: 'Failed to import Google reviews' }, 500);
   }
 }
 

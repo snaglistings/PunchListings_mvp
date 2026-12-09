@@ -28,6 +28,11 @@ from staging_runtime_safety import (
     payment_recovery_authorized,
     run_payment_recovery,
 )
+from production_runtime import resolve_cors_config
+from email_worker_scheduler import (
+    dispatch_email_workers,
+    email_worker_scheduler_authorized,
+)
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -35,11 +40,7 @@ load_dotenv(ROOT_DIR / '.env')
 app = FastAPI()
 scheduler: AsyncIOScheduler | None = None
 
-_cors_origins = os.environ.get('CORS_ORIGINS', '*').split(',')
-# allow_credentials=True is incompatible with a wildcard origin — browsers
-# silently reject it.  When origins is '*' (the default), disable credentials
-# so the CORS preflight remains valid.
-_allow_credentials = '*' not in _cors_origins
+_cors_origins, _allow_credentials = resolve_cors_config(os.environ)
 
 app.add_middleware(
     CORSMiddleware,
@@ -482,6 +483,21 @@ async def _startup_indexes_and_cron():
         if scheduler is None:
             logger.info("Staging scheduler disabled pending explicit qualification")
         else:
+            if email_worker_scheduler_authorized(os.environ):
+                async def _dispatch_email_workers_tick():
+                    summary = await dispatch_email_workers(os.environ, base_url=NEXTJS_URL)
+                    if summary.get("failed"):
+                        logger.warning(f"email worker tick completed with failures: {summary}")
+                scheduler.add_job(
+                    _dispatch_email_workers_tick,
+                    "interval",
+                    seconds=60,
+                    id="email-workers",
+                    max_instances=1,
+                    coalesce=True,
+                    replace_existing=True,
+                )
+                logger.info("authenticated email worker scheduler enabled (8 workers, 60s interval)")
             logger.info(f"weekly spotlight cron scheduled: {day} {hour:02d}:00 UTC")
     except Exception as e:
         logger.error(f"scheduler startup failed: {e}")
