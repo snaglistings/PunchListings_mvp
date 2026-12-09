@@ -55,6 +55,18 @@ def test_staging_scheduler_is_disabled_when_flags_are_missing_or_incomplete():
         assert not staging_scheduler_authorized(env)
 
 
+def test_isolated_scheduler_and_payment_recovery_are_disabled_by_default():
+    for env in (
+        {'APP_ENV': 'isolated'},
+        {'CONFIRM_ISOLATED_STAGING': 'true'},
+    ):
+        scheduler, created = configure(env)
+        assert scheduler is None
+        assert created == []
+        assert not staging_scheduler_authorized(env)
+        assert not payment_recovery_authorized(env)
+
+
 def test_explicit_staging_scheduler_qualification_registers_only_spotlight():
     env = {
         'APP_ENV': 'staging',
@@ -151,6 +163,7 @@ def test_disabled_staging_payment_recovery_never_reads_database_or_calls_provide
 class RuntimeSafetyRegressionTests(unittest.TestCase):
     def test_staging_scheduler_disabled_by_default(self):
         test_staging_scheduler_is_disabled_when_flags_are_missing_or_incomplete()
+        test_isolated_scheduler_and_payment_recovery_are_disabled_by_default()
 
     def test_explicit_scheduler_authorization_and_separate_payment_gate(self):
         test_explicit_staging_scheduler_qualification_registers_only_spotlight()

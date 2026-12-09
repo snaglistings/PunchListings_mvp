@@ -14,6 +14,10 @@ def staging_scheduler_authorized(env):
             env.get('PRODUCTION_SCHEDULER_ENABLED') == 'true'
             and env.get('PRODUCTION_SCHEDULER_QUALIFIED') == 'true'
         )
+    if mode == 'isolated' or (
+        not mode and env.get('CONFIRM_ISOLATED_STAGING') == 'true'
+    ):
+        return False
     return True
 
 
@@ -30,6 +34,10 @@ def payment_recovery_authorized(env):
             env.get('PRODUCTION_PAYMENT_RECOVERY_ENABLED') == 'true'
             and env.get('PRODUCTION_PAYMENT_RECOVERY_QUALIFIED') == 'true'
         )
+    if mode == 'isolated' or (
+        not mode and env.get('CONFIRM_ISOLATED_STAGING') == 'true'
+    ):
+        return False
     return True
 
 
