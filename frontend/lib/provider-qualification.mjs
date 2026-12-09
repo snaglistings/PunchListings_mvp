@@ -1,0 +1,76 @@
+/**
+ * Fail-closed preflight and isolated-transport qualification helpers for
+ * Stripe test-mode (PROD-05), Resend designated inbox (PROD-06), and separate
+ * Object Storage bucket (PROD-07). Never activates providers or sends live
+ * network requests unless an explicit caller-supplied transport is invoked.
+ */
+
+const VALID_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateStripeTestQualification(env = process.env) {
+  if (env.CONFIRM_STRIPE_TEST_QUALIFICATION !== 'true') {
+    throw new Error('Explicit CONFIRM_STRIPE_TEST_QUALIFICATION=true required');
+  }
+  const key = (env.STRIPE_API_KEY || '').trim();
+  const webhookSecret = (env.STRIPE_WEBHOOK_SECRET || '').trim();
+  if (!key.startsWith('sk_test_')) {
+    throw new Error('Stripe qualification strictly requires a test-mode key (sk_test_*)');
+  }
+  if (!webhookSecret.startsWith('whsec_') || webhookSecret.length < 16) {
+    throw new Error('Stripe qualification requires a valid test webhook secret (whsec_*)');
+  }
+  if (env.STRIPE_ENABLE_CASHAPP === '1') {
+    throw new Error('Cash App must remain disabled during initial Stripe test qualification');
+  }
+  return {
+    provider: 'stripe',
+    mode: 'test',
+    cashAppEnabled: false,
+    ready: true,
+  };
+}
+
+export function validateResendInboxQualification(env = process.env) {
+  if (env.CONFIRM_RESEND_INBOX_QUALIFICATION !== 'true') {
+    throw new Error('Explicit CONFIRM_RESEND_INBOX_QUALIFICATION=true required');
+  }
+  if (env.EMAIL_PROVIDER_ENABLED !== 'true') {
+    throw new Error('EMAIL_PROVIDER_ENABLED must be true for Resend qualification');
+  }
+  const key = (env.RESEND_API_KEY || '').trim();
+  const from = (env.RESEND_FROM_EMAIL || '').trim();
+  const recipient = (env.QUALIFICATION_DESIGNATED_RECIPIENT || '').trim();
+  if (!key.startsWith('re_') || key.length < 12) {
+    throw new Error('Resend qualification requires a restricted Resend API key');
+  }
+  if (!VALID_EMAIL.test(from)) {
+    throw new Error('Resend qualification requires a valid verified RESEND_FROM_EMAIL');
+  }
+  if (!VALID_EMAIL.test(recipient)) {
+    throw new Error('Resend qualification requires an explicit QUALIFICATION_DESIGNATED_RECIPIENT');
+  }
+  return {
+    provider: 'resend',
+    senderDomain: from.split('@')[1],
+    designatedRecipient: recipient,
+    ready: true,
+  };
+}
+
+export function validateObjectStorageQualification(env = process.env) {
+  if (env.CONFIRM_OBJECT_STORAGE_QUALIFICATION !== 'true') {
+    throw new Error('Explicit CONFIRM_OBJECT_STORAGE_QUALIFICATION=true required');
+  }
+  const bucketId = (env.LANDING_MEDIA_BUCKET_ID || '').trim();
+  if (!bucketId || bucketId.length < 4 || /\s/.test(bucketId)) {
+    throw new Error('Separate Object Storage qualification requires explicit LANDING_MEDIA_BUCKET_ID');
+  }
+  if (env.LANDING_MEDIA_STORAGE_MODE === 'isolated-local') {
+    throw new Error('Clear LANDING_MEDIA_STORAGE_MODE=isolated-local before bucket qualification');
+  }
+  return {
+    provider: 'replit-object-storage',
+    bucketConfigured: true,
+    ready: true,
+  };
+}

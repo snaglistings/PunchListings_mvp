@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  validateStripeTestQualification,
+  validateResendInboxQualification,
+  validateObjectStorageQualification,
+} from '../lib/provider-qualification.mjs';
+
+test('PROD-05 Stripe qualification enforces test-mode key, webhook secret, and refuses live keys', () => {
+  const valid = {
+    CONFIRM_STRIPE_TEST_QUALIFICATION: 'true',
+    STRIPE_API_KEY: 'sk_test_fixture_not_real',
+    STRIPE_WEBHOOK_SECRET: 'whsec_fixture_not_real_1234',
+    STRIPE_ENABLE_CASHAPP: '0',
+  };
+  assert.deepEqual(validateStripeTestQualification(valid), {
+    provider: 'stripe',
+    mode: 'test',
+    cashAppEnabled: false,
+    ready: true,
+  });
+  assert.throws(() => validateStripeTestQualification({ ...valid, STRIPE_API_KEY: 'sk_live_refused' }));
+  assert.throws(() => validateStripeTestQualification({ ...valid, STRIPE_WEBHOOK_SECRET: 'bad' }));
+  assert.throws(() => validateStripeTestQualification({ ...valid, CONFIRM_STRIPE_TEST_QUALIFICATION: 'false' }));
+  assert.throws(() => validateStripeTestQualification({ ...valid, STRIPE_ENABLE_CASHAPP: '1' }));
+});
+
+test('PROD-06 Resend qualification enforces designated inbox and refuses unapproved configs', () => {
+  const valid = {
+    CONFIRM_RESEND_INBOX_QUALIFICATION: 'true',
+    EMAIL_PROVIDER_ENABLED: 'true',
+    RESEND_API_KEY: 're_fixture_not_real_123',
+    RESEND_FROM_EMAIL: 'noreply@punchlistings.com',
+    QUALIFICATION_DESIGNATED_RECIPIENT: 'qa-inbox@punchlistings.com',
+  };
+  const res = validateResendInboxQualification(valid);
+  assert.equal(res.provider, 'resend');
+  assert.equal(res.senderDomain, 'punchlistings.com');
+  assert.equal(res.ready, true);
+  assert.throws(() => validateResendInboxQualification({ ...valid, EMAIL_PROVIDER_ENABLED: 'false' }));
+  assert.throws(() => validateResendInboxQualification({ ...valid, QUALIFICATION_DESIGNATED_RECIPIENT: '' }));
+  assert.throws(() => validateResendInboxQualification({ ...valid, RESEND_API_KEY: 'invalid' }));
+});
+
+test('PROD-07 Object Storage qualification requires explicit bucketId and refuses isolated-local override', () => {
+  const valid = {
+    CONFIRM_OBJECT_STORAGE_QUALIFICATION: 'true',
+    LANDING_MEDIA_BUCKET_ID: 'replit-objstore-test-bucket',
+  };
+  assert.equal(validateObjectStorageQualification(valid).ready, true);
+  assert.throws(() => validateObjectStorageQualification({ ...valid, LANDING_MEDIA_BUCKET_ID: '' }));
+  assert.throws(() =>
+    validateObjectStorageQualification({ ...valid, LANDING_MEDIA_STORAGE_MODE: 'isolated-local' })
+  );
+});
