@@ -2,8 +2,10 @@
 
 Status date: 2026-12-09. Local branch `staging/active-pl-dev-exec-001` (not pushed, not merged, not deployed).
 Exact final product/test revision: `3ee33bbad34ba8d5a5e56a26897e877ac356c90e`.
+Execution-register checkpoint: `PR-2026-12-09-CONTEXT-RESET-01` (this document is versioned in Git; the preceding register revision was `d13859b778e14e53c0c6f109f760628094d2b4f8`).
 Canonical NCR register: `docs/quality/NCR-2026-12-04.md`.
 Release gate status: **HOLD** (`docs/quality/production-release-gates.md`). No production/original DB access, no live/test external provider activation, no remote push/PR/merge, and no deployment occurred.
+Execution status: **PAUSED**; no implementation or temporary test process is active. The managed `Start application` workflow remains running against operational staging on ports 5000 and 8001.
 
 ## PROD-01 through PROD-12 Disposition Matrix
 
@@ -28,12 +30,16 @@ Release gate status: **HOLD** (`docs/quality/production-release-gates.md`). No p
 - **Backend offline `pytest` suite (15 non-HTTP suites, isolated `uv run`, disposable `mongod` on `42491` and `27017`):** **79/79 passed, 0 failed** (69 passed + 41 subtests in 13 suites; 10 passed in 2 Groq suites).
 - **PROD-02 real disposable MongoDB 7.0 integration:** **PASS** (`completed` -> `already-completed` -> `recovered-and-completed`, pre-existing user record preserved, `settings.environment === 'production'`, `verifyReadiness` PASS).
 - **Startup & syntax checks:** `bash -n start.sh`, `py_compile` on all modified backend modules, and negative guard check (`APP_ENV=production PUNCHLISTINGS_START_MODE=development bash start.sh` exits non-zero) all **PASS**.
-- **Operational alert observed during `Start application` restart (2026-12-09):** Next.js (`5000`) started cleanly, while both FastAPI (`8001`) and Next.js background queue reported MongoDB Atlas TLS handshake rejection (`SSL: TLSV1_ALERT_INTERNAL_ERROR` against `ac-gebm1mm-shard-00-0*.ygcv3mk.mongodb.net:27017`). This indicates the workspace container's egress IP changed and requires refreshing the Atlas staging cluster IP Access List; no staging DB configuration was altered.
+- **Operational alert and recovery (2026-12-09):** The first restart showed MongoDB Atlas TLS handshake rejection after the workspace egress IP changed. The owner updated the Atlas staging IP Access List. A subsequent managed workflow restart completed cleanly; `/api/health`, `/`, `/api/industries`, `/api/services`, and FastAPI `/api/credits/packages` returned HTTP 200, with staging fixture data present. No staging database configuration was altered.
+- **Test cleanup and isolated-runner evidence (2026-12-09):** Read-only process inspection found no disposable `mongod`, pytest, or Node test-runner processes; no matching temporary test directories or temporary rollback worktrees remain. Historical Phase 3 notes document an isolated worktree rollback, but do not establish a successful terminal run of `scripts/run-isolated-rollback.sh` for this PROD execution. Do not treat that runner as qualified until its terminal result is found or separately authorized.
 
 ## Consolidated Owner Approval Gates Required Before Production Promotion
 
-1. **Atlas Staging Network Access (Operational):** Refresh the MongoDB Atlas staging cluster IP Access List for the current Replit workspace egress IP if live staging preview testing is needed.
-2. **PROD-05 / PROD-06 / PROD-07 Controlled Provider Qualifications:** Owner authorization and test credentials for (a) Stripe test-mode checkout/webhook/refund qualification, (b) Resend designated-inbox delivery qualification, and (c) separate Replit Object Storage bucket qualification. Optional Groq/Twilio/Google Places remain disabled unless separately approved.
-3. **PROD-08 Original-DB 393-Credit Reconciliation:** Private read-only original/production database snapshot review and owner sign-off on any opening accounting entries (`docs/quality/production-release-gates.md`).
-4. **PROD-02 Production Provisioning Execution:** Separate owner approval, verified `PRODUCTION_BACKUP_ACCEPTANCE_FILE`, least-privilege `pl_prod_app` credentials, and explicit `CONFIRM_PRODUCTION_PROVISION=true` run against `punchlistings_prod`.
-5. **PROD-09 / PROD-10 / Release Promotion:** Final canonical NCR sign-off in `docs/quality/NCR-2026-12-04.md`, branch reconciliation/PR/merge to `main`, and explicit deployment authorization.
+1. **PROD-05 / PROD-06 / PROD-07 Controlled Provider Qualifications:** Owner authorization and test credentials for (a) Stripe test-mode checkout/webhook/refund qualification, (b) Resend designated-inbox delivery qualification, and (c) separate Replit Object Storage bucket qualification. Optional Groq/Twilio/Google Places remain disabled unless separately approved.
+2. **PROD-08 Original-DB 393-Credit Reconciliation:** Private read-only original/production database snapshot review and owner sign-off on any opening accounting entries (`docs/quality/production-release-gates.md`).
+3. **PROD-02 Production Provisioning Execution:** Separate owner approval, verified `PRODUCTION_BACKUP_ACCEPTANCE_FILE`, least-privilege `pl_prod_app` credentials, and explicit `CONFIRM_PRODUCTION_PROVISION=true` run against `punchlistings_prod`.
+4. **PROD-09 / PROD-10 / Release Promotion:** Final canonical NCR sign-off in `docs/quality/NCR-2026-12-04.md`, branch reconciliation/PR/merge to `main`, and explicit deployment authorization.
+
+## Exact Next Eligible Action
+
+**Read-only:** inspect the existing terminal result for `scripts/run-isolated-rollback.sh` in the already-authorized CI records. Do not start a new workflow or test for this context-reset request. If no terminal success record exists, leave isolated application-runner qualification pending until an explicitly authorized no-charge isolated execution is available. Do not run the harness against operational staging.
