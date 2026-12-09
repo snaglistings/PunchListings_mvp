@@ -28,7 +28,7 @@ from staging_runtime_safety import (
     payment_recovery_authorized,
     run_payment_recovery,
 )
-from production_runtime import resolve_cors_config
+from production_runtime import resolve_cors_config, validate_production_runtime_config
 from email_worker_scheduler import (
     dispatch_email_workers,
     email_worker_scheduler_authorized,
@@ -36,6 +36,9 @@ from email_worker_scheduler import (
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
+
+if os.environ.get('APP_ENV') == 'production':
+    _production_runtime_summary = validate_production_runtime_config(os.environ)
 
 app = FastAPI()
 scheduler: AsyncIOScheduler | None = None
@@ -52,6 +55,12 @@ app.add_middleware(
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+if os.environ.get('APP_ENV') == 'production':
+    logger.info(
+        'production runtime validated: '
+        f"scheduler_authorized={_production_runtime_summary['schedulerAuthorized']} "
+        f"payment_recovery_authorized={_production_runtime_summary['paymentRecoveryAuthorized']}"
+    )
 
 from proxy_transport import NEXTJS_URL, forward_to_nextjs, native_method
 
@@ -481,7 +490,7 @@ async def _startup_indexes_and_cron():
             os.environ,
         )
         if scheduler is None:
-            logger.info("Staging scheduler disabled pending explicit qualification")
+            logger.info("Background scheduler disabled pending explicit qualification")
         else:
             if email_worker_scheduler_authorized(os.environ):
                 async def _dispatch_email_workers_tick():

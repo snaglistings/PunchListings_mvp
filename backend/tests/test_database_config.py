@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 import unittest
 from database_config import (
+    PRODUCTION_READINESS_CLAIM_ID,
+    PRODUCTION_READINESS_VERSION,
     STAGING_PROVISIONING_ID,
     STAGING_READINESS_CLAIM_ID,
     STAGING_READINESS_VERSION,
@@ -69,6 +71,39 @@ class ConfigParity(unittest.TestCase):
         self.assertEqual(re.search(r"STAGING_READINESS_CLAIM_ID\s*=\s*'([^']+)'",source).group(1),STAGING_READINESS_CLAIM_ID)
         self.assertEqual(int(re.search(r'STAGING_READINESS_VERSION\s*=\s*(\d+)',source).group(1)),STAGING_READINESS_VERSION)
         self.assertEqual(re.search(r"STAGING_PROVISIONING_ID\s*=\s*'([^']+)'",source).group(1),STAGING_PROVISIONING_ID)
+        production=(Path(__file__).resolve().parents[2]/'frontend/lib/database-config.mjs').read_text()
+        self.assertEqual(re.search(r"PRODUCTION_READINESS_CLAIM_ID\s*=\s*'([^']+)'",production).group(1),PRODUCTION_READINESS_CLAIM_ID)
+        self.assertEqual(int(re.search(r'PRODUCTION_READINESS_VERSION\s*=\s*(\d+)',production).group(1)),PRODUCTION_READINESS_VERSION)
+
+    def test_production_readiness_requires_exact_expected_manifest_claim_and_settings(self):
+        env={
+            'APP_ENV':'production','NODE_ENV':'production','DB_NAME':'punchlistings_prod',
+            'DB_EXPECTED_HOST':'pl-prod-01.example.mongodb.net','DB_INSTANCE_ID':'pl-prod-01-v1',
+            'MONGO_URL':'mongodb+srv://pl_prod_app:fixture@pl-prod-01.example.mongodb.net/punchlistings_prod?retryWrites=true&w=majority&tls=true',
+            'DB_EXPECTED_MANIFEST_HASH':'a'*64,
+        }
+        config=runtime_database_config(env)
+        database=StagingDatabase(config['name'],marker={
+            'environment':'production','database':config['name'],'instance':config['instance'],
+        })
+        database.infrastructure_checks.docs[PRODUCTION_READINESS_CLAIM_ID]={
+            'state':'completed','instance':config['instance'],'planVersion':1,
+            'readinessVersion':PRODUCTION_READINESS_VERSION,'manifestHash':'a'*64,
+        }
+        database.settings.rows=[{
+            '_id':'settings-global','id':'global','synthetic':False,
+            'environment':'production','provisioningVersion':PRODUCTION_READINESS_VERSION,
+        }]
+        asyncio.run(verify_readiness(database,config))
+
+        database.infrastructure_checks.docs[PRODUCTION_READINESS_CLAIM_ID]['manifestHash']='b'*64
+        with self.assertRaisesRegex(RuntimeError,'Approved production provisioning required'):
+            asyncio.run(verify_readiness(database,config))
+
+        database.infrastructure_checks.docs[PRODUCTION_READINESS_CLAIM_ID]['manifestHash']='a'*64
+        database.settings.rows[0]['synthetic']=True
+        with self.assertRaisesRegex(RuntimeError,'Approved production settings required'):
+            asyncio.run(verify_readiness(database,config))
 
     def test_backend_readiness_accepts_only_completed_current_claim_and_fixtures(self):
         case=json.loads((Path(__file__).resolve().parents[2]/'frontend/tests/database-config-cases.json').read_text())[0]
@@ -123,7 +158,7 @@ class ConfigParity(unittest.TestCase):
             'RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
             'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY',
             'GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY',
-            'LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY',
+            'LANDING_MEDIA_BUCKET_ID','PRODUCTION_LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY',
         )
         for key in provider_keys:
             with self.subTest(provider_key=key):

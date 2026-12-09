@@ -3,6 +3,10 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
 source "$ROOT/scripts/staging-groq-environment.sh"
 punchlistings_select_staging_groq
+if [[ "${APP_ENV:-}" == production && "${PUNCHLISTINGS_START_MODE:-}" != production ]]; then
+  echo 'Production APP_ENV requires PUNCHLISTINGS_START_MODE=production' >&2
+  exit 1
+fi
 # Explicit disposable CI mode: use preinstalled dependencies and loopback listeners.
 BIND_HOST=0.0.0.0
 if [[ "${PUNCHLISTINGS_ISOLATED_SUPERVISOR:-}" == true ]]; then

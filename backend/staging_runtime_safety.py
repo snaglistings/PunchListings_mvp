@@ -2,23 +2,35 @@
 
 
 def staging_scheduler_authorized(env):
-    """Require a separate enablement and qualification decision in staging."""
-    if env.get('APP_ENV') != 'staging':
-        return True
-    return (
-        env.get('STAGING_SCHEDULER_ENABLED') == 'true'
-        and env.get('STAGING_SCHEDULER_QUALIFIED') == 'true'
-    )
+    """Require an explicit enablement and qualification decision in managed modes."""
+    mode = env.get('APP_ENV')
+    if mode == 'staging':
+        return (
+            env.get('STAGING_SCHEDULER_ENABLED') == 'true'
+            and env.get('STAGING_SCHEDULER_QUALIFIED') == 'true'
+        )
+    if mode == 'production':
+        return (
+            env.get('PRODUCTION_SCHEDULER_ENABLED') == 'true'
+            and env.get('PRODUCTION_SCHEDULER_QUALIFIED') == 'true'
+        )
+    return True
 
 
 def payment_recovery_authorized(env):
-    """Keep staging payment reconciliation off until separately qualified."""
-    if env.get('APP_ENV') != 'staging':
-        return True
-    return (
-        env.get('STAGING_PAYMENT_RECOVERY_ENABLED') == 'true'
-        and env.get('STAGING_PAYMENT_RECOVERY_QUALIFIED') == 'true'
-    )
+    """Keep managed payment reconciliation off until separately qualified."""
+    mode = env.get('APP_ENV')
+    if mode == 'staging':
+        return (
+            env.get('STAGING_PAYMENT_RECOVERY_ENABLED') == 'true'
+            and env.get('STAGING_PAYMENT_RECOVERY_QUALIFIED') == 'true'
+        )
+    if mode == 'production':
+        return (
+            env.get('PRODUCTION_PAYMENT_RECOVERY_ENABLED') == 'true'
+            and env.get('PRODUCTION_PAYMENT_RECOVERY_QUALIFIED') == 'true'
+        )
+    return True
 
 
 def configure_runtime_scheduler(

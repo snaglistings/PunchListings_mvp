@@ -25,24 +25,35 @@ class EmailWorkerSchedulerTests(unittest.TestCase):
         self.assertFalse(email_worker_scheduler_authorized({
             'APP_ENV': 'production',
             'EMAIL_WORKER_SCHEDULER_ENABLED': 'false',
+            'EMAIL_WORKER_SCHEDULER_QUALIFIED': 'true',
             'EMAIL_PROVIDER_ENABLED': 'true',
             'EMAIL_SCHEDULER_SECRET': secret,
         }))
         self.assertFalse(email_worker_scheduler_authorized({
             'APP_ENV': 'production',
             'EMAIL_WORKER_SCHEDULER_ENABLED': 'true',
+            'EMAIL_WORKER_SCHEDULER_QUALIFIED': 'false',
+            'EMAIL_PROVIDER_ENABLED': 'true',
+            'EMAIL_SCHEDULER_SECRET': secret,
+        }))
+        self.assertFalse(email_worker_scheduler_authorized({
+            'APP_ENV': 'production',
+            'EMAIL_WORKER_SCHEDULER_ENABLED': 'true',
+            'EMAIL_WORKER_SCHEDULER_QUALIFIED': 'true',
             'EMAIL_PROVIDER_ENABLED': 'false',
             'EMAIL_SCHEDULER_SECRET': secret,
         }))
         self.assertFalse(email_worker_scheduler_authorized({
             'APP_ENV': 'production',
             'EMAIL_WORKER_SCHEDULER_ENABLED': 'true',
+            'EMAIL_WORKER_SCHEDULER_QUALIFIED': 'true',
             'EMAIL_PROVIDER_ENABLED': 'true',
             'EMAIL_SCHEDULER_SECRET': 'too-short',
         }))
         self.assertTrue(email_worker_scheduler_authorized({
             'APP_ENV': 'production',
             'EMAIL_WORKER_SCHEDULER_ENABLED': 'true',
+            'EMAIL_WORKER_SCHEDULER_QUALIFIED': 'true',
             'EMAIL_PROVIDER_ENABLED': 'true',
             'EMAIL_SCHEDULER_SECRET': secret,
         }))
@@ -52,6 +63,7 @@ class EmailWorkerSchedulerTests(unittest.TestCase):
         env = {
             'APP_ENV': 'isolated',
             'EMAIL_WORKER_SCHEDULER_ENABLED': 'true',
+            'EMAIL_WORKER_SCHEDULER_QUALIFIED': 'true',
             'EMAIL_WORKER_SCHEDULER_TEST_MODE': 'mock-transport',
             'EMAIL_PROVIDER_ENABLED': 'true',
             'EMAIL_SCHEDULER_SECRET': secret,

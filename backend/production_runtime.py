@@ -5,15 +5,22 @@ from urllib.parse import urlsplit
 def _valid_https_origin(origin: str) -> bool:
     if not origin or '*' in origin:
         return False
-    parsed = urlsplit(origin)
+    try:
+        parsed = urlsplit(origin)
+        port = parsed.port
+    except ValueError:
+        return False
     return (
         parsed.scheme == 'https'
         and bool(parsed.hostname)
+        and bool(parsed.netloc)
+        and origin == f'https://{parsed.netloc}'
         and not parsed.username
         and not parsed.password
-        and parsed.path in ('', '/')
+        and parsed.path == ''
         and not parsed.query
         and not parsed.fragment
+        and (port is None or 1 <= port <= 65535)
     )
 
 
@@ -37,12 +44,14 @@ def validate_production_runtime_config(env) -> dict:
     errors = []
     if env.get('PUNCHLISTINGS_START_MODE') != 'production':
         errors.append('PUNCHLISTINGS_START_MODE must be production')
+    if env.get('NODE_ENV') != 'production':
+        errors.append('NODE_ENV must be production')
     jwt_secret = env.get('JWT_SECRET', '')
     if not isinstance(jwt_secret, str) or len(jwt_secret.strip()) < 32:
         errors.append('JWT_SECRET must be at least 32 characters')
     app_origin = (env.get('APP_ORIGIN') or '').strip()
     if not _valid_https_origin(app_origin):
-        errors.append('APP_ORIGIN must be an explicit https:// origin')
+        errors.append('APP_ORIGIN must be an explicit https:// origin without a path')
     try:
         origins, _ = resolve_cors_config(env)
     except RuntimeError as exc:
@@ -58,4 +67,12 @@ def validate_production_runtime_config(env) -> dict:
         'emailProviderEnabled': env.get('EMAIL_PROVIDER_ENABLED') == 'true',
         'groqEnabled': env.get('GROQ_ENABLED') == 'true' and env.get('GROQ_LIVE_APPROVED') == 'true',
         'smsLiveApproved': env.get('TWILIO_MODE') == 'live' and env.get('SMS_LIVE_APPROVED') == 'true',
+        'schedulerAuthorized': (
+            env.get('PRODUCTION_SCHEDULER_ENABLED') == 'true'
+            and env.get('PRODUCTION_SCHEDULER_QUALIFIED') == 'true'
+        ),
+        'paymentRecoveryAuthorized': (
+            env.get('PRODUCTION_PAYMENT_RECOVERY_ENABLED') == 'true'
+            and env.get('PRODUCTION_PAYMENT_RECOVERY_QUALIFIED') == 'true'
+        ),
     }

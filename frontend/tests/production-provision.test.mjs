@@ -43,6 +43,12 @@ test('productionProvisionConfig enforces exact target, least-privilege user, con
       CONFIRM_PRODUCTION_PROVISION: 'true',
       PRODUCTION_BACKUP_ACCEPTANCE_FILE: backupFile,
     };
+    validProdEnv.DB_EXPECTED_MANIFEST_HASH = productionManifestHash({
+      mode: 'production',
+      name: validProdEnv.DB_NAME,
+      host: validProdEnv.DB_EXPECTED_HOST,
+      instance: validProdEnv.DB_INSTANCE_ID,
+    });
 
     const cfg = productionProvisionConfig(validProdEnv);
     assert.equal(cfg.mode, 'production');
@@ -50,9 +56,11 @@ test('productionProvisionConfig enforces exact target, least-privilege user, con
     assert.equal(cfg.leastPrivilegeUser, 'pl_prod_app');
     assert.equal(cfg.backup.recordId, 'CFG-BACKUP-001-TEST');
     assert.match(productionManifestHash(cfg), /^[a-f0-9]{64}$/);
+    assert.equal(cfg.expectedManifestHash, validProdEnv.DB_EXPECTED_MANIFEST_HASH);
 
     // Missing confirmation refused
     assert.throws(() => productionProvisionConfig({ ...validProdEnv, CONFIRM_PRODUCTION_PROVISION: 'false' }));
+    assert.throws(() => productionProvisionConfig({ ...validProdEnv, DB_EXPECTED_MANIFEST_HASH: '0'.repeat(64) }));
     // Admin/non-least-privilege user refused
     assert.throws(() =>
       productionProvisionConfig({
@@ -134,7 +142,7 @@ test('provisionProductionDatabase is non-destructive, idempotent, and recovers e
           async updateOne(filter, update, opts = {}) {
             let doc = store.docs.find((d) => Object.entries(filter).every(([k, v]) => d[k] === v));
             if (!doc && opts.upsert) {
-              doc = { ...filter, ...(update.$setOnInsert || {}) };
+              doc = { ...filter, ...(update.$setOnInsert || {}), ...(update.$set || {}) };
               store.docs.push(doc);
               return { matchedCount: 0, upsertedCount: 1 };
             }

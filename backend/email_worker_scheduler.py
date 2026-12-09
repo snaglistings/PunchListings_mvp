@@ -17,8 +17,8 @@ def email_worker_scheduler_authorized(env) -> bool:
     """Fail-closed authorization for periodic authenticated worker dispatch.
 
     Never activates in staging. Requires explicit opt-in, enabled email provider,
-    and a >=32-char EMAIL_SCHEDULER_SECRET in production (or explicit mock-transport
-    test mode in isolated/development tests).
+    a separate qualification flag, and a >=32-char EMAIL_SCHEDULER_SECRET in
+    production (or explicit mock-transport test mode in isolated/development tests).
     """
     if env.get('APP_ENV') == 'staging':
         return False
@@ -26,6 +26,8 @@ def email_worker_scheduler_authorized(env) -> bool:
     if not isinstance(secret, str) or len(secret.strip()) < 32:
         return False
     if env.get('EMAIL_WORKER_SCHEDULER_ENABLED') != 'true':
+        return False
+    if env.get('EMAIL_WORKER_SCHEDULER_QUALIFIED') != 'true':
         return False
     if env.get('EMAIL_PROVIDER_ENABLED') != 'true':
         return False

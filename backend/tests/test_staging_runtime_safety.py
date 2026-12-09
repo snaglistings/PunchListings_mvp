@@ -85,8 +85,37 @@ def test_payment_recovery_requires_separate_staging_authorization():
     assert payment_recovery_authorized(env)
 
 
-def test_production_scheduler_registration_remains_unchanged():
-    scheduler, _ = configure({'APP_ENV': 'production'})
+def test_production_scheduler_requires_explicit_enablement_and_qualification():
+    scheduler, created = configure({'APP_ENV': 'production'})
+    assert scheduler is None
+    assert created == []
+
+    env = {
+        'APP_ENV': 'production',
+        'PRODUCTION_SCHEDULER_ENABLED': 'true',
+        'PRODUCTION_SCHEDULER_QUALIFIED': 'true',
+    }
+    scheduler, _ = configure(env)
+    assert [job[2]['id'] for job in scheduler.jobs] == ['weekly_spotlight']
+    assert not payment_recovery_authorized(env)
+
+    env['PRODUCTION_PAYMENT_RECOVERY_ENABLED'] = 'true'
+    scheduler, _ = configure(env)
+    assert [job[2]['id'] for job in scheduler.jobs] == ['weekly_spotlight']
+    assert not payment_recovery_authorized(env)
+
+    env['PRODUCTION_PAYMENT_RECOVERY_QUALIFIED'] = 'true'
+    scheduler, _ = configure(env)
+    assert [job[2]['id'] for job in scheduler.jobs] == ['weekly_spotlight', 'payment-recovery']
+
+    env = {
+        'APP_ENV': 'production',
+        'PRODUCTION_SCHEDULER_ENABLED': 'true',
+        'PRODUCTION_SCHEDULER_QUALIFIED': 'true',
+        'PRODUCTION_PAYMENT_RECOVERY_ENABLED': 'true',
+        'PRODUCTION_PAYMENT_RECOVERY_QUALIFIED': 'true',
+    }
+    scheduler, _ = configure(env)
     assert [job[2]['id'] for job in scheduler.jobs] == ['weekly_spotlight', 'payment-recovery']
     assert scheduler.jobs[1][1] == 'interval'
     assert scheduler.jobs[1][2]['seconds'] == 60
@@ -128,7 +157,7 @@ class RuntimeSafetyRegressionTests(unittest.TestCase):
         test_payment_recovery_requires_separate_staging_authorization()
 
     def test_production_scheduler_behavior_preserved(self):
-        test_production_scheduler_registration_remains_unchanged()
+        test_production_scheduler_requires_explicit_enablement_and_qualification()
 
     def test_staging_payment_recovery_has_no_side_effects_when_disabled(self):
         test_disabled_staging_payment_recovery_never_reads_database_or_calls_provider()

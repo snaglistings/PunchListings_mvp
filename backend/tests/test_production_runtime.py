@@ -8,7 +8,16 @@ from production_runtime import resolve_cors_config, validate_production_runtime_
 
 class ProductionRuntimeTests(unittest.TestCase):
     def test_production_cors_refuses_wildcard_and_non_https(self):
-        for bad in ('*', 'https://punchlistings.com,*', 'http://punchlistings.com', '', 'https://user:pass@punchlistings.com'):
+        for bad in (
+            '*',
+            'https://punchlistings.com,*',
+            'http://punchlistings.com',
+            '',
+            'https://user:pass@punchlistings.com',
+            'https://punchlistings.com/',
+            'https://punchlistings.com?',
+            'https://punchlistings.com:99999',
+        ):
             with self.assertRaises(RuntimeError):
                 resolve_cors_config({'APP_ENV': 'production', 'CORS_ORIGINS': bad})
 
@@ -28,6 +37,7 @@ class ProductionRuntimeTests(unittest.TestCase):
     def test_validate_production_runtime_config(self):
         good = {
             'APP_ENV': 'production',
+            'NODE_ENV': 'production',
             'PUNCHLISTINGS_START_MODE': 'production',
             'JWT_SECRET': 'a' * 48,
             'APP_ORIGIN': 'https://punchlistings.com',
@@ -43,9 +53,22 @@ class ProductionRuntimeTests(unittest.TestCase):
         self.assertEqual(summary['corsOriginsCount'], 1)
         self.assertFalse(summary['groqEnabled'])
         self.assertFalse(summary['smsLiveApproved'])
+        self.assertFalse(summary['schedulerAuthorized'])
+        self.assertFalse(summary['paymentRecoveryAuthorized'])
+
+        qualified = validate_production_runtime_config({
+            **good,
+            'PRODUCTION_SCHEDULER_ENABLED': 'true',
+            'PRODUCTION_SCHEDULER_QUALIFIED': 'true',
+            'PRODUCTION_PAYMENT_RECOVERY_ENABLED': 'true',
+            'PRODUCTION_PAYMENT_RECOVERY_QUALIFIED': 'true',
+        })
+        self.assertTrue(qualified['schedulerAuthorized'])
+        self.assertTrue(qualified['paymentRecoveryAuthorized'])
 
         for override in (
             {'PUNCHLISTINGS_START_MODE': 'development'},
+            {'NODE_ENV': 'development'},
             {'JWT_SECRET': 'short'},
             {'APP_ORIGIN': 'http://punchlistings.com'},
             {'CORS_ORIGINS': '*'},

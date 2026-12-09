@@ -1,13 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { databaseConfig, verifyIdentity, verifyReadiness } from './database-config.mjs';
+import {
+  databaseConfig,
+  expectedProductionManifestHash,
+  PRODUCTION_READINESS_CLAIM_ID,
+  PRODUCTION_READINESS_VERSION,
+  verifyIdentity,
+  verifyReadiness,
+} from './database-config.mjs';
 import { STAGING_COLLECTION_SPECS } from './staging-schema.mjs';
 
+export { PRODUCTION_READINESS_CLAIM_ID, PRODUCTION_READINESS_VERSION };
 export const PRODUCTION_DATABASE = 'punchlistings_prod';
 export const PRODUCTION_DEFAULT_USER = 'pl_prod_app';
-export const PRODUCTION_READINESS_CLAIM_ID = 'production-readiness-v1';
-export const PRODUCTION_READINESS_VERSION = 1;
 const LEASE_MS = 60_000;
 
 const stable = (value) => {
@@ -22,22 +28,7 @@ const stable = (value) => {
 const isDuplicateKey = (err) => err?.code === 11000;
 const isNamespaceExists = (err) => err?.code === 48 || /already exists/i.test(err?.message || '');
 
-export function productionManifestHash(config) {
-  return createHash('sha256')
-    .update(
-      stable({
-        readinessVersion: PRODUCTION_READINESS_VERSION,
-        target: {
-          mode: config.mode,
-          name: config.name,
-          host: config.host || null,
-          instance: config.instance || null,
-        },
-        collections: STAGING_COLLECTION_SPECS,
-      })
-    )
-    .digest('hex');
-}
+export const productionManifestHash = expectedProductionManifestHash;
 
 export function readProductionBackupAcceptance(env = process.env) {
   const file = env.PRODUCTION_BACKUP_ACCEPTANCE_FILE;
@@ -81,6 +72,10 @@ export function productionProvisionConfig(env = process.env) {
     if (config.name !== PRODUCTION_DATABASE) {
       throw new Error('Production provisioning target database must be punchlistings_prod');
     }
+    const manifestHash = productionManifestHash(config);
+    if (env.DB_EXPECTED_MANIFEST_HASH !== manifestHash) {
+      throw new Error('Expected production manifest hash must match this release');
+    }
     const expectedUser = (env.PRODUCTION_DATABASE_USER || PRODUCTION_DEFAULT_USER).trim();
     if (!/^[a-z0-9_.-]{3,64}$/i.test(expectedUser)) {
       throw new Error('Invalid least-privilege production database user');
@@ -90,7 +85,7 @@ export function productionProvisionConfig(env = process.env) {
       throw new Error('Production provisioning requires least-privilege database user');
     }
     const backup = readProductionBackupAcceptance(env);
-    return { ...config, leastPrivilegeUser: expectedUser, backup };
+    return { ...config, expectedManifestHash: manifestHash, leastPrivilegeUser: expectedUser, backup };
   }
   if (
     config.mode === 'isolated' &&
@@ -173,8 +168,25 @@ async function acquireProvisionClaim(D, config, manifestHash, clock = () => Date
  */
 export async function provisionProductionDatabase(D, env = process.env, { clock = () => Date.now() } = {}) {
   const config = productionProvisionConfig(env);
+  if (config.mode === 'production') {
+    const identity = D.collection('infrastructure_checks');
+    const current = await identity.findOne({ _id: 'environment' });
+    if (!current) {
+      try {
+        await identity.insertOne({
+          _id: 'environment',
+          environment: 'production',
+          database: config.name,
+          instance: config.instance,
+          initializedAt: new Date(clock()),
+        });
+      } catch (err) {
+        if (!isDuplicateKey(err)) throw err;
+      }
+    }
+  }
   await verifyIdentity(D, config);
-  const manifestHash = productionManifestHash(config);
+  const manifestHash = config.expectedManifestHash || productionManifestHash(config);
 
   const claim = await acquireProvisionClaim(D, config, manifestHash, clock);
   if (claim.alreadyCompleted) {
@@ -203,25 +215,36 @@ export async function provisionProductionDatabase(D, env = process.env, { clock 
     }
   }
 
-  // Non-destructive global settings bootstrap: insert ONLY if absent, never overwrite existing settings.
+  // Non-destructive global settings bootstrap: preserve business fields, reject conflicting
+  // environment markers, and set only the production-readiness metadata.
   const now = new Date(clock());
-  await D.collection('settings').updateOne(
+  const settings = D.collection('settings');
+  const currentGlobal = await settings.findOne({ id: 'global' });
+  if (
+    currentGlobal &&
+    ((currentGlobal.synthetic !== undefined && currentGlobal.synthetic !== false) ||
+      (currentGlobal.environment !== undefined && currentGlobal.environment !== 'production') ||
+      (currentGlobal.provisioningVersion !== undefined &&
+        currentGlobal.provisioningVersion !== PRODUCTION_READINESS_VERSION))
+  ) {
+    throw new Error('Existing global settings conflict with production provisioning');
+  }
+  await settings.updateOne(
     { id: 'global' },
     {
-      $setOnInsert: {
-        id: 'global',
+      $set: {
         synthetic: false,
-        environment: config.mode,
+        environment: 'production',
         provisioningVersion: PRODUCTION_READINESS_VERSION,
-        createdAt: now,
         updatedAt: now,
       },
+      $setOnInsert: { createdAt: now },
     },
     { upsert: true }
   );
 
   // Verify readiness before finalizing claim
-  await verifyReadiness(D, config);
+  await verifyReadiness(D, config, { allowProvisioning: true });
 
   const done = await D.collection('infrastructure_checks').updateOne(
     { _id: PRODUCTION_READINESS_CLAIM_ID, state: 'in_progress', leaseId: claim.leaseId },
@@ -237,6 +260,7 @@ export async function provisionProductionDatabase(D, env = process.env, { clock 
   if (done.matchedCount !== 1) {
     throw new Error('Failed to finalize production provisioning claim');
   }
+  await verifyReadiness(D, config);
 
   return {
     status: claim.recovered ? 'recovered-and-completed' : 'completed',

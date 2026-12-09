@@ -26,7 +26,7 @@ export function validateStripeTestQualification(env = process.env) {
     provider: 'stripe',
     mode: 'test',
     cashAppEnabled: false,
-    ready: true,
+    status: 'preflight-ready',
   };
 }
 
@@ -53,7 +53,7 @@ export function validateResendInboxQualification(env = process.env) {
     provider: 'resend',
     senderDomain: from.split('@')[1],
     designatedRecipient: recipient,
-    ready: true,
+    status: 'preflight-ready',
   };
 }
 
@@ -61,9 +61,12 @@ export function validateObjectStorageQualification(env = process.env) {
   if (env.CONFIRM_OBJECT_STORAGE_QUALIFICATION !== 'true') {
     throw new Error('Explicit CONFIRM_OBJECT_STORAGE_QUALIFICATION=true required');
   }
-  const bucketId = (env.LANDING_MEDIA_BUCKET_ID || '').trim();
+  const bucketId = (env.PRODUCTION_LANDING_MEDIA_BUCKET_ID || '').trim();
   if (!bucketId || bucketId.length < 4 || /\s/.test(bucketId)) {
-    throw new Error('Separate Object Storage qualification requires explicit LANDING_MEDIA_BUCKET_ID');
+    throw new Error('Separate Object Storage qualification requires explicit PRODUCTION_LANDING_MEDIA_BUCKET_ID');
+  }
+  if (env.LANDING_MEDIA_BUCKET_ID && bucketId === env.LANDING_MEDIA_BUCKET_ID.trim()) {
+    throw new Error('Production Object Storage bucket must be separate from the current application bucket');
   }
   if (env.LANDING_MEDIA_STORAGE_MODE === 'isolated-local') {
     throw new Error('Clear LANDING_MEDIA_STORAGE_MODE=isolated-local before bucket qualification');
@@ -71,6 +74,6 @@ export function validateObjectStorageQualification(env = process.env) {
   return {
     provider: 'replit-object-storage',
     bucketConfigured: true,
-    ready: true,
+    status: 'preflight-ready',
   };
 }

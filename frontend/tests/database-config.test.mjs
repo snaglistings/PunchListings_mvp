@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {databaseConfig,verifyIdentity,verifyReadiness,connectionPool,expectedManifestHash,runtimeDatabaseConfig} from '../lib/database-config.mjs';
+import {databaseConfig,verifyIdentity,verifyReadiness,connectionPool,expectedManifestHash,expectedProductionManifestHash,runtimeDatabaseConfig,PRODUCTION_READINESS_CLAIM_ID,PRODUCTION_READINESS_VERSION} from '../lib/database-config.mjs';
 import {buildEnvironment} from '../lib/build-safety.mjs';
 import {claimEmptyDemoDatabase} from '../lib/seed-safety.mjs';
 import {STAGING_PROVISIONING_ID,STAGING_READINESS_CLAIM_ID,STAGING_READINESS_VERSION} from '../lib/staging-schema.mjs';
@@ -65,6 +65,35 @@ test('seed rejects managed database before any access',async()=>{
 });
 
 test('managed runtime requires exact release digest, not a syntactically valid substitute',()=>{const env=cases[0].env,c=databaseConfig(env),hash=expectedManifestHash(c);assert.throws(()=>runtimeDatabaseConfig(env),/manifest hash/);assert.throws(()=>runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:'0'.repeat(64)}),/manifest hash/);assert.equal(runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:hash}).expectedManifestHash,hash);});
+test('production runtime requires exact manifest and completed non-synthetic readiness claim',async()=>{
+ const env={
+  APP_ENV:'production',NODE_ENV:'production',DB_NAME:'punchlistings_prod',
+  DB_EXPECTED_HOST:'pl-prod-01.example.mongodb.net',DB_INSTANCE_ID:'pl-prod-01-v1',
+  MONGO_URL:'mongodb+srv://pl_prod_app:fixture@pl-prod-01.example.mongodb.net/punchlistings_prod?retryWrites=true&w=majority&tls=true',
+ };
+ const base=databaseConfig(env),hash=expectedProductionManifestHash(base);
+ assert.throws(()=>runtimeDatabaseConfig(env),/manifest hash/);
+ assert.throws(()=>runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:'0'.repeat(64)}),/manifest hash/);
+ const c=runtimeDatabaseConfig({...env,DB_EXPECTED_MANIFEST_HASH:hash});
+ const makeDb=({wrongClaim=false,synthetic=false}={})=>({
+  databaseName:c.name,
+  command:async()=>({ok:1}),
+  collection:name=>({
+   findOne:async query=>name!=='infrastructure_checks'?null:query._id==='environment'
+    ?{environment:'production',database:c.name,instance:c.instance}
+    :query._id===PRODUCTION_READINESS_CLAIM_ID
+     ?{state:'completed',instance:c.instance,planVersion:1,readinessVersion:PRODUCTION_READINESS_VERSION,manifestHash:wrongClaim?'0'.repeat(64):hash}
+     :null,
+   find:()=>({limit:()=>({toArray:async()=>[{id:'global',synthetic,environment:'production',provisioningVersion:PRODUCTION_READINESS_VERSION}]})}),
+   listIndexes:()=>({toArray:async()=>name==='users'
+    ?[{unique:true,key:{email:1}}]
+    :[{unique:true,key:{stripeSessionId:1},partialFilterExpression:{stripeSessionId:{$type:'string'}}]}),
+  }),
+ });
+ await verifyReadiness(makeDb(),c);
+ await assert.rejects(verifyReadiness(makeDb({wrongClaim:true}),c),/provisioning required/);
+ await assert.rejects(verifyReadiness(makeDb({synthetic:true}),c),/settings required/);
+});
 test('candidate staging manifest identity is independently reproducible',()=>{
  const c={mode:'staging',name:'punchlistings_staging',host:'pl-staging-01.ygcv3mk.mongodb.net',instance:'pl-staging-01-v1'};
  assert.equal(expectedManifestHash(c),'765784a67bbe0800d5dd432e3c15eff761e247805d4e5caeab4e9125ee1cda5c');

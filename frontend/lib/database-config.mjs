@@ -5,7 +5,10 @@ import {createHash} from 'node:crypto';
 import {hasIsolatedStagingGroqConfiguration} from './provider-safety.mjs';
 const stable=v=>v instanceof Date?JSON.stringify(v.toISOString()):Array.isArray(v)?'['+v.map(stable).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v);
 export function expectedManifestHash(c,fixtures=buildStagingFixtures()){return createHash('sha256').update(stable({readinessVersion:STAGING_READINESS_VERSION,target:{mode:c.mode,name:c.name,host:c.host||null,instance:c.instance||null},collections:STAGING_COLLECTION_SPECS,fixtures:fixtures.hashes})).digest('hex');}
-const providers=['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY'];
+export const PRODUCTION_READINESS_CLAIM_ID='production-readiness-v1';
+export const PRODUCTION_READINESS_VERSION=1;
+export function expectedProductionManifestHash(c){return createHash('sha256').update(stable({readinessVersion:PRODUCTION_READINESS_VERSION,target:{mode:c.mode,name:c.name,host:c.host||null,instance:c.instance||null},collections:STAGING_COLLECTION_SPECS})).digest('hex');}
+const providers=['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','PRODUCTION_LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY'];
 const STAGING_DATABASE_USER='pl_staging_app';
 const fail=()=>{throw Error('Database environment configuration refused')};
 export function databaseConfig(env=process.env){
@@ -46,16 +49,21 @@ export async function verifyIdentity(D,c){
   if(!marker||marker.environment!==c.mode||marker.database!==c.name||marker.instance!==c.instance)throw Error('Database identity mismatch');
  }
 }
-export async function verifyReadiness(D,c){
+export async function verifyReadiness(D,c,{allowProvisioning=false}={}){
  await verifyIdentity(D,c);
  await D.command({ping:1});
  if(c.mode==='staging'){
    const claim=await D.collection('infrastructure_checks').findOne({_id:STAGING_READINESS_CLAIM_ID},{projection:{state:1,instance:1,planVersion:1,readinessVersion:1,fixtureSet:1,manifestHash:1}});
    if(claim?.state!=='completed'||claim.instance!==c.instance||claim.planVersion!==1||claim.readinessVersion!==STAGING_READINESS_VERSION||claim.fixtureSet!==STAGING_PROVISIONING_ID||claim.manifestHash!==expectedManifestHash(c))throw Error('Approved staging provisioning required');
  }
-  const settings=await D.collection('settings').find({id:'global'},{projection:{_id:1,synthetic:1,provisioningId:1}}).limit(2).toArray();
+ if(c.mode==='production'&&!allowProvisioning){
+  const claim=await D.collection('infrastructure_checks').findOne({_id:PRODUCTION_READINESS_CLAIM_ID},{projection:{state:1,instance:1,planVersion:1,readinessVersion:1,manifestHash:1}});
+  if(claim?.state!=='completed'||claim.instance!==c.instance||claim.planVersion!==1||claim.readinessVersion!==PRODUCTION_READINESS_VERSION||claim.manifestHash!==c.expectedManifestHash||claim.manifestHash!==expectedProductionManifestHash(c))throw Error('Approved production provisioning required');
+ }
+   const settings=await D.collection('settings').find({id:'global'},{projection:{_id:1,synthetic:1,provisioningId:1,environment:1,provisioningVersion:1}}).limit(2).toArray();
  if(settings.length!==1)throw Error('Approved database provisioning required');
   if(c.mode==='staging'&&(settings[0].synthetic!==true||settings[0].provisioningId!==STAGING_PROVISIONING_ID))throw Error('Approved staging settings fixture required');
+  if(c.mode==='production'&&(settings[0].synthetic!==false||settings[0].environment!=='production'||settings[0].provisioningVersion!==PRODUCTION_READINESS_VERSION))throw Error('Approved production settings required');
  for(const [collection,key,partial] of [['users','email',null],['credits_transactions','stripeSessionId',{stripeSessionId:{$type:'string'}}]]){
   const indexes=await D.collection(collection).listIndexes().toArray();
   if(!indexes.some(i=>i.unique===true&&Object.keys(i.key).length===1&&i.key[key]===1&&!i.sparse&&(partial?JSON.stringify(i.partialFilterExpression)===JSON.stringify(partial):!i.partialFilterExpression)))throw Error('Required database index not qualified');
@@ -88,5 +96,10 @@ export function runtimeDatabaseConfig(env=process.env){
   if(env.DB_EXPECTED_MANIFEST_HASH!==hash)throw Error('Expected staging manifest hash must match this release');
   return {...c,expectedManifestHash:hash};
  }
+  if(c.mode==='production'){
+   const hash=expectedProductionManifestHash(c);
+   if(env.DB_EXPECTED_MANIFEST_HASH!==hash)throw Error('Expected production manifest hash must match this release');
+   return {...c,expectedManifestHash:hash};
+  }
  return c;
 }

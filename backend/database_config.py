@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, parse_qsl, unquote
 STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v2'
 STAGING_READINESS_VERSION = 2
 STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1'
-PROVIDERS = ('RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY')
+PROVIDERS = ('RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET','TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY','GOOGLE_AI_API_KEY','GOOGLE_PLACES_API_KEY','EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','PRODUCTION_LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY')
 
 def has_isolated_staging_groq_configuration(env):
     """Recognize the dedicated staging secret only while Groq is explicitly off."""
@@ -86,11 +86,22 @@ async def verify_readiness(db,c):
                 or not re.fullmatch(r'[a-f0-9]{64}', c.get('expectedManifestHash') or '')
                 or claim.get('manifestHash')!=c['expectedManifestHash']):
             raise RuntimeError('Approved staging provisioning required')
-    settings = await db.settings.find({'id':'global'},{'_id':1,'synthetic':1,'provisioningId':1}).limit(2).to_list(length=2)
+    if c['mode'] == 'production':
+        claim = await db.infrastructure_checks.find_one(
+            {'_id':'production-readiness-v1'},
+            {'state':1,'instance':1,'planVersion':1,'readinessVersion':1,'manifestHash':1},
+        )
+        if (not claim or claim.get('state')!='completed' or claim.get('instance')!=c['instance']
+                or claim.get('planVersion')!=1 or claim.get('readinessVersion')!=1
+                or claim.get('manifestHash')!=c.get('expectedManifestHash')):
+            raise RuntimeError('Approved production provisioning required')
+    settings = await db.settings.find({'id':'global'},{'_id':1,'synthetic':1,'provisioningId':1,'environment':1,'provisioningVersion':1}).limit(2).to_list(length=2)
     if len(settings)!=1:
         raise RuntimeError('Approved database provisioning required')
     if c['mode']=='staging' and (settings[0].get('synthetic') is not True or settings[0].get('provisioningId')!=STAGING_PROVISIONING_ID):
         raise RuntimeError('Approved staging settings fixture required')
+    if c['mode']=='production' and (settings[0].get('synthetic') is not False or settings[0].get('environment')!='production' or settings[0].get('provisioningVersion')!=1):
+        raise RuntimeError('Approved production settings required')
     for collection,key,partial in [('users','email',None),('credits_transactions','stripeSessionId',{'stripeSessionId':{'$type':'string'}})]:
         indexes = await db[collection].list_indexes().to_list(length=None)
         if not any(i.get('unique') is True and dict(i['key'])=={key:1} and not i.get('sparse') and i.get('partialFilterExpression')==partial for i in indexes):
@@ -102,9 +113,9 @@ def runtime_database_config(env=None):
     if not env.get('APP_ENV') and env.get('CONFIRM_ISOLATED_STAGING')=='true':
         env['APP_ENV']='isolated'
     c=database_config(env)
-    if c['mode']=='staging':
+    if c['mode'] in ('staging','production'):
         digest=env.get('DB_EXPECTED_MANIFEST_HASH','')
         if not re.fullmatch(r'[a-f0-9]{64}',digest):
-            raise RuntimeError('Expected staging manifest hash required')
+            raise RuntimeError(f'Expected {c["mode"]} manifest hash required')
         c['expectedManifestHash']=digest
     return c
