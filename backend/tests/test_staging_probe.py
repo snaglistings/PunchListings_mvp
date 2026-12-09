@@ -18,6 +18,9 @@ ENV = {
     'TWILIO_MODE': 'mock',
     'SMS_LIVE_APPROVED': 'false',
     'STRIPE_ENABLE_CASHAPP': '0',
+    'PunchListings-Staging-Groq': 'staging-groq-fixture-not-live',
+    'GROQ_ENABLED': 'false',
+    'GROQ_LIVE_APPROVED': 'false',
 }
 
 
