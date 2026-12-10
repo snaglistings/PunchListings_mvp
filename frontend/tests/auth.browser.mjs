@@ -26,12 +26,16 @@ async function clearSession(){
  await page.evaluate(()=>localStorage.clear());
 }
 
-async function signIn(account,path,destination){
- await page.goto(base+path);
+async function signIn(account,path,destination,redirect,expectedSearch=''){
+ const loginUrl=new URL(path,base);
+ if(redirect)loginUrl.searchParams.set('redirect',redirect);
+ await page.goto(loginUrl.toString());
  await page.locator('#auth-email').fill(account.email);
  await page.locator('#auth-password').fill(account.password);
  await page.getByTestId('auth-submit-btn').click();
- await page.waitForURL(url=>new URL(url).pathname===destination,{timeout:30000});
+ const appOrigin=new URL(base).origin;
+ await page.waitForURL(url=>url.origin===appOrigin&&url.pathname===destination&&url.search===expectedSearch,{timeout:30000});
+ assert.equal(new URL(page.url()).origin,appOrigin);
  const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('pl_user')||'null'));
  assert.equal(stored?.email,account.email);
  assert.ok((await context.cookies()).some(cookie=>cookie.name==='pl_access_token'&&cookie.value));
@@ -73,6 +77,11 @@ try{
  await signIn(fixture.accounts.admin,'/admin/login','/admin/dashboard');
  checks.push('client, professional and admin sign-in pages accept valid accounts and route by role');
 
+ await signIn(fixture.accounts.client,'/login','/client/profile','/client/profile?source=login','?source=login');
+ await signIn(fixture.accounts.client,'/login','/client/dashboard','https://external.invalid/leave-app');
+ await signIn(fixture.accounts.client,'/login','/client/dashboard','//external.invalid/leave-app');
+ checks.push('sign-in honors an in-app redirect and sends external or protocol-relative redirects to the client dashboard');
+
  let signupRequests=0,signupPayload;
  await page.route('**/api/auth/signup',async route=>{
   signupRequests++;
@@ -80,6 +89,7 @@ try{
   await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Registration failed'})});
  });
  await page.goto(base+'/pro/signup');
+ await clearSession();
  assert.equal(await page.getByTestId('auth-business-input').count(),1);
  assert.equal(await page.getByTestId('auth-zip-input').count(),1);
  await acceptPolicies();

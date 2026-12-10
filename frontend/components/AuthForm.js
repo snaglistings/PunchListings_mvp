@@ -19,6 +19,19 @@ const TITLES = {
   admin: { title: 'Admin access', sub: 'Site administration', up: null, icon: Shield, dest: '/admin/dashboard' }
 };
 
+const INTERNAL_REDIRECT_BASE = 'https://punchlistings.invalid';
+
+function getSafeInternalRedirect(target) {
+  if (typeof target !== 'string' || !target.startsWith('/') || target.startsWith('//')) return null;
+  try {
+    const url = new URL(target, INTERNAL_REDIRECT_BASE);
+    if (url.origin !== INTERNAL_REDIRECT_BASE) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 export default function AuthForm({ mode = 'login', role = 'client' }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -61,19 +74,14 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
         toast.success('+20 bonus credits from your referral!');
       }
       const redirectTarget = searchParams?.get('redirect');
-      const safeRedirect = redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//')
-        ? redirectTarget
-        : null;
-      router.push(safeRedirect || meta.dest);
+      router.push(getSafeInternalRedirect(redirectTarget) || meta.dest);
     } catch (e) { toast.error(e.message); } finally { setLoading(false); }
   };
 
   const otherMode = mode === 'login' ? 'signup' : 'login';
   const baseRoute = role === 'pro' ? '/pro' : role === 'admin' ? '/admin' : '';
   const redirectTarget = searchParams?.get('redirect');
-  const safeRedirect = redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//')
-    ? redirectTarget
-    : null;
+  const safeRedirect = getSafeInternalRedirect(redirectTarget);
   const modeSwitchHref = `${baseRoute}/${otherMode}${safeRedirect ? `?redirect=${encodeURIComponent(safeRedirect)}` : ''}`;
 
   return (
