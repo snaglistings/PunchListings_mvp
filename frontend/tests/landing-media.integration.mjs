@@ -112,11 +112,12 @@ try {
   for (const cookie of [undefined, clientCookie, proCookie, moderatorCookie]) {
     for (const [path, method] of managementPaths) {
       const { response } = await api(path, { method, cookie });
-      assert.equal(response.status, 403, `${method} ${path} denies non-manager`);
+      const expected = cookie ? 403 : 401;
+      assert.equal(response.status, expected, `${method} ${path} denies non-manager`);
     }
   }
   assert.equal((await api('/api/admin/landing-media', { cookie: subAdminCookie })).response.status, 200);
-  results.push('All seven management endpoints denied guests, clients, pros, and moderators; permitted sub-admin read.');
+  results.push('All seven management endpoints returned 401 for guests and 403 for clients, pros, and moderators; sub-admin read was permitted.');
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5E0AAAAASUVORK5CYII=', 'base64');
   artifactDir = await mkdtemp(join(tmpdir(), 'media-acceptance-'));
