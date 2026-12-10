@@ -51,3 +51,67 @@ export function policySessionDecision(status, failureCause = 'SESSION_STATUS_INV
   }
   return null;
 }
+
+export async function probePolicySession({fetchImpl, sessionOrigin, headers}) {
+  let response;
+  try {
+    response = await fetchImpl(`${sessionOrigin}/api/auth/session`, {
+      headers,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (error) {
+    const cause = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+      ? 'SESSION_PROBE_TIMEOUT'
+      : 'SESSION_PROBE_NETWORK_FAILURE';
+    return policySessionDecision(null, cause);
+  }
+
+  if (!response.ok) {
+    let errorPayload;
+    try {
+      errorPayload = await response.json();
+    } catch {
+      return policySessionDecision(null, `SESSION_ENDPOINT_HTTP_${response.status}`);
+    }
+    return policySessionDecision(
+      null,
+      errorPayload?.cause || `SESSION_ENDPOINT_HTTP_${response.status}`,
+    );
+  }
+
+  let sessionStatus;
+  try {
+    sessionStatus = await response.json();
+  } catch {
+    return policySessionDecision(null, 'SESSION_STATUS_INVALID_JSON');
+  }
+
+  return policySessionDecision(sessionStatus);
+}
+
+export async function handlePolicyApiRequest({
+  request,
+  fetchImpl,
+  sessionOrigin,
+  guestEnabled = false,
+  jsonResponse,
+  nextResponse,
+}) {
+  if (!needsPolicySession(request.nextUrl.pathname, request.method, guestEnabled)) {
+    return nextResponse();
+  }
+
+  const decision = await probePolicySession({
+    fetchImpl,
+    sessionOrigin,
+    headers: {
+      cookie: request.headers.get('cookie') || '',
+      authorization: request.headers.get('authorization') || '',
+    },
+  });
+  if (!decision) return nextResponse();
+
+  const {status, ...body} = decision;
+  return jsonResponse(body, {status, headers: {'Cache-Control': 'no-store'}});
+}

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import {needsPolicySession,policySessionDecision} from './lib/policy-boundary.mjs';
+import {handlePolicyApiRequest} from './lib/policy-boundary.mjs';
 
 /**
  * CSP-with-nonce middleware.
@@ -64,53 +64,23 @@ export async function middleware(request) {
   // Apply the authentication boundary even to legacy handlers that have not yet
   // adopted the shared session helper. Their role/ownership checks still run.
   if (request.nextUrl.pathname.startsWith('/api')) {
-    if (needsPolicySession(request.nextUrl.pathname, request.method,process.env.APP_ENV==='production'&&process.env.GUEST_LEAD_VERIFICATION_ENABLED==='true')) {
-      let decision;
-      try {
-        // A fixed loopback target avoids trusting forwarded Host headers.
-        // /api/auth/session is explicitly excluded, so this cannot recurse.
-        const sessionOrigin =
-          process.env.APP_ENV === 'isolated' &&
-          process.env.CONFIRM_ISOLATED_STAGING === 'true' &&
-          process.env.APP_ORIGIN === 'http://127.0.0.1:5001'
-            ? 'http://127.0.0.1:5001'
-            : 'http://127.0.0.1:5000';
-        const response = await fetch(`${sessionOrigin}/api/auth/session`, {
-          headers: {
-            cookie: request.headers.get('cookie') || '',
-            authorization: request.headers.get('authorization') || '',
-          },
-          cache: 'no-store',
-          signal: AbortSignal.timeout(8000),
-        });
-        let sessionStatus;
-        try {
-          sessionStatus = await response.json();
-        } catch {
-          decision = policySessionDecision(null, 'SESSION_STATUS_INVALID_JSON');
-        }
-        if (!decision) {
-          if (!response.ok) {
-            decision = policySessionDecision(
-              null,
-              sessionStatus?.cause || `SESSION_ENDPOINT_HTTP_${response.status}`,
-            );
-          } else {
-            decision = policySessionDecision(sessionStatus);
-          }
-        }
-      } catch (error) {
-        const cause = error?.name === 'TimeoutError' || error?.name === 'AbortError'
-          ? 'SESSION_PROBE_TIMEOUT'
-          : 'SESSION_PROBE_NETWORK_FAILURE';
-        decision = policySessionDecision(null, cause);
-      }
-      if (decision) {
-        const {status, ...body} = decision;
-        return NextResponse.json(body, {status, headers: {'Cache-Control': 'no-store'}});
-      }
-    }
-    return NextResponse.next();
+    // A fixed loopback target avoids trusting forwarded Host headers.
+    // /api/auth/session is explicitly excluded, so this cannot recurse.
+    const sessionOrigin =
+      process.env.APP_ENV === 'isolated' &&
+      process.env.CONFIRM_ISOLATED_STAGING === 'true' &&
+      process.env.APP_ORIGIN === 'http://127.0.0.1:5001'
+        ? 'http://127.0.0.1:5001'
+        : 'http://127.0.0.1:5000';
+    return handlePolicyApiRequest({
+      request,
+      fetchImpl: fetch,
+      sessionOrigin,
+      guestEnabled: process.env.APP_ENV === 'production' &&
+        process.env.GUEST_LEAD_VERIFICATION_ENABLED === 'true',
+      jsonResponse: (body, options) => NextResponse.json(body, options),
+      nextResponse: () => NextResponse.next(),
+    });
   }
   // Static assets get a relaxed (no CSP) response — they're served as-is.
   if (isStaticAsset(request.nextUrl.pathname)) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {needsPolicySession, policySessionDecision} from '../lib/policy-boundary.mjs';
+import {needsPolicySession, policySessionDecision, handlePolicyApiRequest} from '../lib/policy-boundary.mjs';
 import {profilePatch} from '../lib/core-integrity.mjs';
 
 test('legal, login, session status and account recovery remain independently accessible', () => {
@@ -41,6 +41,132 @@ test('authentication decisions ignore consent status but reject missing sessions
   assert.equal(policySessionDecision(null, 'SESSION_LOOKUP_FAILED').cause, 'SESSION_LOOKUP_FAILED');
   assert.equal(policySessionDecision(null, 'untrusted-detail').cause, 'SESSION_STATUS_INVALID_PAYLOAD');
   assert.equal(policySessionDecision({authenticated:true,required:true,role:'admin'}),null);
+});
+
+test('middleware blocks private APIs on timeout, network, HTTP, and malformed payloads', async () => {
+  const next = {kind: 'next'};
+  const request = {
+    nextUrl: {pathname: '/api/admin/records'},
+    method: 'GET',
+    headers: new Headers({cookie: 'session=fixture', authorization: 'Bearer fixture'}),
+  };
+  const run = (fetchImpl) => handlePolicyApiRequest({
+    request,
+    fetchImpl,
+    sessionOrigin: 'http://127.0.0.1:5000',
+    jsonResponse: (body, options) => ({kind: 'json', body, options}),
+    nextResponse: () => next,
+  });
+  const response = (status, body) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  });
+
+  const timeout = await run(async () => {
+    const error = new Error('internal timeout detail');
+    error.name = 'TimeoutError';
+    throw error;
+  });
+  assert.deepEqual(timeout, {
+    kind: 'json',
+    body: {
+      code: 'SESSION_STATUS_UNAVAILABLE',
+      cause: 'SESSION_PROBE_TIMEOUT',
+      error: 'Session status temporarily unavailable. Please retry.',
+    },
+    options: {status: 503, headers: {'Cache-Control': 'no-store'}},
+  });
+
+  const networkFailure = await run(async () => {
+    throw new Error('internal network detail');
+  });
+  assert.deepEqual(networkFailure, {
+    kind: 'json',
+    body: {
+      code: 'SESSION_STATUS_UNAVAILABLE',
+      cause: 'SESSION_PROBE_NETWORK_FAILURE',
+      error: 'Session status temporarily unavailable. Please retry.',
+    },
+    options: {status: 503, headers: {'Cache-Control': 'no-store'}},
+  });
+
+  const endpointFailure = await run(async () => response(503, {cause: 'SESSION_LOOKUP_FAILED'}));
+  assert.deepEqual(endpointFailure, {
+    kind: 'json',
+    body: {
+      code: 'SESSION_STATUS_UNAVAILABLE',
+      cause: 'SESSION_LOOKUP_FAILED',
+      error: 'Session status temporarily unavailable. Please retry.',
+    },
+    options: {status: 503, headers: {'Cache-Control': 'no-store'}},
+  });
+
+  const emptyEndpointFailure = await run(async () => ({
+    ok: false,
+    status: 503,
+    json: async () => {
+      throw new SyntaxError('internal response detail');
+    },
+  }));
+  assert.equal(emptyEndpointFailure.options.status, 503);
+  assert.equal(emptyEndpointFailure.body.cause, 'SESSION_ENDPOINT_HTTP_503');
+
+  const unknownEndpointCause = await run(async () => response(503, {cause: 'database password leaked'}));
+  assert.equal(unknownEndpointCause.options.status, 503);
+  assert.equal(unknownEndpointCause.body.cause, 'SESSION_STATUS_INVALID_PAYLOAD');
+  assert.doesNotMatch(JSON.stringify(unknownEndpointCause), /database password leaked/);
+
+  const malformedPayload = await run(async () => response(200, {authenticated: 'false'}));
+  assert.deepEqual(malformedPayload, {
+    kind: 'json',
+    body: {
+      code: 'SESSION_STATUS_UNAVAILABLE',
+      cause: 'SESSION_STATUS_INVALID_PAYLOAD',
+      error: 'Session status temporarily unavailable. Please retry.',
+    },
+    options: {status: 503, headers: {'Cache-Control': 'no-store'}},
+  });
+
+  const malformedJson = await run(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError('internal response detail');
+    },
+  }));
+  assert.equal(malformedJson.options.status, 503);
+  assert.equal(malformedJson.body.cause, 'SESSION_STATUS_INVALID_JSON');
+});
+
+test('middleware session probe distinguishes unauthenticated from authenticated sessions', async () => {
+  const next = {kind: 'next'};
+  const request = {
+    nextUrl: {pathname: '/api/private/action'},
+    method: 'POST',
+    headers: new Headers(),
+  };
+  const run = (authenticated) => handlePolicyApiRequest({
+    request,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({authenticated}),
+    }),
+    sessionOrigin: 'http://127.0.0.1:5000',
+    jsonResponse: (body, options) => ({kind: 'json', body, options}),
+    nextResponse: () => next,
+  });
+
+  assert.deepEqual(await run(false), {
+    kind: 'json',
+    body: {
+      code: 'AUTHENTICATION_REQUIRED',
+      error: 'Sign in to continue.',
+    },
+    options: {status: 401, headers: {'Cache-Control': 'no-store'}},
+  });
+  assert.equal(await run(true), next);
 });
 
 test('owner auto-match edits survive the profile allowlist without privilege fields', () => {
