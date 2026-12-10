@@ -19,6 +19,100 @@ RUNNER = ROOT / "scripts" / "run-local-isolated-http-tests.sh"
 
 
 class IsolatedHttpFailureCleanupTest(unittest.TestCase):
+    def test_frontend_startup_failure_stops_ready_services_and_bounds_logs(self):
+        env = {
+            "PATH": os.environ["PATH"],
+            "LANG": "C.UTF-8",
+            "CONFIRM_ISOLATED_STAGING": "true",
+            "PUNCHLISTINGS_LOCAL_ISOLATED_HTTP_TESTS": "true",
+            "PUNCHLISTINGS_LOCAL_HTTP_TEST_SCOPE": "share-invoice-render",
+            "PUNCHLISTINGS_LOCAL_HTTP_FAILURE_INJECTION": "frontend-startup",
+        }
+        process = subprocess.Popen(
+            ["bash", str(RUNNER)],
+            cwd=ROOT,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=1,
+        )
+        output_lines = []
+        injection_line = None
+        groups_at_injection = {}
+        deadline = time.monotonic() + 600
+        try:
+            while time.monotonic() < deadline:
+                readable, _, _ = select.select([process.stdout], [], [], 1)
+                if readable:
+                    line = process.stdout.readline()
+                    if line:
+                        output_lines.append(line)
+                        if line.startswith("STARTUP_FAILURE_INJECTED:"):
+                            injection_line = line
+                            groups_at_injection = self._isolated_service_process_groups()
+                            break
+                if process.poll() is not None:
+                    break
+        finally:
+            if process.poll() is None and injection_line is None:
+                process.kill()
+
+        try:
+            remaining, _ = process.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            remaining, _ = process.communicate(timeout=10)
+            self.fail(
+                "runner did not finish cleanup after frontend startup failure:\n"
+                + "".join(output_lines)
+                + remaining
+            )
+        output = "".join(output_lines) + remaining
+
+        self.assertIsNotNone(injection_line, output)
+        self.assertNotEqual(process.returncode, 0, output)
+        self.assertIn("mongod", groups_at_injection, groups_at_injection)
+        self.assertIn("uvicorn", groups_at_injection, groups_at_injection)
+        self.assertIn("Isolated frontend startup failed with status 73", output)
+        self.assertIn("Isolated HTTP run failed; bounded service logs follow:", output)
+        self.assertIn("--- backend.log ---", output)
+        self.assertIn("--- frontend.log ---", output)
+        self.assertIn("--- mongod.log ---", output)
+        self.assertIn("CONTROLLED_FAILURE: frontend startup failed", output)
+        self.assertIn("STARTUP_LOG_LINE_120", output)
+        self.assertNotIn("STARTUP_LOG_LINE_001", output)
+
+        frontend_logs = output.partition("--- frontend.log ---")[2].partition("--- mongod.log ---")[0]
+        emitted_startup_lines = [
+            line for line in frontend_logs.splitlines()
+            if line.startswith("STARTUP_LOG_LINE_")
+        ]
+        self.assertLessEqual(len(emitted_startup_lines), 80, frontend_logs)
+
+        removed = re.search(
+            r"CLEANUP: temporary run directory removed: (/tmp/punchlistings-http\.[A-Za-z0-9]+)",
+            output,
+        )
+        self.assertIsNotNone(removed, output)
+        run_dir = removed.group(1)
+        self.assertFalse(Path(run_dir).exists(), "isolated run directory remains on disk")
+        self.assertEqual(
+            self._isolated_service_processes(),
+            [],
+            "isolated service processes remain after startup failure",
+        )
+        for _, group_id in groups_at_injection.values():
+            self.assertEqual(
+                self._process_group_members(group_id),
+                [],
+                f"process group {group_id} remains after startup failure",
+            )
+        for port in (42491, 5001, 8002):
+            with socket.socket() as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind(("127.0.0.1", port))
+
     def test_failing_media_run_cleans_services_ports_and_temporary_fixtures(self):
         env = {
             "PATH": os.environ["PATH"],
@@ -177,6 +271,42 @@ class IsolatedHttpFailureCleanupTest(unittest.TestCase):
             if any(first in cmdline and second in cmdline for first, second in signatures):
                 leftovers.append(f"{proc.name}: {cmdline.replace(bytes([0]), b' ').decode(errors='replace')}")
         return leftovers
+
+    @staticmethod
+    def _isolated_service_process_groups():
+        signatures = {
+            "mongod": (b"mongod", b"--port\x0042491"),
+            "uvicorn": (b"uvicorn", b"--port\x008002"),
+            "next": (b"next", b"5001"),
+        }
+        groups = {}
+        for proc in Path("/proc").iterdir():
+            if not proc.name.isdigit():
+                continue
+            try:
+                cmdline = (proc / "cmdline").read_bytes()
+                stat = (proc / "stat").read_text()
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                continue
+            for name, (first, second) in signatures.items():
+                if first in cmdline and second in cmdline:
+                    fields = stat.rsplit(")", 1)[1].split()
+                    groups[name] = (int(proc.name), int(fields[2]))
+        return groups
+
+    @staticmethod
+    def _process_group_members(group_id):
+        members = []
+        for proc in Path("/proc").iterdir():
+            if not proc.name.isdigit():
+                continue
+            try:
+                fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                continue
+            if fields[2].isdigit() and int(fields[2]) == group_id:
+                members.append(proc.name)
+        return members
 
 
 if __name__ == "__main__":

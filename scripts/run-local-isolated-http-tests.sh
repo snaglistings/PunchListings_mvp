@@ -26,11 +26,15 @@ case "$PAUSE_AFTER_READY" in
   *) echo 'Unsupported local isolated HTTP readiness pause' >&2; exit 1 ;;
 esac
 case "$FAILURE_INJECTION" in
-  ''|landing-media) ;;
+  ''|landing-media|frontend-startup) ;;
   *) echo 'Unsupported local isolated HTTP failure injection' >&2; exit 1 ;;
 esac
-if [[ -n "$FAILURE_INJECTION" && "$TEST_SCOPE" != media-lifecycle ]]; then
+if [[ "$FAILURE_INJECTION" == landing-media && "$TEST_SCOPE" != media-lifecycle ]]; then
   echo 'Landing-media failure injection requires the media-lifecycle scope' >&2
+  exit 1
+fi
+if [[ "$FAILURE_INJECTION" == frontend-startup && "$TEST_SCOPE" != share-invoice-render ]]; then
+  echo 'Frontend-startup failure injection requires the share-invoice-render scope' >&2
   exit 1
 fi
 if [[ "$TEST_SCOPE" == all || "$TEST_SCOPE" == media-lifecycle ]]; then
@@ -277,6 +281,45 @@ done
 (cd "$CHECKOUT/backend" && exec setsid "${SAFE_ENV[@]}" "$ROOT/.pythonlibs/bin/python3" \
   -m uvicorn server:app --host 127.0.0.1 --port 8002) >"$RUN/backend.log" 2>&1 &
 BACKEND_PID=$!
+
+backend_ready=false
+for _ in $(seq 1 90); do
+  if curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8002/api/credits/packages >/dev/null 2>&1; then
+    backend_ready=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$backend_ready" != true ]]; then
+  echo 'Isolated backend readiness failed; bounded startup logs follow' >&2
+  tail -n 80 "$RUN/backend.log" "$RUN/mongod.log" >&2 || true
+  exit 1
+fi
+
+if [[ "$FAILURE_INJECTION" == frontend-startup ]]; then
+  (
+    cd "$CHECKOUT/frontend"
+    exec setsid bash -c '
+      for line in $(seq 1 120); do
+        printf "STARTUP_LOG_LINE_%03d\n" "$line"
+      done
+      echo "CONTROLLED_FAILURE: frontend startup failed"
+      sleep 2
+      exit 73
+    '
+  ) >"$RUN/frontend.log" 2>&1 &
+  FRONTEND_PID=$!
+  echo 'STARTUP_FAILURE_INJECTED: frontend startup after isolated backend readiness'
+  if wait "$FRONTEND_PID"; then
+    echo 'Controlled frontend startup failure unexpectedly succeeded' >&2
+    exit 1
+  else
+    frontend_status=$?
+    echo "Isolated frontend startup failed with status $frontend_status" >&2
+    exit 1
+  fi
+fi
+
 (cd "$CHECKOUT/frontend" && exec setsid "${SAFE_ENV[@]}" npm run dev -- --webpack -H 127.0.0.1 -p 5001) \
   >"$RUN/frontend.log" 2>&1 &
 FRONTEND_PID=$!
