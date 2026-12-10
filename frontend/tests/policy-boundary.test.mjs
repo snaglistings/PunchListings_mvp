@@ -43,7 +43,7 @@ test('authentication decisions ignore consent status but reject missing sessions
   assert.equal(policySessionDecision({authenticated:true,required:true,role:'admin'}),null);
 });
 
-test('middleware blocks private APIs on timeout, network, HTTP, and malformed payloads', async () => {
+test('proxy blocks private APIs on timeout, network, HTTP, and malformed payloads', async () => {
   const next = {kind: 'next'};
   const request = {
     nextUrl: {pathname: '/api/admin/records'},
@@ -139,7 +139,7 @@ test('middleware blocks private APIs on timeout, network, HTTP, and malformed pa
   assert.equal(malformedJson.body.cause, 'SESSION_STATUS_INVALID_JSON');
 });
 
-test('middleware session probe distinguishes unauthenticated from authenticated sessions', async () => {
+test('proxy session probe distinguishes unauthenticated from authenticated sessions', async () => {
   const next = {kind: 'next'};
   const request = {
     nextUrl: {pathname: '/api/private/action'},

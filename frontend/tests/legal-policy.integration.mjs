@@ -108,7 +108,7 @@ try{
  }
  check('policy publication archives prior content and rejects stale signup without interrupting existing accounts');
  // The legacy acceptance API is retained for explicit voluntary submissions,
- // not called by login, navigation, middleware or publication.
+  // not called by login, navigation, the proxy or publication.
  const current=(await api('/api/legal',client.cookie)).data.policies;
  const request={agreements:agreements(current)};
  const victimBefore=await evidence(D,accounts.pro.id);

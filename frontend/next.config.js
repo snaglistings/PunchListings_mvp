@@ -65,9 +65,9 @@ const nextConfig = {
 
   async headers() {
     // NOTE: Content-Security-Policy + most security headers are set by
-    // /app/frontend/middleware.js per-request (with a fresh nonce). The block
-    // below only applies headers that the middleware does NOT touch — namely
-    // API CORS headers (the middleware short-circuits on /api). Keeping legacy
+    // /app/frontend/proxy.js per-request (with a fresh nonce). The block
+    // below only applies headers that the proxy does NOT touch — namely
+    // API CORS headers (the proxy short-circuits on /api). Keeping legacy
     // X-Content-Type-Options and Referrer-Policy here as belt-and-suspenders
     // for /api responses that wouldn't otherwise get them.
     return [

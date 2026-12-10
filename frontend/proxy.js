@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server';
 import {handlePolicyApiRequest} from './lib/policy-boundary.mjs';
 
 /**
- * CSP-with-nonce middleware.
+ * CSP-with-nonce proxy.
  *
  * Generates a fresh base64 nonce per request, injects it into:
  *   • the inline `<Script>` tags rendered in `app/layout.js` (via `x-nonce` request header → `headers().get('x-nonce')`)
- *   • Next.js's own hydration / RSC inline scripts (Next 14 auto-propagates the nonce from `x-nonce`)
+ *   • Next.js's own hydration / RSC inline scripts (Next.js propagates the nonce from `x-nonce`)
  *
  * This lets us drop `'unsafe-inline'` from `script-src`.
  *
@@ -60,7 +60,7 @@ const isStaticAsset = (path) =>
   path === '/favicon.ico' ||
   /\.(?:png|jpg|jpeg|svg|gif|webp|ico|css|js|map|woff2?|ttf)$/i.test(path);
 
-export async function middleware(request) {
+export async function proxy(request) {
   // Apply the authentication boundary even to legacy handlers that have not yet
   // adopted the shared session helper. Their role/ownership checks still run.
   if (request.nextUrl.pathname.startsWith('/api')) {
@@ -103,7 +103,7 @@ export async function middleware(request) {
     process.env.NODE_ENV === 'production'
       ? `style-src-elem 'self' 'nonce-${nonce}' https://fonts.googleapis.com`
       : `style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com`,
-    // STYLE ATTRIBUTES (`style="..."`): every legitimate static value from SSR HTML
+    // STYLE ATTRIBUTES (`style="..."`): every legitimate static value from the SSR HTML
     // is enumerated as a SHA-256 hash above (STYLE_ATTR_HASHES). 'unsafe-hashes' is
     // CSP3's mechanism for allowlisting specific inline-style values without opening
     // the floodgates to all inline styles. Dynamic styles set via React state /
