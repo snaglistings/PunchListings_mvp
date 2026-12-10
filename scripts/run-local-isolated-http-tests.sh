@@ -14,6 +14,11 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   echo 'Local isolated HTTP runner cannot impersonate hosted CI' >&2
   exit 1
 fi
+TEST_SCOPE=${PUNCHLISTINGS_LOCAL_HTTP_TEST_SCOPE:-all}
+case "$TEST_SCOPE" in
+  all|share-invoice-render) ;;
+  *) echo 'Unsupported local isolated HTTP test scope' >&2; exit 1 ;;
+esac
 if [[ ! -x "$MONGOD_BIN" ]]; then
   echo 'An existing local mongod binary is required; no installer will be run' >&2
   exit 1
@@ -152,6 +157,7 @@ SAFE_ENV=(
   "STRIPE_ENABLE_CASHAPP=0"
   "LANDING_MEDIA_STORAGE_MODE=isolated-local"
   "UV_CACHE_DIR=$ROOT/.cache/uv"
+  "NEXT_TELEMETRY_DISABLED=1"
 )
 
 (cd "$RUN" && exec setsid "$MONGOD_BIN" --dbpath "$RUN/db" --bind_ip 127.0.0.1 --port 42491) \
@@ -177,6 +183,25 @@ done
   tail -n 60 "$RUN/mongod.log" >&2 || true
   exit 1
 }
+
+(cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node --input-type=module -e '
+  import {MongoClient} from "mongodb";
+  const uri = new URL(process.env.MONGO_URL);
+  if (uri.hostname !== "127.0.0.1" || uri.port !== "42491" ||
+      uri.pathname !== `/${process.env.DB_NAME}`) {
+    throw Error("pre-initialization isolated Mongo identity mismatch");
+  }
+  const client = new MongoClient(process.env.MONGO_URL, {serverSelectionTimeoutMS: 1500});
+  try {
+    const db = client.db(process.env.DB_NAME);
+    if (db.databaseName !== process.env.DB_NAME) throw Error("pre-initialization database name mismatch");
+    await client.connect();
+    await db.command({ping: 1});
+    console.log(`PASS isolated Mongo identity before initialization: ${db.databaseName}`);
+  } finally {
+    await client.close().catch(() => {});
+  }
+')
 
 (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node scripts/initialize-isolated-demo.mjs)
 
@@ -260,6 +285,38 @@ if not any(b"uvicorn" in item for item in cmdline) or b"--port" not in cmdline o
 print("PASS isolated FastAPI process identity and provider-disabled environment")
 PY
 
+if ! (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node --input-type=module -e '
+  import {MongoClient} from "mongodb";
+  const uri = new URL(process.env.MONGO_URL);
+  if (uri.hostname !== "127.0.0.1" || uri.port !== "42491" ||
+      uri.pathname !== `/${process.env.DB_NAME}`) {
+    throw Error("post-start isolated Mongo identity mismatch");
+  }
+  const client = new MongoClient(process.env.MONGO_URL, {serverSelectionTimeoutMS: 1500});
+  try {
+    const db = client.db(process.env.DB_NAME);
+    if (db.databaseName !== process.env.DB_NAME) throw Error("post-start database name mismatch");
+    await client.connect();
+    await db.command({ping: 1});
+    const deadline = Date.now() + 30_000;
+    let appliedMigrations = 0;
+    while (Date.now() < deadline) {
+      const users = await db.collection("users").countDocuments();
+      appliedMigrations = await db.collection("migrations").countDocuments();
+      if (users > 0 && appliedMigrations > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (appliedMigrations < 1) throw Error("isolated runtime migration did not complete");
+    console.log(`PASS isolated Mongo and migration identity after startup: ${db.databaseName}; migrations=${appliedMigrations}`);
+  } finally {
+    await client.close().catch(() => {});
+  }
+'); then
+  echo 'Isolated runtime migration check failed; bounded startup logs follow' >&2
+  tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
+  exit 1
+fi
+
 curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8002/openapi.json >/dev/null
 curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8002/api/credits/packages >"$RUN/backend-packages.json"
 curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:5001/api/credits/packages >"$RUN/proxied-packages.json"
@@ -269,14 +326,22 @@ cmp -s "$RUN/backend-packages.json" "$RUN/proxied-packages.json" || {
 }
 echo 'PASS isolated FastAPI OpenAPI/readiness and Next.js-to-FastAPI proxy checks'
 
-echo "Running four HTTP suites against isolated DB $DB_NAME on loopback port 5001"
+if [[ "$TEST_SCOPE" == share-invoice-render ]]; then
+  echo "Running isolated invoice share-page case against DB $DB_NAME"
+  TEST_TARGETS=(backend/tests/test_session11_send_docs.py::TestSharePages::test_share_invoice_renders)
+else
+  echo "Running four HTTP suites against isolated DB $DB_NAME on loopback port 5001"
+  TEST_TARGETS=(
+    backend/tests/test_auto_match_photos.py
+    backend/tests/test_session9_features.py
+    backend/tests/test_session10_features.py
+    backend/tests/test_session11_send_docs.py
+  )
+fi
 set +e
 (cd "$CHECKOUT" && exec setsid "${SAFE_ENV[@]}" uv run --offline --no-project \
   --with-requirements "$CHECKOUT/backend/requirements.txt" -- python -m pytest -q \
-  backend/tests/test_auto_match_photos.py \
-  backend/tests/test_session9_features.py \
-  backend/tests/test_session10_features.py \
-  backend/tests/test_session11_send_docs.py) >"$RUN/pytest.log" 2>&1 &
+  "${TEST_TARGETS[@]}") >"$RUN/pytest.log" 2>&1 &
 PYTEST_PID=$!
 wait "$PYTEST_PID"
 TEST_STATUS=$?
@@ -287,4 +352,8 @@ if [[ "$TEST_STATUS" -ne 0 ]]; then
   tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
   exit "$TEST_STATUS"
 fi
-echo 'PASS: all four deferred HTTP suites completed against disposable local MongoDB; cleanup follows.'
+if [[ "$TEST_SCOPE" == share-invoice-render ]]; then
+  echo 'PASS: targeted isolated invoice share-page test completed; cleanup follows.'
+else
+  echo 'PASS: all four deferred HTTP suites completed against disposable local MongoDB; cleanup follows.'
+fi
