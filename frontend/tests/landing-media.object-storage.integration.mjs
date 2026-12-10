@@ -62,11 +62,24 @@ const storage = getLandingMediaStorage();
 const id = randomUUID();
 const originalKey = `landing-page/${id}.png`;
 const replacementKey = `landing-page/${id}-${Date.now()}.png`;
+const videoKey = `landing-page/${id}.mp4`;
 const originalBytes = Buffer.from('landing-media-object-storage-original-fixture');
 const replacementBytes = Buffer.from('landing-media-object-storage-replacement-fixture');
-const fixtureKeys = [originalKey, replacementKey];
+const videoBytes = Buffer.alloc(2 * 1024 * 1024);
+videoBytes.writeUInt32BE(24, 0);
+videoBytes.write('ftyp', 4);
+videoBytes.write('isom', 8);
+videoBytes.writeUInt32BE(0x200, 12);
+videoBytes.write('isomiso2', 16);
+videoBytes.writeUInt32BE(videoBytes.length - 24, 24);
+videoBytes.write('mdat', 28);
+for (let offset = 32; offset < videoBytes.length; offset += 1) {
+  videoBytes[offset] = (offset * 31 + (offset >>> 8)) & 0xff;
+}
+const fixtureKeys = [originalKey, replacementKey, videoKey];
 let deliveredKey = originalKey;
 let deliveredSize = originalBytes.length;
+let deliveredMimeType = 'image/png';
 let server;
 let serverOrigin;
 
@@ -87,7 +100,7 @@ try {
     const asset = await createLandingMediaAssetResponse({
       storage,
       storageKey: deliveredKey,
-      mimeType: 'image/png',
+      mimeType: deliveredMimeType,
       sizeBytes: deliveredSize,
       rangeHeader: request.headers.range || null,
     });
@@ -119,10 +132,6 @@ try {
   const originalRange = await fetch(`${serverOrigin}/asset`, { headers: { Range: 'bytes=0-7' } });
   assert.equal(originalRange.status, 206);
   assert.deepEqual(Buffer.from(await originalRange.arrayBuffer()), originalBytes.subarray(0, 8));
-  console.log('PASS: test object uploaded and streamed through the public-delivery path.');
-  if (process.argv.includes('--simulate-failure-after-upload')) {
-    throw new Error('Controlled failure after initial upload');
-  }
 
   requireStorageSuccess(await storage.uploadFromBytes(replacementKey, replacementBytes), 'replacement upload');
   deliveredKey = replacementKey;
@@ -134,6 +143,37 @@ try {
   assert.equal(replacementResponse.status, 200, 'replacement is publicly delivered');
   assert.deepEqual(Buffer.from(await replacementResponse.arrayBuffer()), replacementBytes);
   console.log('PASS: replacement delivery succeeded and the previous object was removed.');
+
+  requireStorageSuccess(await storage.uploadFromBytes(videoKey, videoBytes), 'video upload');
+  deliveredKey = videoKey;
+  deliveredSize = videoBytes.length;
+  deliveredMimeType = 'video/mp4';
+  const videoRanges = [
+    { start: 0, end: 63 },
+    { start: 128 * 1024 + 17, end: 128 * 1024 + 144 },
+    { start: videoBytes.length - 257, end: videoBytes.length - 1 },
+  ];
+  for (const { start, end } of videoRanges) {
+    const rangeResponse = await fetch(`${serverOrigin}/asset`, {
+      headers: { Range: `bytes=${start}-${end}` },
+    });
+    assert.equal(rangeResponse.status, 206, `video range ${start}-${end} responds with partial content`);
+    assert.equal(rangeResponse.headers.get('accept-ranges'), 'bytes');
+    assert.equal(rangeResponse.headers.get('content-range'), `bytes ${start}-${end}/${videoBytes.length}`);
+    assert.equal(rangeResponse.headers.get('content-length'), String(end - start + 1));
+    assert.equal(rangeResponse.headers.get('content-type'), 'video/mp4');
+    assert.deepEqual(
+      Buffer.from(await rangeResponse.arrayBuffer()),
+      videoBytes.subarray(start, end + 1),
+      `video range ${start}-${end} returns the requested bytes`,
+    );
+  }
+  console.log('PASS: multiple byte ranges streamed correctly from the cloud-backed video fixture.');
+  if (process.argv.includes('--simulate-failure-after-upload')) {
+    throw new Error('Controlled failure after fixture uploads');
+  }
+
+  console.log('PASS: test object uploaded and streamed through the public-delivery path.');
 
   requireStorageSuccess(await storage.delete(replacementKey, { ignoreNotFound: true }), 'deletion');
   assert.equal((await storage.exists(replacementKey)).value, false, 'deleted object is absent');
