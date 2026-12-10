@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
+from contextlib import asynccontextmanager
 import os
 import re
 import httpx
@@ -40,7 +41,16 @@ load_dotenv(ROOT_DIR / '.env')
 if os.environ.get('APP_ENV') == 'production':
     _production_runtime_summary = validate_production_runtime_config(os.environ)
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        await _startup_indexes_and_cron()
+        yield
+    finally:
+        await _shutdown_scheduler()
+
+
+app = FastAPI(lifespan=lifespan)
 scheduler: AsyncIOScheduler | None = None
 
 _cors_origins, _allow_credentials = resolve_cors_config(os.environ)
@@ -450,7 +460,6 @@ async def _refresh_spotlight_via_nextjs():
         logger.error(f"weekly spotlight refresh failed: {e}")
 
 
-@app.on_event("startup")
 async def _startup_indexes_and_cron():
     global scheduler
     try:
@@ -515,7 +524,6 @@ async def _startup_indexes_and_cron():
         logger.error(f"scheduler startup failed: {e}")
 
 
-@app.on_event("shutdown")
 async def _shutdown_scheduler():
     global scheduler
     if scheduler:

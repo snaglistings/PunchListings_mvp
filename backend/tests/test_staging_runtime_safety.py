@@ -188,7 +188,36 @@ def test_managed_startup_failure_logs_only_exception_type(monkeypatch, caplog):
     monkeypatch.setenv('APP_ENV', 'staging')
     monkeypatch.setattr(server, 'get_verified_mongo', fail_readiness)
     caplog.set_level(logging.ERROR)
+
+    async def run_lifespan():
+        async with server.app.router.lifespan_context(server.app):
+            pass
+
     with pytest.raises(RuntimeError, match='Managed database readiness refused startup'):
-        asyncio.run(server._startup_indexes_and_cron())
+        asyncio.run(run_lifespan())
     assert 'exception_type=ValueError' in caplog.text
     assert 'private database host and credentials' not in caplog.text
+
+
+def test_app_lifespan_starts_and_shuts_down_scheduler(monkeypatch):
+    import server
+
+    lifecycle = []
+
+    async def startup():
+        lifecycle.append('startup')
+
+    class Scheduler:
+        def shutdown(self, wait):
+            assert wait is False
+            lifecycle.append('shutdown')
+
+    monkeypatch.setattr(server, '_startup_indexes_and_cron', startup)
+    monkeypatch.setattr(server, 'scheduler', Scheduler())
+
+    async def run_lifespan():
+        async with server.app.router.lifespan_context(server.app):
+            assert lifecycle == ['startup']
+
+    asyncio.run(run_lifespan())
+    assert lifecycle == ['startup', 'shutdown']

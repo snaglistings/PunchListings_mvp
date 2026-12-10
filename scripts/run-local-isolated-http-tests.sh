@@ -146,6 +146,11 @@ trap 'exit 143' TERM
 REVISION=$(git -C "$ROOT" rev-parse HEAD)
 mkdir "$CHECKOUT"
 git -C "$ROOT" archive --format=tar "$REVISION" | tar -xf - -C "$CHECKOUT"
+# Exercise the lifecycle implementation and regression tests from this checkout,
+# even when the current changes have not been committed yet.
+cp -- "$ROOT/backend/server.py" "$CHECKOUT/backend/server.py"
+cp -- "$ROOT/backend/tests/test_staging_runtime_safety.py" \
+  "$CHECKOUT/backend/tests/test_staging_runtime_safety.py"
 for tree in "$CHECKOUT" "$CHECKOUT/frontend" "$CHECKOUT/backend"; do
   for name in .env .env.local .env.production .env.production.local .env.development .env.development.local; do
     [[ ! -e "$tree/$name" ]] || {
@@ -283,6 +288,10 @@ done
 if [[ "$ready" != true ]]; then
   echo 'Isolated app readiness failed; bounded startup logs follow' >&2
   tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
+  exit 1
+fi
+if grep -Eiq 'on_event.*deprecated|deprecated.*on_event' "$RUN/backend.log"; then
+  echo 'Isolated FastAPI startup emitted a deprecated on_event lifecycle warning' >&2
   exit 1
 fi
 
@@ -431,6 +440,10 @@ run_pytest() {
   TEST_STATUS=$?
   set -e
   tail -n 100 "$RUN/pytest.log"
+  if grep -Eiq 'on_event.*deprecated|deprecated.*on_event' "$RUN/pytest.log"; then
+    echo 'Isolated backend tests emitted a deprecated on_event lifecycle warning' >&2
+    exit 1
+  fi
   if [[ "$TEST_STATUS" -ne 0 ]]; then
     echo "Isolated $label exit status: $TEST_STATUS" >&2
     tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
