@@ -9,6 +9,9 @@ const client=new MongoClient(uri);try{
   const u=await D.collection('users').findOne({email});if(!u||u.role!==role)throw Error('Missing isolated seed account');
   accounts[role]={id:u.id,email,password};
  }
+ const pro=await D.collection('users').findOne({email:'pro1@example.com',role:'pro'});
+ if(!pro)throw Error('Missing isolated professional account');
+ accounts.pro={id:pro.id,email:pro.email,password:'pro123'};
  await mkdir('../generated-artifacts',{recursive:true});
  await writeFile(process.env.STAGING_BROWSER_FIXTURE,JSON.stringify({dbName,accounts}),{mode:0o600});
 }finally{await client.close();}
