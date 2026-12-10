@@ -16,9 +16,14 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
 fi
 TEST_SCOPE=${PUNCHLISTINGS_LOCAL_HTTP_TEST_SCOPE:-all}
 FAILURE_INJECTION=${PUNCHLISTINGS_LOCAL_HTTP_FAILURE_INJECTION:-}
+PAUSE_AFTER_READY=${PUNCHLISTINGS_LOCAL_HTTP_PAUSE_AFTER_READY:-}
 case "$TEST_SCOPE" in
   all|share-invoice-render|media-lifecycle) ;;
   *) echo 'Unsupported local isolated HTTP test scope' >&2; exit 1 ;;
+esac
+case "$PAUSE_AFTER_READY" in
+  ''|true) ;;
+  *) echo 'Unsupported local isolated HTTP readiness pause' >&2; exit 1 ;;
 esac
 case "$FAILURE_INJECTION" in
   ''|landing-media) ;;
@@ -362,6 +367,13 @@ if ! (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node --input-type=module -e '
   echo 'Isolated runtime migration check failed; bounded startup logs follow' >&2
   tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
   exit 1
+fi
+
+if [[ "$PAUSE_AFTER_READY" == true ]]; then
+  echo "INTERRUPT_TEST_READY: $RUN"
+  while [[ ! -e "$RUN/continue" ]]; do
+    sleep 0.1
+  done
 fi
 
 curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8002/openapi.json >/dev/null

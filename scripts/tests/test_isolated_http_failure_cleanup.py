@@ -6,8 +6,11 @@ Run explicitly with:
 import os
 from pathlib import Path
 import re
+import select
+import signal
 import socket
 import subprocess
+import time
 import unittest
 
 
@@ -61,6 +64,100 @@ class IsolatedHttpFailureCleanupTest(unittest.TestCase):
 
         leftovers = self._isolated_service_processes()
         self.assertEqual(leftovers, [], f"isolated service processes remain: {leftovers}")
+
+    def test_sigterm_stops_services_releases_ports_and_removes_temporary_files(self):
+        env = {
+            "PATH": os.environ["PATH"],
+            "LANG": "C.UTF-8",
+            "CONFIRM_ISOLATED_STAGING": "true",
+            "PUNCHLISTINGS_LOCAL_ISOLATED_HTTP_TESTS": "true",
+            "PUNCHLISTINGS_LOCAL_HTTP_TEST_SCOPE": "share-invoice-render",
+            "PUNCHLISTINGS_LOCAL_HTTP_PAUSE_AFTER_READY": "true",
+        }
+        process = subprocess.Popen(
+            ["bash", str(RUNNER)],
+            cwd=ROOT,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=1,
+        )
+        output_lines = []
+        ready_line = None
+        run_dir = None
+        run_dir_existed_at_pause = False
+        services_at_pause = []
+        deadline = time.monotonic() + 600
+        try:
+            while time.monotonic() < deadline:
+                readable, _, _ = select.select([process.stdout], [], [], 1)
+                if readable:
+                    line = process.stdout.readline()
+                    if line:
+                        output_lines.append(line)
+                        if line.startswith("INTERRUPT_TEST_READY: "):
+                            ready_line = line
+                            break
+                if process.poll() is not None:
+                    break
+            if ready_line is not None:
+                run_dir = ready_line.partition(": ")[2].strip()
+                run_dir_existed_at_pause = Path(run_dir).is_dir()
+                services_at_pause = self._isolated_service_processes()
+        finally:
+            if process.poll() is None:
+                process.send_signal(signal.SIGTERM)
+
+        try:
+            remaining, _ = process.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            remaining, _ = process.communicate(timeout=10)
+            self.fail(
+                "runner did not finish cleanup after SIGTERM:\n"
+                + "".join(output_lines)
+                + remaining
+            )
+        output = "".join(output_lines) + remaining
+
+        self.assertEqual(process.returncode, 143, output)
+        self.assertIsNotNone(ready_line, output)
+        self.assertIsNotNone(run_dir, output)
+        self.assertRegex(run_dir, r"^/tmp/punchlistings-http\.[A-Za-z0-9]+$")
+        self.assertTrue(run_dir_existed_at_pause, "run directory was not present at the pause")
+        self.assertGreaterEqual(
+            len(services_at_pause),
+            3,
+            f"expected MongoDB, backend, and frontend before SIGTERM: {services_at_pause}",
+        )
+        for service in ("mongod", "uvicorn", "next"):
+            self.assertTrue(
+                any(service in process.lower() for process in services_at_pause),
+                f"{service} was not running at the SIGTERM pause: {services_at_pause}",
+            )
+        self.assertIn("Isolated HTTP run failed; bounded service logs follow:", output)
+        self.assertIn("--- backend.log ---", output)
+        self.assertIn("--- frontend.log ---", output)
+        self.assertIn("--- mongod.log ---", output)
+        self.assertIn(
+            f"CLEANUP: temporary run directory removed: {run_dir}",
+            output,
+        )
+        self.assertFalse(Path(run_dir).exists(), "isolated run directory remains on disk")
+
+        for port in (42491, 5001, 8002):
+            with socket.socket() as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind(("127.0.0.1", port))
+
+        leftovers = self._isolated_service_processes()
+        self.assertEqual(
+            leftovers,
+            [],
+            f"isolated service processes remain after SIGTERM: {leftovers}; "
+            f"processes observed at pause: {services_at_pause}",
+        )
 
     @staticmethod
     def _isolated_service_processes():
