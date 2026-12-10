@@ -11,6 +11,12 @@ test('Next 16 uses proxy.js and retains request matchers and security headers', 
   assert.match(source, /export\s+async\s+function\s+proxy\s*\(request\)/);
   assert.match(source, /export\s+const\s+config\s*=/);
   assert.ok(source.includes('handlePolicyApiRequest({'), 'API requests must keep the shared session boundary');
+  assert.match(
+    source,
+    /\?\s*'http:\/\/127\.0\.0\.1:5001'\s*:\s*'http:\/\/127\.0\.0\.1:5000'/,
+    'session probes must use an explicitly selected loopback origin',
+  );
+  assert.ok(source.includes('      sessionOrigin,'), 'the fixed loopback origin must reach the session probe');
   assert.ok(source.includes('requestHeaders.set(\'x-nonce\', nonce)'), 'the nonce must reach app routes');
   assert.ok(source.includes('requestHeaders.set(\'content-security-policy\', csp)'));
   assert.ok(source.includes('"frame-ancestors *"'), 'the preview must remain frameable');

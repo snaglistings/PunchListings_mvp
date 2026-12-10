@@ -211,6 +211,35 @@ test('proxy session probe distinguishes unauthenticated from authenticated sessi
   assert.equal(await run(true), next);
 });
 
+test('proxy forwards session credentials unchanged to the fixed uncached loopback probe', async () => {
+  const cookie = 'session=fixture%3Dvalue; preference=dark';
+  const authorization = 'Bearer fixture-token';
+  let probe;
+  const response = await handlePolicyApiRequest({
+    request: {
+      nextUrl: {pathname: '/api/private/action'},
+      method: 'GET',
+      headers: new Headers({cookie, authorization}),
+    },
+    fetchImpl: async (url, options) => {
+      probe = {url, options};
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({authenticated: true}),
+      };
+    },
+    sessionOrigin: 'http://127.0.0.1:5000',
+    jsonResponse: (body, options) => ({kind: 'json', body, options}),
+    nextResponse: () => ({kind: 'next'}),
+  });
+
+  assert.deepEqual(response, {kind: 'next'});
+  assert.equal(probe.url, 'http://127.0.0.1:5000/api/auth/session');
+  assert.deepEqual(probe.options.headers, {cookie, authorization});
+  assert.equal(probe.options.cache, 'no-store');
+});
+
 test('owner auto-match edits survive the profile allowlist without privilege fields', () => {
   const patch=profilePatch({credits:999,role:'admin',autoMatch:{enabled:true,skills:['plumbing'],radiusMiles:20,maxCreditCost:10,credits:999,role:'admin'}});
   assert.deepEqual(patch,{autoMatch:{enabled:true,services:['plumbing'],radiusMiles:20,maxCreditCost:10}});
