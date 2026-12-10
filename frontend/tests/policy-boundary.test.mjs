@@ -29,6 +29,48 @@ test('public reads and independently authenticated webhook remain reachable', ()
   assert.equal(needsPolicySession('/api/pro/boost/','POST'),true);
 });
 
+test('public reads and independently authenticated callbacks bypass session failures', async () => {
+  const cases = [
+    {path: '/api/services', method: 'GET'},
+    {path: '/api/landing-media/assets/one', method: 'GET'},
+    {path: '/api/credits/packages', method: 'GET'},
+    {path: '/api/webhook/stripe', method: 'POST'},
+    {path: '/api/internal/payment-receipt-worker', method: 'POST'},
+  ];
+
+  for (const {path, method} of cases) {
+    let sessionFetchCalls = 0;
+    let continuationCalls = 0;
+    let failureResponseCalls = 0;
+    const continuation = {kind: 'next', path, method};
+    const response = await handlePolicyApiRequest({
+      request: {
+        nextUrl: {pathname: path},
+        method,
+        headers: new Headers({cookie: 'session=fixture'}),
+      },
+      fetchImpl: async () => {
+        sessionFetchCalls += 1;
+        throw new Error('session service unavailable');
+      },
+      sessionOrigin: 'http://127.0.0.1:5000',
+      jsonResponse: (body, options) => {
+        failureResponseCalls += 1;
+        return {kind: 'json', body, options};
+      },
+      nextResponse: () => {
+        continuationCalls += 1;
+        return continuation;
+      },
+    });
+
+    assert.equal(response, continuation, `${method} ${path} must continue to its handler`);
+    assert.equal(sessionFetchCalls, 0, `${method} ${path} must not probe session status`);
+    assert.equal(continuationCalls, 1, `${method} ${path} must reach the handler`);
+    assert.equal(failureResponseCalls, 0, `${method} ${path} must not be replaced by a session failure`);
+  }
+});
+
 test('authentication decisions ignore consent status but reject missing sessions and outages', () => {
   assert.equal(policySessionDecision({authenticated:false,required:false}).status,401);
   assert.equal(policySessionDecision({authenticated:true,required:true}),null);
