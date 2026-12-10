@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [[ "${CONFIRM_ISOLATED_STAGING:-}" != true ]]; then echo 'Set CONFIRM_ISOLATED_STAGING=true in a disposable checkout' >&2; exit 1; fi
 if [[ "${POLICY_TEST_DB_NAME:-policy_staging_ephemeral}" != policy_staging_* ]]; then echo 'Refusing non-staging database name' >&2; exit 1; fi
+NIX_PLAYWRIGHT_CHROMIUM=$(find /nix/store -maxdepth 4 -type f -path '*/chrome-linux/chrome' -print -quit 2>/dev/null || true)
 # Refuse even to start if normal application ports or the dedicated Mongo port are in use.
 python3 - <<'PY'
 import socket
@@ -30,7 +31,8 @@ safe=(env -i "PATH=$PATH" "HOME=$RUN" "TMPDIR=$RUN" "LANG=C.UTF-8"
  "DB_NAME=$DB_NAME" "MONGO_URL=mongodb://127.0.0.1:42491/$DB_NAME"
  "JWT_SECRET=$JWT_SECRET" "APP_ORIGIN=http://127.0.0.1:5000" "BACKEND_URL=http://127.0.0.1:8001"
  "CONFIRM_ISOLATED_STAGING=true" "REACT_APP_BACKEND_URL=http://127.0.0.1:5000" "LANDING_MEDIA_STORAGE_MODE=isolated-local" "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
- "STRIPE_WEBHOOK_SECRET=" "GROQ_API_KEY=" "OPENAI_API_KEY=" "GOOGLE_AI_API_KEY=")
+ "STRIPE_WEBHOOK_SECRET=" "GROQ_API_KEY=" "OPENAI_API_KEY=" "GOOGLE_AI_API_KEY="
+ "ENABLE_REACT19_TEST_HARNESS=true" "PLAYWRIGHT_CHROMIUM_EXECUTABLE=$NIX_PLAYWRIGHT_CHROMIUM")
 PIDS=()
 cleanup(){
  trap - EXIT INT TERM
@@ -65,11 +67,22 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
     sleep 2
   done
   (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node --experimental-default-type=module scripts/staging-fixture.mjs)
+  if [[ "${RUN_REACT19_BROWSER_ONLY:-}" == true ]]; then
+    set +e
+    (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/react19-dashboards.browser.mjs)
+    dashboard_browser_status=$?
+    set -e
+    echo "React 19 dashboard browser exit=$dashboard_browser_status"
+    [[ "$dashboard_browser_status" == 0 ]]
+    exit $?
+  fi
   set +e
   (cd "$ROOT"; "${safe[@]}" python3 -m pytest backend/tests -v)
   backend_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/auth.browser.mjs)
   auth_browser_status=$?
+  (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/react19-dashboards.browser.mjs)
+  dashboard_browser_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" node tests/legal-policy.integration.mjs)
   policy_integration_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
@@ -103,8 +116,8 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
     recovery_status=$?
   fi
   set -e
-  echo "Full backend exit=$backend_status; auth browser exit=$auth_browser_status; marketplace browser exit=$marketplace_browser_status; reminder browser exit=$reminder_browser_status; policy integration exit=$policy_integration_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status; media browser exit=$media_status; referral exit=$referral_status; referral runtime exit=$referral_runtime_status; payment runtime exit=$payment_runtime_status; refund exit=$refund_status; refund runtime exit=$refund_runtime_status; administrator adjustment exit=$adjustment_status"
-  [[ "$reminder_browser_status" == 0 && "$marketplace_browser_status" == 0 && "$backend_status" == 0 && "$auth_browser_status" == 0 && "$policy_integration_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 && "$media_status" == 0 && "$referral_status" == 0 && "$referral_runtime_status" == 0 && "$payment_runtime_status" == 0 && "$refund_status" == 0 && "$refund_runtime_status" == 0 && "$adjustment_status" == 0 ]]
+  echo "Full backend exit=$backend_status; auth browser exit=$auth_browser_status; dashboard browser exit=$dashboard_browser_status; marketplace browser exit=$marketplace_browser_status; reminder browser exit=$reminder_browser_status; policy integration exit=$policy_integration_status; policy browser exit=$browser_status; calendar exit=$calendar_status; recovery exit=$recovery_status; media browser exit=$media_status; referral exit=$referral_status; referral runtime exit=$referral_runtime_status; payment runtime exit=$payment_runtime_status; refund exit=$refund_status; refund runtime exit=$refund_runtime_status; administrator adjustment exit=$adjustment_status"
+  [[ "$reminder_browser_status" == 0 && "$marketplace_browser_status" == 0 && "$backend_status" == 0 && "$auth_browser_status" == 0 && "$dashboard_browser_status" == 0 && "$policy_integration_status" == 0 && "$browser_status" == 0 && "$calendar_status" == 0 && "$recovery_status" == 0 && "$media_status" == 0 && "$referral_status" == 0 && "$referral_runtime_status" == 0 && "$payment_runtime_status" == 0 && "$refund_status" == 0 && "$refund_runtime_status" == 0 && "$adjustment_status" == 0 ]]
 else
   wait -n "${PIDS[@]}"
 fi
