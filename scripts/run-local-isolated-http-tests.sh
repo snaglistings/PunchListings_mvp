@@ -15,10 +15,19 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   exit 1
 fi
 TEST_SCOPE=${PUNCHLISTINGS_LOCAL_HTTP_TEST_SCOPE:-all}
+FAILURE_INJECTION=${PUNCHLISTINGS_LOCAL_HTTP_FAILURE_INJECTION:-}
 case "$TEST_SCOPE" in
   all|share-invoice-render|media-lifecycle) ;;
   *) echo 'Unsupported local isolated HTTP test scope' >&2; exit 1 ;;
 esac
+case "$FAILURE_INJECTION" in
+  ''|landing-media) ;;
+  *) echo 'Unsupported local isolated HTTP failure injection' >&2; exit 1 ;;
+esac
+if [[ -n "$FAILURE_INJECTION" && "$TEST_SCOPE" != media-lifecycle ]]; then
+  echo 'Landing-media failure injection requires the media-lifecycle scope' >&2
+  exit 1
+fi
 if [[ "$TEST_SCOPE" == all || "$TEST_SCOPE" == media-lifecycle ]]; then
   command -v ffmpeg >/dev/null || {
     echo 'The local media acceptance scope requires an existing ffmpeg binary' >&2
@@ -122,7 +131,10 @@ cleanup() {
     done
   fi
   case "$RUN" in
-    /tmp/punchlistings-http.*) rm -rf -- "$RUN" ;;
+    /tmp/punchlistings-http.*)
+      rm -rf -- "$RUN"
+      echo "CLEANUP: temporary run directory removed: $RUN" >&2
+      ;;
     *) echo 'Refusing to remove unexpected temporary path' >&2; status=1 ;;
   esac
   exit "$status"
@@ -144,6 +156,13 @@ for tree in "$CHECKOUT" "$CHECKOUT/frontend" "$CHECKOUT/backend"; do
 done
 ln -s "$ROOT/frontend/node_modules" "$CHECKOUT/frontend/node_modules"
 mkdir "$RUN/db"
+if [[ "$FAILURE_INJECTION" == landing-media ]]; then
+  # Exercise the checked-out cleanup path even when the developer's changes
+  # have not yet been committed into the archived source revision.
+  cp -- "$ROOT/frontend/tests/landing-media.integration.mjs" \
+    "$CHECKOUT/frontend/tests/landing-media.integration.mjs"
+  echo 'Using current workspace landing-media failure check in isolated checkout'
+fi
 
 # All app/test processes get a fresh allowlisted environment. No Replit
 # secrets, dotenv variables, provider credentials, or host proxy settings pass.
@@ -175,6 +194,9 @@ SAFE_ENV=(
   "UV_CACHE_DIR=$ROOT/.cache/uv"
   "NEXT_TELEMETRY_DISABLED=1"
 )
+if [[ -n "$FAILURE_INJECTION" ]]; then
+  SAFE_ENV+=("PUNCHLISTINGS_LOCAL_HTTP_FAILURE_INJECTION=$FAILURE_INJECTION")
+fi
 
 (cd "$RUN" && exec setsid "$MONGOD_BIN" --dbpath "$RUN/db" --bind_ip 127.0.0.1 --port 42491) \
   >"$RUN/mongod.log" 2>&1 &

@@ -6,13 +6,14 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MongoClient } from 'mongodb';
 import bcrypt from 'bcryptjs';
 
 const dbName = process.env.DB_NAME || '';
+const failureInjection = process.env.PUNCHLISTINGS_LOCAL_HTTP_FAILURE_INJECTION || '';
 const safeProviderKeys = [
   'RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
   'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','GROQ_API_KEY','OPENAI_API_KEY',
@@ -28,6 +29,7 @@ if (
   || process.env.SMS_LIVE_APPROVED !== 'false'
   || process.env.EMAIL_PROVIDER_ENABLED !== 'false'
   || process.env.LANDING_MEDIA_STORAGE_MODE !== 'isolated-local'
+  || !['', 'landing-media'].includes(failureInjection)
   || safeProviderKeys.some(key => process.env[key])
 ) {
   throw new Error('Refusing media acceptance outside the disposable loopback environment');
@@ -173,6 +175,9 @@ try {
   assert.equal(listing.data.media.find(item => item.id === video.id).playbackMode, 'loop');
   assert.equal(listing.data.settings.paused, true);
   assert.equal(listing.data.settings.overlayOpacity, 0.5);
+  if (failureInjection === 'landing-media') {
+    throw new Error('CONTROLLED_FAILURE: landing-media fixtures created');
+  }
   const orderedIds = [video.id, image.id, ...listing.data.media.map(item => item.id).filter(id => !fixtureMedia.includes(id))];
   assert.equal((await api('/api/admin/landing-media/reorder', {
     method: 'POST', cookie: adminCookie, ...jsonBody({ ids: orderedIds }),
@@ -226,10 +231,23 @@ try {
         if (originalSettings) await D.collection('landing_page_media_settings').replaceOne({ id: 'global' }, originalSettings);
         else await D.collection('landing_page_media_settings').deleteOne({ id: 'global' });
       }
+      if (failureInjection === 'landing-media') {
+        assert.equal(await D.collection('users').countDocuments({ id: { $in: fixtureUsers } }), 0,
+          'controlled failure removes temporary accounts');
+        assert.equal(await D.collection('landing_page_media').countDocuments({ id: { $in: fixtureMedia } }), 0,
+          'controlled failure removes temporary media');
+        assert.deepEqual(await D.collection('landing_page_media_settings').findOne({ id: 'global' }), originalSettings,
+          'controlled failure restores original media settings');
+      }
     }
   } finally {
     try {
       if (artifactDir) await rm(artifactDir, { recursive: true, force: true });
+      if (failureInjection === 'landing-media' && artifactDir) {
+        await assert.rejects(access(artifactDir), { code: 'ENOENT' },
+          'controlled failure removes its temporary media artifacts');
+        console.log('PASS: controlled failure removed temporary accounts, media, settings changes, and artifacts.');
+      }
     } finally {
       await client.close();
     }
