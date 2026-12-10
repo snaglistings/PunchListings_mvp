@@ -33,3 +33,5 @@ stripe>=9.0.0
 # Direct runtime imports; match the retained uv.lock versions.
 apscheduler==3.11.3
 httpx==0.28.1
+# Twilio -> aiohttp-retry -> aiohttp requires multidict>=4.5,<8.0; require the fixed release.
+multidict>=6.9.1,<8.0
