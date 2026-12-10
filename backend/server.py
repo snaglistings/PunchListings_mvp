@@ -462,9 +462,12 @@ async def _startup_indexes_and_cron():
                 partialFilterExpression={"stripeSessionId":{"$type":"string"}},
                 name="uniq_stripeSessionId",
             )
-    except Exception:
+    except Exception as exc:
         if os.environ.get('APP_ENV') in ('staging','production'):
-            raise RuntimeError('Managed database readiness refused startup')
+            # Preserve the failure class for diagnostics without logging the
+            # database URI, server details, or driver exception text.
+            logger.error("Managed database readiness failed exception_type=%s", type(exc).__name__)
+            raise RuntimeError('Managed database readiness refused startup') from None
         logger.warning("Disposable/local database initialization unavailable")
 
     try:

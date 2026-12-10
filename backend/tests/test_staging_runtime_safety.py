@@ -1,7 +1,10 @@
 import asyncio
+import logging
 import sys
 import unittest
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from staging_runtime_safety import (
@@ -174,3 +177,18 @@ class RuntimeSafetyRegressionTests(unittest.TestCase):
 
     def test_staging_payment_recovery_has_no_side_effects_when_disabled(self):
         test_disabled_staging_payment_recovery_never_reads_database_or_calls_provider()
+
+
+def test_managed_startup_failure_logs_only_exception_type(monkeypatch, caplog):
+    import server
+
+    async def fail_readiness():
+        raise ValueError('private database host and credentials')
+
+    monkeypatch.setenv('APP_ENV', 'staging')
+    monkeypatch.setattr(server, 'get_verified_mongo', fail_readiness)
+    caplog.set_level(logging.ERROR)
+    with pytest.raises(RuntimeError, match='Managed database readiness refused startup'):
+        asyncio.run(server._startup_indexes_and_cron())
+    assert 'exception_type=ValueError' in caplog.text
+    assert 'private database host and credentials' not in caplog.text

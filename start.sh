@@ -83,6 +83,13 @@ BACKEND_PID=''
 FRONTEND_PID=''
 # Recovery budget is per service per launcher lifetime; no infinite restart loops.
 MAX_SERVICE_RESTARTS=3
+BACKEND_PROBE_INTERVAL_SECONDS=5
+BACKEND_STARTUP_GRACE_SECONDS=60
+BACKEND_FAILURE_LIMIT=3
+BACKEND_START_EPOCH=0
+BACKEND_LAST_PROBE_EPOCH=0
+BACKEND_READY_ONCE=false
+BACKEND_FAILED_PROBES=0
 SUPERVISOR_LOG="$ROOT/.git/punchlistings-supervisor.log"
 service_event() {
   local line
@@ -176,6 +183,10 @@ start_backend() {
   if [ "${PUNCHLISTINGS_START_MODE:-development}" != production ]; then args+=(--reload); fi
   (cd "$ROOT/backend"; exec setsid uvicorn "${args[@]}") 9>&- &
   BACKEND_PID=$!
+  BACKEND_START_EPOCH=$(date +%s)
+  BACKEND_LAST_PROBE_EPOCH=0
+  BACKEND_READY_ONCE=false
+  BACKEND_FAILED_PROBES=0
   service_event "FastAPI started pid=$BACKEND_PID"
 }
 
@@ -221,6 +232,7 @@ while :; do
   if [ -n "$DATABASE_WATCH_PID" ]; then SERVICE_PIDS+=("$DATABASE_WATCH_PID"); fi
   EXITED_PID=''
   EXIT_STATUS=0
+  EXIT_REASON=process-exit
   # Bash wait -n can miss children that exited before this call (e.g. during
   # another service's backoff). Check the shell's own running-job table first,
   # then collect the exact child's saved exit status with wait PID.
@@ -230,19 +242,43 @@ while :; do
       if ! grep -Fxq "$pid" <<< "$running"; then EXITED_PID=$pid; break; fi
     done
     if [ -z "$EXITED_PID" ]; then
+      now=$(date +%s)
+      if (( now - BACKEND_LAST_PROBE_EPOCH >= BACKEND_PROBE_INTERVAL_SECONDS )); then
+        BACKEND_LAST_PROBE_EPOCH=$now
+        if python3 "$ROOT/scripts/backend-readiness-probe.py" --timeout 1; then
+          BACKEND_READY_ONCE=true
+          BACKEND_FAILED_PROBES=0
+        else
+          BACKEND_FAILED_PROBES=$((BACKEND_FAILED_PROBES+1))
+          if { [ "$BACKEND_READY_ONCE" = true ] && (( BACKEND_FAILED_PROBES >= BACKEND_FAILURE_LIMIT )); } \
+            || { [ "$BACKEND_READY_ONCE" = false ] && (( now - BACKEND_START_EPOCH >= BACKEND_STARTUP_GRACE_SECONDS )); }; then
+            EXITED_PID=$BACKEND_PID
+            EXIT_STATUS=1
+            EXIT_REASON=backend-readiness
+            service_event "FastAPI readiness probe failed; restarting its process group"
+          fi
+        fi
+      fi
+    fi
+    if [ -z "$EXITED_PID" ]; then
       sleep .2 9>&- &
       BACKOFF_PID=$!
       wait "$BACKOFF_PID"
       BACKOFF_PID=''
     fi
   done
-  wait "$EXITED_PID" || EXIT_STATUS=$?
-  case "${EXITED_PID:-}" in
-    "$BACKEND_PID") EXITED_SERVICE=FastAPI; count=$backend_restarts ;;
-    "$FRONTEND_PID") EXITED_SERVICE=Next.js; count=$frontend_restarts ;;
-    "$DATABASE_WATCH_PID") service_event "MongoDB recovery monitor exited status=$EXIT_STATUS; recovery exhausted"; exit 1 ;;
-    *) service_event "wait failed status=$EXIT_STATUS"; exit 1 ;;
-  esac
+  if [ "$EXIT_REASON" = backend-readiness ]; then
+    EXITED_SERVICE=FastAPI
+    count=$backend_restarts
+  else
+    wait "$EXITED_PID" || EXIT_STATUS=$?
+    case "${EXITED_PID:-}" in
+      "$BACKEND_PID") EXITED_SERVICE=FastAPI; count=$backend_restarts ;;
+      "$FRONTEND_PID") EXITED_SERVICE=Next.js; count=$frontend_restarts ;;
+      "$DATABASE_WATCH_PID") service_event "MongoDB recovery monitor exited status=$EXIT_STATUS; recovery exhausted"; exit 1 ;;
+      *) service_event "wait failed status=$EXIT_STATUS"; exit 1 ;;
+    esac
+  fi
   service_event "$EXITED_SERVICE exited with status $EXIT_STATUS"
   memory_snapshot exit "$EXITED_SERVICE"
   if [ "$EXIT_STATUS" -eq 0 ]; then EXIT_STATUS=1; fi
@@ -250,6 +286,7 @@ while :; do
     service_event "$EXITED_SERVICE old process group remains; refusing duplicate start"
     exit "$EXIT_STATUS"
   fi
+  if [ "$EXIT_REASON" = backend-readiness ]; then wait "$EXITED_PID" 2>/dev/null || true; fi
   if [ "$count" -ge "$MAX_SERVICE_RESTARTS" ]; then
     service_event "$EXITED_SERVICE restart budget exhausted; stopping remaining services"
     exit "$EXIT_STATUS"

@@ -318,6 +318,8 @@ if ! (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node --input-type=module -e '
 fi
 
 curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8002/openapi.json >/dev/null
+python3 "$CHECKOUT/scripts/backend-readiness-probe.py" \
+  --url http://127.0.0.1:8002/openapi.json --timeout 1
 curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8002/api/credits/packages >"$RUN/backend-packages.json"
 curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:5001/api/credits/packages >"$RUN/proxied-packages.json"
 cmp -s "$RUN/backend-packages.json" "$RUN/proxied-packages.json" || {

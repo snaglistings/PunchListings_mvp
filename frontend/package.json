@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "node scripts/build.mjs",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "bash ../scripts/run-frontend-tests.sh"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

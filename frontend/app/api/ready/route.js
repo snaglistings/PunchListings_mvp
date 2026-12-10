@@ -1,14 +1,33 @@
 import {getDb} from '@/lib/mongodb';
 export const dynamic='force-dynamic';
-export async function GET(){
+export const runtime='nodejs';
+const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
+
+async function databaseStatus(){
  let timer;
  try{
   await Promise.race([
    (async()=>{const database=await getDb();await database.command({ping:1},{maxTimeMS:2000});})(),
-   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('readiness timeout')),6000);})
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('database readiness timeout')),3000);})
   ]);
-  return Response.json({ok:true,status:'ready',database:'available'},{headers:{'Cache-Control':'no-store'}});
- }catch{
-  return Response.json({ok:false,status:'not-ready',database:'unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
- }finally{clearTimeout(timer);}
+  return 'available';
+ }catch{return 'unavailable';}
+ finally{clearTimeout(timer);}
+}
+
+async function backendStatus(){
+ try{
+  const response=await fetch('http://127.0.0.1:8001/openapi.json',{
+   signal:AbortSignal.timeout(2500),cache:'no-store',redirect:'error',
+  });
+  if(!response.ok)return 'unavailable';
+  const body=await response.json();
+  return typeof body?.openapi==='string'?'available':'unavailable';
+ }catch{return 'unavailable';}
+}
+
+export async function GET(){
+ const [database,backend]=await Promise.all([databaseStatus(),backendStatus()]);
+ const ready=database==='available'&&backend==='available';
+ return reply({ok:ready,status:ready?'ready':'not-ready',database,backend},ready?200:503);
 }
