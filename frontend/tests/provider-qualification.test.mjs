@@ -32,17 +32,19 @@ test('PROD-06 Resend qualification enforces designated inbox and refuses unappro
     CONFIRM_RESEND_INBOX_QUALIFICATION: 'true',
     EMAIL_PROVIDER_ENABLED: 'true',
     RESEND_API_KEY: 're_fixture_not_real_123',
-    RESEND_FROM_EMAIL: 'noreply@punchlistings.com',
+    RESEND_FROM_EMAIL: 'PunchListings <notifications@mail.punchlistings.com>',
     QUALIFICATION_DESIGNATED_RECIPIENT: 'qa-inbox@punchlistings.com',
   };
   const res = validateResendInboxQualification(valid);
   assert.equal(res.provider, 'resend');
-  assert.equal(res.senderDomain, 'punchlistings.com');
+  assert.equal(res.senderDomain, 'mail.punchlistings.com');
   assert.equal(res.status, 'preflight-ready');
   assert.doesNotMatch(JSON.stringify(res), /re_fixture_not_real/);
   assert.throws(() => validateResendInboxQualification({ ...valid, CONFIRM_RESEND_INBOX_QUALIFICATION: 'false' }));
   assert.throws(() => validateResendInboxQualification({ ...valid, EMAIL_PROVIDER_ENABLED: 'false' }));
   assert.throws(() => validateResendInboxQualification({ ...valid, RESEND_FROM_EMAIL: 'not-an-email' }));
+  assert.throws(() => validateResendInboxQualification({ ...valid, RESEND_FROM_EMAIL: 'Name <sender@example.test' }));
+  assert.throws(() => validateResendInboxQualification({ ...valid, RESEND_FROM_EMAIL: 'Name <sender@example.test>\r\nBcc:evil@example.test' }));
   assert.throws(() => validateResendInboxQualification({ ...valid, QUALIFICATION_DESIGNATED_RECIPIENT: '' }));
   assert.throws(() => validateResendInboxQualification({ ...valid, RESEND_API_KEY: 'invalid' }));
 });

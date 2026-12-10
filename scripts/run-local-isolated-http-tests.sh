@@ -180,6 +180,27 @@ done
 
 (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node scripts/initialize-isolated-demo.mjs)
 
+(cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node --input-type=module -e '
+  import {MongoClient} from "mongodb";
+  const client = new MongoClient(process.env.MONGO_URL, {serverSelectionTimeoutMS: 1500});
+  try {
+    const uri = new URL(process.env.MONGO_URL);
+    const db = client.db(process.env.DB_NAME);
+    if (uri.hostname !== "127.0.0.1" || uri.port !== "42491" ||
+        uri.pathname !== `/${process.env.DB_NAME}` || db.databaseName !== process.env.DB_NAME) {
+      throw Error("isolated Mongo identity mismatch");
+    }
+    await client.connect();
+    await db.command({ping: 1});
+    if (await db.collection("users").countDocuments() < 1) {
+      throw Error("synthetic demo identity fixtures missing");
+    }
+    console.log(`PASS isolated Mongo identity: 127.0.0.1:42491/${db.databaseName}`);
+  } finally {
+    await client.close().catch(() => {});
+  }
+')
+
 (cd "$CHECKOUT/backend" && exec setsid "${SAFE_ENV[@]}" "$ROOT/.pythonlibs/bin/python3" \
   -m uvicorn server:app --host 127.0.0.1 --port 8002) >"$RUN/backend.log" 2>&1 &
 BACKEND_PID=$!
@@ -201,6 +222,52 @@ if [[ "$ready" != true ]]; then
   tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
   exit 1
 fi
+
+python3 - "$BACKEND_PID" "$DB_NAME" <<'PY'
+import sys
+from pathlib import Path
+
+pid, expected_db = sys.argv[1:]
+proc = Path(f"/proc/{pid}")
+cmdline = proc.joinpath("cmdline").read_bytes().split(b"\0")
+env = dict(
+    item.split(b"=", 1)
+    for item in proc.joinpath("environ").read_bytes().split(b"\0")
+    if b"=" in item
+)
+required = {
+    b"APP_ENV": b"isolated",
+    b"CONFIRM_ISOLATED_STAGING": b"true",
+    b"DB_NAME": expected_db.encode(),
+    b"MONGO_URL": f"mongodb://127.0.0.1:42491/{expected_db}".encode(),
+    b"APP_ORIGIN": b"http://127.0.0.1:5001",
+    b"TWILIO_MODE": b"mock",
+    b"SMS_LIVE_APPROVED": b"false",
+    b"EMAIL_PROVIDER_ENABLED": b"false",
+}
+if any(env.get(key) != value for key, value in required.items()):
+    raise SystemExit("Isolated FastAPI process identity or safe environment mismatch")
+provider_keys = (
+    b"RESEND_API_KEY", b"STRIPE_API_KEY", b"STRIPE_SECRET_KEY",
+    b"STRIPE_WEBHOOK_SECRET", b"TWILIO_AUTH_TOKEN", b"TWILIO_ACCOUNT_SID",
+    b"OPENAI_API_KEY", b"GROQ_API_KEY", b"GOOGLE_AI_API_KEY",
+    b"GOOGLE_PLACES_API_KEY", b"EMERGENT_LLM_KEY", b"VAPID_PRIVATE_KEY",
+)
+if any(env.get(key) for key in provider_keys):
+    raise SystemExit("Provider credential unexpectedly inherited by isolated FastAPI")
+if not any(b"uvicorn" in item for item in cmdline) or b"--port" not in cmdline or b"8002" not in cmdline:
+    raise SystemExit("FastAPI process identity check failed")
+print("PASS isolated FastAPI process identity and provider-disabled environment")
+PY
+
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8002/openapi.json >/dev/null
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8002/api/credits/packages >"$RUN/backend-packages.json"
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:5001/api/credits/packages >"$RUN/proxied-packages.json"
+cmp -s "$RUN/backend-packages.json" "$RUN/proxied-packages.json" || {
+  echo 'Isolated Next.js to FastAPI proxy response did not match backend response' >&2
+  exit 1
+}
+echo 'PASS isolated FastAPI OpenAPI/readiness and Next.js-to-FastAPI proxy checks'
 
 echo "Running four HTTP suites against isolated DB $DB_NAME on loopback port 5001"
 set +e

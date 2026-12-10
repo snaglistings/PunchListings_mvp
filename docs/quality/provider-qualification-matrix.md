@@ -29,7 +29,7 @@ This document specifies the exact configuration, preflight checks, and acceptanc
   - `CONFIRM_RESEND_INBOX_QUALIFICATION=true`
   - `EMAIL_PROVIDER_ENABLED=true`
   - `RESEND_API_KEY=re_*` (restricted sending key)
-  - `RESEND_FROM_EMAIL=<verified sender on approved domain>`
+  - `RESEND_FROM_EMAIL="PunchListings <notifications@mail.punchlistings.com>"` (verify this exact sender and domain in the provider console)
   - `QUALIFICATION_DESIGNATED_RECIPIENT=<owner-approved test inbox>`
   - `EMAIL_WORKER_SCHEDULER_ENABLED=true`, `EMAIL_WORKER_SCHEDULER_QUALIFIED=true`, `EMAIL_SCHEDULER_SECRET` (`>= 32` chars)
 - **Required terminal acceptance matrix (designated test inbox only):**

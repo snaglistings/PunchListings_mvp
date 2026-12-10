@@ -7,6 +7,26 @@
 
 const VALID_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function verifiedSenderDomain(value) {
+  if (typeof value !== 'string' || value.length > 320 || /[\r\n]/.test(value)) return null;
+  let address = value;
+  if (value.includes('<') || value.includes('>')) {
+    const open = value.indexOf('<');
+    const close = value.indexOf('>');
+    if (
+      open <= 0 ||
+      close !== value.length - 1 ||
+      open >= close ||
+      value.indexOf('<', open + 1) !== -1 ||
+      value.indexOf('>', close + 1) !== -1 ||
+      !value.slice(0, open).trim()
+    ) return null;
+    address = value.slice(open + 1, close);
+  }
+  if (!VALID_EMAIL.test(address)) return null;
+  return address.split('@')[1];
+}
+
 export function validateStripeTestQualification(env = process.env) {
   if (env.CONFIRM_STRIPE_TEST_QUALIFICATION !== 'true') {
     throw new Error('Explicit CONFIRM_STRIPE_TEST_QUALIFICATION=true required');
@@ -43,7 +63,8 @@ export function validateResendInboxQualification(env = process.env) {
   if (!key.startsWith('re_') || key.length < 12) {
     throw new Error('Resend qualification requires a restricted Resend API key');
   }
-  if (!VALID_EMAIL.test(from)) {
+  const senderDomain = verifiedSenderDomain(from);
+  if (!senderDomain) {
     throw new Error('Resend qualification requires a valid verified RESEND_FROM_EMAIL');
   }
   if (!VALID_EMAIL.test(recipient)) {
@@ -51,7 +72,7 @@ export function validateResendInboxQualification(env = process.env) {
   }
   return {
     provider: 'resend',
-    senderDomain: from.split('@')[1],
+    senderDomain,
     designatedRecipient: recipient,
     status: 'preflight-ready',
   };
