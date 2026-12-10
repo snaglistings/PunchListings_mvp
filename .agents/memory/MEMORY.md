@@ -13,3 +13,4 @@
 - [Workflow ownership](workflow-ownership.md) — a healthy detached app is not a healthy managed workflow; never fix duplicate starts with an early successful exit.
 - [Legal consent rules](legal-consent-rules.md) — all roles must accept three current policies individually; publication requires renewed acceptance without blocking legal or recovery pages.
 - [Isolated Python runtime](isolated-python-runtime.md) — sanitized offline tests need the project interpreter module entrypoint and its existing uv cache.
+- [Next 16 bundler compatibility](next16-bundler.md) — explicitly select Webpack for Next 16 until the app's Turbopack development path is qualified.

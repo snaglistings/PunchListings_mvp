@@ -245,7 +245,7 @@ done
 (cd "$CHECKOUT/backend" && exec setsid "${SAFE_ENV[@]}" "$ROOT/.pythonlibs/bin/python3" \
   -m uvicorn server:app --host 127.0.0.1 --port 8002) >"$RUN/backend.log" 2>&1 &
 BACKEND_PID=$!
-(cd "$CHECKOUT/frontend" && exec setsid "${SAFE_ENV[@]}" npm run dev -- -H 127.0.0.1 -p 5001) \
+(cd "$CHECKOUT/frontend" && exec setsid "${SAFE_ENV[@]}" npm run dev -- --webpack -H 127.0.0.1 -p 5001) \
   >"$RUN/frontend.log" 2>&1 &
 FRONTEND_PID=$!
 
