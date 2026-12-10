@@ -33,9 +33,18 @@ export function needsPolicySession(path, method = 'GET',guestEnabled=false) {
   return true;
 }
 
-export function policySessionDecision(status) {
+export function policySessionDecision(status, failureCause = 'SESSION_STATUS_INVALID_PAYLOAD') {
   if (!status || typeof status.authenticated !== 'boolean') {
-    return {status: 503, code: 'SESSION_STATUS_UNAVAILABLE', error: 'Session status temporarily unavailable. Please retry.'};
+    const cause = typeof failureCause === 'string' &&
+      /^(?:SESSION_LOOKUP_FAILED|SESSION_ENDPOINT_HTTP_[1-5]\d\d|SESSION_STATUS_INVALID_JSON|SESSION_STATUS_INVALID_PAYLOAD|SESSION_PROBE_TIMEOUT|SESSION_PROBE_NETWORK_FAILURE)$/.test(failureCause)
+      ? failureCause
+      : 'SESSION_STATUS_INVALID_PAYLOAD';
+    return {
+      status: 503,
+      code: 'SESSION_STATUS_UNAVAILABLE',
+      cause,
+      error: 'Session status temporarily unavailable. Please retry.',
+    };
   }
   if (!status.authenticated) {
     return {status: 401, code: 'AUTHENTICATION_REQUIRED', error: 'Sign in to continue.'};

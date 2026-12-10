@@ -37,6 +37,9 @@ test('authentication decisions ignore consent status but reject missing sessions
   for (const status of [null,{}, {authenticated:null}, {authenticated:'true',required:false}]) {
     assert.equal(policySessionDecision(status).status,503);
   }
+  assert.equal(policySessionDecision(null, 'SESSION_PROBE_TIMEOUT').cause, 'SESSION_PROBE_TIMEOUT');
+  assert.equal(policySessionDecision(null, 'SESSION_LOOKUP_FAILED').cause, 'SESSION_LOOKUP_FAILED');
+  assert.equal(policySessionDecision(null, 'untrusted-detail').cause, 'SESSION_STATUS_INVALID_PAYLOAD');
   assert.equal(policySessionDecision({authenticated:true,required:true,role:'admin'}),null);
 });
 

@@ -112,6 +112,15 @@ cleanup() {
   stop_group "$FRONTEND_PID" || status=1
   stop_group "$BACKEND_PID" || status=1
   stop_group "$MONGO_PID" || status=1
+  if [[ "$status" -ne 0 ]]; then
+    echo 'Isolated HTTP run failed; bounded service logs follow:' >&2
+    for log in "$RUN/backend.log" "$RUN/frontend.log" "$RUN/mongod.log"; do
+      if [[ -f "$log" ]]; then
+        echo "--- $(basename "$log") ---" >&2
+        tail -n 80 "$log" >&2 || true
+      fi
+    done
+  fi
   case "$RUN" in
     /tmp/punchlistings-http.*) rm -rf -- "$RUN" ;;
     *) echo 'Refusing to remove unexpected temporary path' >&2; status=1 ;;

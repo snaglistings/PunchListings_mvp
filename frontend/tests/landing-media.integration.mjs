@@ -52,6 +52,9 @@ async function api(path, { cookie, ...options } = {}) {
   const text = await response.text();
   let data;
   try { data = JSON.parse(text); } catch { data = text; }
+  if (response.status === 503 && data?.code === 'SESSION_STATUS_UNAVAILABLE') {
+    console.error(`SESSION_STATUS_UNAVAILABLE: ${data.cause || 'SESSION_STATUS_INVALID_PAYLOAD'} (${options.method || 'GET'} ${path})`);
+  }
   return { response, data };
 }
 

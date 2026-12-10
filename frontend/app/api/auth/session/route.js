@@ -9,5 +9,9 @@ export async function GET(req){
   if(!extractToken(req))return reply({authenticated:false});
   const user=await getSessionUser(req,await db());
   return reply({authenticated:!!user});
- }catch{return reply({error:'Session status temporarily unavailable. Please retry.'},503);}
+ }catch{return reply({
+  code:'SESSION_STATUS_UNAVAILABLE',
+  cause:'SESSION_LOOKUP_FAILED',
+  error:'Session status temporarily unavailable. Please retry.',
+ },503);}
 }

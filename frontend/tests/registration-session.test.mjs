@@ -35,6 +35,11 @@ test('authentication-only status does not read policy content or mutate acceptan
  user={id:'u',acceptedTos:{version:'old'}};res=await route.GET({});assert.deepEqual(await res.json(),{authenticated:true});
  assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(user.acceptedTos.version,'old');
  offline=true;res=await route.GET({});assert.equal(res.status,503);
+ assert.deepEqual(await res.json(),{
+  code:'SESSION_STATUS_UNAVAILABLE',
+  cause:'SESSION_LOOKUP_FAILED',
+  error:'Session status temporarily unavailable. Please retry.',
+ });
 });
 test('root layout no longer mounts a global policy gate; signup keeps individual checkboxes',async()=>{
  const layout=await readFile(new URL('../app/layout.js',import.meta.url),'utf8'),gate=await readFile(new URL('../components/PolicyGate.js',import.meta.url),'utf8'),auth=await readFile(new URL('../components/AuthForm.js',import.meta.url),'utf8');

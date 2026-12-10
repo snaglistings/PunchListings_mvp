@@ -83,9 +83,27 @@ export async function middleware(request) {
           cache: 'no-store',
           signal: AbortSignal.timeout(8000),
         });
-        decision = policySessionDecision(response.ok ? await response.json() : null);
-      } catch {
-        decision = policySessionDecision(null);
+        let sessionStatus;
+        try {
+          sessionStatus = await response.json();
+        } catch {
+          decision = policySessionDecision(null, 'SESSION_STATUS_INVALID_JSON');
+        }
+        if (!decision) {
+          if (!response.ok) {
+            decision = policySessionDecision(
+              null,
+              sessionStatus?.cause || `SESSION_ENDPOINT_HTTP_${response.status}`,
+            );
+          } else {
+            decision = policySessionDecision(sessionStatus);
+          }
+        }
+      } catch (error) {
+        const cause = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+          ? 'SESSION_PROBE_TIMEOUT'
+          : 'SESSION_PROBE_NETWORK_FAILURE';
+        decision = policySessionDecision(null, cause);
       }
       if (decision) {
         const {status, ...body} = decision;
