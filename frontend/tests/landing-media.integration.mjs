@@ -6,15 +6,34 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MongoClient } from 'mongodb';
 import bcrypt from 'bcryptjs';
 
-const base = process.env.REPLIT_DEV_DOMAIN
-  ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-  : 'http://127.0.0.1:5000';
-const client = new MongoClient(process.env.MONGO_URL || 'mongodb://127.0.0.1:27017');
+const dbName = process.env.DB_NAME || '';
+const safeProviderKeys = [
+  'RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
+  'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','GROQ_API_KEY','OPENAI_API_KEY',
+  'EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','PRODUCTION_LANDING_MEDIA_BUCKET_ID',
+];
+if (
+  process.env.APP_ENV !== 'isolated'
+  || process.env.CONFIRM_ISOLATED_STAGING !== 'true'
+  || process.env.APP_ORIGIN !== 'http://127.0.0.1:5001'
+  || !/^policy_staging_[A-Za-z0-9_]+$/.test(dbName)
+  || process.env.MONGO_URL !== `mongodb://127.0.0.1:42491/${dbName}`
+  || process.env.TWILIO_MODE !== 'mock'
+  || process.env.SMS_LIVE_APPROVED !== 'false'
+  || process.env.EMAIL_PROVIDER_ENABLED !== 'false'
+  || process.env.LANDING_MEDIA_STORAGE_MODE !== 'isolated-local'
+  || safeProviderKeys.some(key => process.env[key])
+) {
+  throw new Error('Refusing media acceptance outside the disposable loopback environment');
+}
+const base = process.env.APP_ORIGIN;
+const client = new MongoClient(process.env.MONGO_URL, { serverSelectionTimeoutMS: 3000 });
 const fixtureUsers = [];
 const fixtureMedia = [];
 const results = [];
@@ -23,6 +42,7 @@ let adminCookie;
 let originalSettings;
 let originalOrders = [];
 let settingsTouched = false;
+let artifactDir;
 
 async function api(path, { cookie, ...options } = {}) {
   const response = await fetch(`${base}${path}`, {
@@ -71,7 +91,7 @@ async function upload(files, cookie = adminCookie, replaceId) {
 
 try {
   await client.connect();
-  D = client.db(process.env.DB_NAME || 'punchlistings');
+  D = client.db(dbName);
   originalSettings = await D.collection('landing_page_media_settings').findOne({ id: 'global' });
   originalOrders = await D.collection('landing_page_media').find({}, { projection: { id: 1, displayOrder: 1, updatedAt: 1 } }).toArray();
   adminCookie = await createAccount('admin');
@@ -99,9 +119,8 @@ try {
   results.push('All seven management endpoints denied guests, clients, pros, and moderators; permitted sub-admin read.');
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5E0AAAAASUVORK5CYII=', 'base64');
-  const artifactDir = fileURLToPath(new URL('../../generated-artifacts/media-tests/', import.meta.url));
-  await mkdir(artifactDir, { recursive: true });
-  const clipPath = `${artifactDir}/acceptance-clip.mp4`;
+  artifactDir = await mkdtemp(join(tmpdir(), 'media-acceptance-'));
+  const clipPath = join(artifactDir, 'acceptance-clip.mp4');
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=navy:s=320x180:d=4', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', clipPath]);
   const clip = await readFile(clipPath);
   const bad = await upload([['bad.png', 'image/png', Buffer.from('not an image')]]);
@@ -183,27 +202,34 @@ try {
   assert.equal((await api('/api/landing-media')).data.media.some(item => item.id === image.id), true);
   results.push('Public asset delivery, video ranges, image/video replacement, type protection, and active/inactive access passed.');
 } finally {
-  if (adminCookie) {
-    for (const id of fixtureMedia) {
-      const deleted = await api(`/api/admin/landing-media/${id}`, { method: 'DELETE', cookie: adminCookie });
-      assert.equal(deleted.response.status, 200, `fixture cleanup: ${deleted.data.error || id}`);
-      assert.equal((await fetch(`${base}/api/landing-media/assets/${id}`)).status, 404);
+  try {
+    if (adminCookie) {
+      for (const id of fixtureMedia) {
+        const deleted = await api(`/api/admin/landing-media/${id}`, { method: 'DELETE', cookie: adminCookie });
+        assert.equal(deleted.response.status, 200, `fixture cleanup: ${deleted.data.error || id}`);
+        assert.equal((await fetch(`${base}/api/landing-media/assets/${id}`)).status, 404);
+      }
+    }
+    if (D) {
+      // Only this disposable database is touched; no managed records are eligible.
+      await D.collection('users').deleteMany({ id: { $in: fixtureUsers } });
+      for (const item of originalOrders) {
+        await D.collection('landing_page_media').updateOne({ id: item.id }, {
+          $set: { displayOrder: item.displayOrder, updatedAt: item.updatedAt },
+        });
+      }
+      if (settingsTouched) {
+        if (originalSettings) await D.collection('landing_page_media_settings').replaceOne({ id: 'global' }, originalSettings);
+        else await D.collection('landing_page_media_settings').deleteOne({ id: 'global' });
+      }
+    }
+  } finally {
+    try {
+      if (artifactDir) await rm(artifactDir, { recursive: true, force: true });
+    } finally {
+      await client.close();
     }
   }
-  if (D) {
-    // Only fixtures are removed; existing marketplace records are not reset.
-    await D.collection('users').deleteMany({ id: { $in: fixtureUsers } });
-    for (const item of originalOrders) {
-      await D.collection('landing_page_media').updateOne({ id: item.id }, {
-        $set: { displayOrder: item.displayOrder, updatedAt: item.updatedAt },
-      });
-    }
-    if (settingsTouched) {
-      if (originalSettings) await D.collection('landing_page_media_settings').replaceOne({ id: 'global' }, originalSettings);
-      else await D.collection('landing_page_media_settings').deleteOne({ id: 'global' });
-    }
-  }
-  await client.close();
 }
 results.push('Permanent deletion removed the temporary objects and public access; fixture accounts and settings were cleaned up.');
 console.log(results.map(result => `PASS: ${result}`).join('\n'));

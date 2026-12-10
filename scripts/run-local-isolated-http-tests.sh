@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run the four legacy HTTP suites against an isolated worktree, local MongoDB,
-# and loopback-only application ports without taking over operational staging.
+# Run isolated HTTP, landing-media, and wallet-variance checks against local
+# MongoDB and loopback-only application ports without taking over staging.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,9 +16,15 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
 fi
 TEST_SCOPE=${PUNCHLISTINGS_LOCAL_HTTP_TEST_SCOPE:-all}
 case "$TEST_SCOPE" in
-  all|share-invoice-render) ;;
+  all|share-invoice-render|media-lifecycle) ;;
   *) echo 'Unsupported local isolated HTTP test scope' >&2; exit 1 ;;
 esac
+if [[ "$TEST_SCOPE" == all || "$TEST_SCOPE" == media-lifecycle ]]; then
+  command -v ffmpeg >/dev/null || {
+    echo 'The local media acceptance scope requires an existing ffmpeg binary' >&2
+    exit 1
+  }
+fi
 if [[ ! -x "$MONGOD_BIN" ]]; then
   echo 'An existing local mongod binary is required; no installer will be run' >&2
   exit 1
@@ -52,6 +58,7 @@ PY
 umask 077
 RUN=$(mktemp -d /tmp/punchlistings-http.XXXXXXXX)
 chmod 700 "$RUN"
+MEDIA_TMPDIR=$(mktemp -d "$RUN/punchlistings-staging.XXXXXXXX")
 CHECKOUT="$RUN/source"
 DB_NAME="policy_staging_http_$$"
 MONGO_URL="mongodb://127.0.0.1:42491/$DB_NAME"
@@ -136,7 +143,7 @@ SAFE_ENV=(
   env -i
   "PATH=$SAFE_PATH"
   "HOME=$RUN"
-  "TMPDIR=$RUN"
+  "TMPDIR=$MEDIA_TMPDIR"
   "LANG=C.UTF-8"
   "APP_ENV=isolated"
   "CONFIRM_ISOLATED_STAGING=true"
@@ -328,34 +335,55 @@ cmp -s "$RUN/backend-packages.json" "$RUN/proxied-packages.json" || {
 }
 echo 'PASS isolated FastAPI OpenAPI/readiness and Next.js-to-FastAPI proxy checks'
 
+run_pytest() {
+  local label=$1
+  shift
+  echo "Running $label"
+  set +e
+  (cd "$CHECKOUT" && exec setsid "${SAFE_ENV[@]}" uv run --offline --no-project \
+    --with-requirements "$CHECKOUT/backend/requirements.txt" -- python -m pytest -q \
+    "$@") >"$RUN/pytest.log" 2>&1 &
+  PYTEST_PID=$!
+  wait "$PYTEST_PID"
+  TEST_STATUS=$?
+  set -e
+  tail -n 100 "$RUN/pytest.log"
+  if [[ "$TEST_STATUS" -ne 0 ]]; then
+    echo "Isolated $label exit status: $TEST_STATUS" >&2
+    tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
+    exit "$TEST_STATUS"
+  fi
+  PYTEST_PID=''
+  echo "PASS: $label"
+}
+
 if [[ "$TEST_SCOPE" == share-invoice-render ]]; then
-  echo "Running isolated invoice share-page case against DB $DB_NAME"
-  TEST_TARGETS=(backend/tests/test_session11_send_docs.py::TestSharePages::test_share_invoice_renders)
-else
-  echo "Running four HTTP suites against isolated DB $DB_NAME on loopback port 5001"
-  TEST_TARGETS=(
-    backend/tests/test_auto_match_photos.py
-    backend/tests/test_session9_features.py
-    backend/tests/test_session10_features.py
+  run_pytest 'targeted isolated invoice share-page test' \
+    backend/tests/test_session11_send_docs.py::TestSharePages::test_share_invoice_renders
+elif [[ "$TEST_SCOPE" == all ]]; then
+  NON_HTTP_TARGETS=()
+  for path in "$CHECKOUT"/backend/tests/test_*.py; do
+    case "$(basename "$path")" in
+      test_auto_match_photos.py|test_session9_features.py|test_session10_features.py|test_session11_send_docs.py)
+        continue
+        ;;
+    esac
+    NON_HTTP_TARGETS+=("backend/tests/$(basename "$path")")
+  done
+  run_pytest 'all non-HTTP backend suites on disposable MongoDB' "${NON_HTTP_TARGETS[@]}"
+  run_pytest 'the four isolated HTTP suites on loopback port 5001' \
+    backend/tests/test_auto_match_photos.py \
+    backend/tests/test_session9_features.py \
+    backend/tests/test_session10_features.py \
     backend/tests/test_session11_send_docs.py
-  )
 fi
-set +e
-(cd "$CHECKOUT" && exec setsid "${SAFE_ENV[@]}" uv run --offline --no-project \
-  --with-requirements "$CHECKOUT/backend/requirements.txt" -- python -m pytest -q \
-  "${TEST_TARGETS[@]}") >"$RUN/pytest.log" 2>&1 &
-PYTEST_PID=$!
-wait "$PYTEST_PID"
-TEST_STATUS=$?
-set -e
-tail -n 100 "$RUN/pytest.log"
-if [[ "$TEST_STATUS" -ne 0 ]]; then
-  echo "Isolated HTTP suite exit status: $TEST_STATUS" >&2
-  tail -n 80 "$RUN/backend.log" "$RUN/frontend.log" >&2 || true
-  exit "$TEST_STATUS"
+
+if [[ "$TEST_SCOPE" == all || "$TEST_SCOPE" == media-lifecycle ]]; then
+  echo 'Running authenticated landing-media acceptance with isolated local storage'
+  (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node tests/landing-media.integration.mjs)
 fi
-if [[ "$TEST_SCOPE" == share-invoice-render ]]; then
-  echo 'PASS: targeted isolated invoice share-page test completed; cleanup follows.'
-else
-  echo 'PASS: all four deferred HTTP suites completed against disposable local MongoDB; cleanup follows.'
+if [[ "$TEST_SCOPE" == all ]]; then
+  echo 'Running synthetic wallet variance review against the disposable database'
+  (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node tests/wallet-variance-isolated.mjs)
 fi
+echo 'PASS: authorized isolated checks completed; cleanup follows.'
