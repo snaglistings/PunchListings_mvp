@@ -366,6 +366,57 @@ cmp -s "$RUN/backend-packages.json" "$RUN/proxied-packages.json" || {
 }
 echo 'PASS isolated FastAPI OpenAPI/readiness and Next.js-to-FastAPI proxy checks'
 
+page_status=$(curl --noproxy '*' -sS -D "$RUN/page.headers" -o /dev/null \
+  --max-time 30 -w '%{http_code}' http://127.0.0.1:5001/)
+[[ "$page_status" == 200 ]] || {
+  echo "Isolated page request returned HTTP $page_status" >&2
+  exit 1
+}
+grep -Eiq "^Content-Security-Policy:.*script-src[^;]*nonce-" "$RUN/page.headers" || {
+  echo 'Isolated page response lost its nonce-based CSP' >&2
+  exit 1
+}
+grep -Eiq '^X-Content-Type-Options:[[:space:]]*nosniff' "$RUN/page.headers" || {
+  echo 'Isolated page response lost X-Content-Type-Options' >&2
+  exit 1
+}
+grep -Eiq '^Referrer-Policy:[[:space:]]*strict-origin-when-cross-origin' "$RUN/page.headers" || {
+  echo 'Isolated page response lost Referrer-Policy' >&2
+  exit 1
+}
+grep -Fqi 'Permissions-Policy: camera=(), microphone=(), geolocation=(self)' "$RUN/page.headers" || {
+  echo 'Isolated page response lost Permissions-Policy' >&2
+  exit 1
+}
+grep -Eiq '^X-Frame-Options:[[:space:]]*ALLOWALL' "$RUN/page.headers" || {
+  echo 'Isolated page response lost X-Frame-Options' >&2
+  exit 1
+}
+
+api_status=$(curl --noproxy '*' -sS -D "$RUN/api.headers" -o /dev/null \
+  --max-time 10 -w '%{http_code}' http://127.0.0.1:5001/api/credits/packages)
+[[ "$api_status" == 200 ]] || {
+  echo "Isolated API request returned HTTP $api_status" >&2
+  exit 1
+}
+if grep -Eiq '^Content-Security-Policy:' "$RUN/api.headers"; then
+  echo 'API response unexpectedly received page-only Content-Security-Policy' >&2
+  exit 1
+fi
+grep -Eiq '^X-Content-Type-Options:[[:space:]]*nosniff' "$RUN/api.headers" || {
+  echo 'Isolated API response lost X-Content-Type-Options' >&2
+  exit 1
+}
+grep -Eiq '^Referrer-Policy:[[:space:]]*strict-origin-when-cross-origin' "$RUN/api.headers" || {
+  echo 'Isolated API response lost Referrer-Policy' >&2
+  exit 1
+}
+grep -Fqi 'Access-Control-Allow-Origin: *' "$RUN/api.headers" || {
+  echo 'Isolated API response lost its configured CORS header' >&2
+  exit 1
+}
+echo 'PASS isolated proxy page security headers and API header exclusions'
+
 run_pytest() {
   local label=$1
   shift
