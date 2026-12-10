@@ -78,9 +78,28 @@ cd frontend && node tests/landing-media.integration.mjs
 cd frontend && NODE_ENV=production npm run build
 ```
 
-The integration check uses the running development app, database, and real App Storage.
-It creates temporary role accounts and tiny media fixtures, and removes its own test
-data while restoring settings and existing media order. Do not run it against production.
+The landing-media acceptance check uses isolated local storage and a disposable local
+database. It creates temporary role accounts and tiny media fixtures, and removes its
+own test data while restoring settings and existing media order. Do not run it against
+production.
+
+An additional real Object Storage check is opt-in and must use a dedicated
+non-production bucket. Set `CONFIRM_OBJECT_STORAGE_QUALIFICATION=true` and
+`OBJECT_STORAGE_TEST_BUCKET_ID` in the development environment, then run:
+
+```sh
+cd frontend
+APP_ENV=development \
+CONFIRM_OBJECT_STORAGE_QUALIFICATION=true \
+OBJECT_STORAGE_TEST_BUCKET_ID=your-dedicated-non-production-bucket \
+node tests/landing-media.object-storage.integration.mjs
+```
+
+It refuses production mode and a bucket matching either configured app or production
+media bucket. It tests the real storage adapter, the public asset response and byte
+ranges, replacement cleanup, and deletion. A `finally` block removes both possible
+fixture objects and confirms they are absent. It does not use production media or
+database records.
 
 `frontend/tests/landing-media.browser.mjs` exercises the signed-in manager, upload/edit
 persistence, search, signed-in AI, video playback/pause, reduced motion, mobile, and dark mode.

@@ -18,6 +18,7 @@ SPOTLIGHT_CRON_HOUR = "3"
 
 [userenv.development]
 STRIPE_ENABLE_CASHAPP = "0"
+OBJECT_STORAGE_TEST_BUCKET_ID = "replit-objstore-ee085f66-6107-45b8-9843-9c0afef13f24"
 
 [workflows]
 runButton = "Project"
@@ -54,4 +55,7 @@ externalPort = 3000
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 180000
+
+[objectStorage]
+defaultBucketID = "replit-objstore-ee085f66-6107-45b8-9843-9c0afef13f24"
 

@@ -98,3 +98,31 @@ export function validateObjectStorageQualification(env = process.env) {
     status: 'preflight-ready',
   };
 }
+
+export function validateObjectStorageTestQualification(env = process.env) {
+  if (env.CONFIRM_OBJECT_STORAGE_QUALIFICATION !== 'true') {
+    throw new Error('Explicit CONFIRM_OBJECT_STORAGE_QUALIFICATION=true required');
+  }
+  if (env.APP_ENV !== 'development') {
+    throw new Error('Object Storage test qualification is development-only');
+  }
+  const bucketId = (env.OBJECT_STORAGE_TEST_BUCKET_ID || '').trim();
+  if (!bucketId || bucketId.length < 4 || /\s/.test(bucketId)) {
+    throw new Error('A dedicated OBJECT_STORAGE_TEST_BUCKET_ID is required');
+  }
+  for (const key of ['LANDING_MEDIA_BUCKET_ID', 'PRODUCTION_LANDING_MEDIA_BUCKET_ID']) {
+    const configuredBucket = (env[key] || '').trim();
+    if (configuredBucket && bucketId === configuredBucket) {
+      throw new Error('Object Storage test bucket must be separate from app and production media buckets');
+    }
+  }
+  if (env.LANDING_MEDIA_STORAGE_MODE === 'isolated-local') {
+    throw new Error('Clear LANDING_MEDIA_STORAGE_MODE=isolated-local before bucket qualification');
+  }
+  return {
+    provider: 'replit-object-storage',
+    bucketConfigured: true,
+    mode: 'dedicated-non-production-test',
+    status: 'preflight-ready',
+  };
+}

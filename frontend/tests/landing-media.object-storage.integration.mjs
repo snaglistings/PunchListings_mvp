@@ -1,0 +1,123 @@
+/**
+ * Explicitly approved development-only check against a dedicated non-production
+ * Object Storage bucket. Uses the real landing-media adapter, streams a public
+ * delivery response over loopback, and removes all fixture objects in finally.
+ *
+ * Run from frontend/ with:
+ *   APP_ENV=development \
+ *   CONFIRM_OBJECT_STORAGE_QUALIFICATION=true \
+ *   OBJECT_STORAGE_TEST_BUCKET_ID=<dedicated-test-bucket> \
+ *   node tests/landing-media.object-storage.integration.mjs
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { validateObjectStorageTestQualification } from '../lib/provider-qualification.mjs';
+import { getLandingMediaStorage } from '../lib/landing-media-storage.js';
+import { createLandingMediaAssetResponse } from '../lib/landing-media-delivery.mjs';
+
+validateObjectStorageTestQualification(process.env);
+
+// Select the explicitly approved bucket only inside this short-lived test process.
+process.env.LANDING_MEDIA_BUCKET_ID = process.env.OBJECT_STORAGE_TEST_BUCKET_ID.trim();
+const storage = getLandingMediaStorage();
+const id = randomUUID();
+const originalKey = `landing-page/${id}.png`;
+const replacementKey = `landing-page/${id}-${Date.now()}.png`;
+const originalBytes = Buffer.from('landing-media-object-storage-original-fixture');
+const replacementBytes = Buffer.from('landing-media-object-storage-replacement-fixture');
+const fixtureKeys = [originalKey, replacementKey];
+let deliveredKey = originalKey;
+let deliveredSize = originalBytes.length;
+let server;
+let serverOrigin;
+
+function requireStorageSuccess(result, operation) {
+  assert.equal(result?.ok, true, `Object Storage ${operation} failed`);
+}
+
+async function deliverPublicAsset() {
+  return fetch(`${serverOrigin}/asset`);
+}
+
+try {
+  server = createServer(async (request, response) => {
+    if (request.url !== '/asset' || request.method !== 'GET') {
+      response.writeHead(404).end();
+      return;
+    }
+    const asset = await createLandingMediaAssetResponse({
+      storage,
+      storageKey: deliveredKey,
+      mimeType: 'image/png',
+      sizeBytes: deliveredSize,
+      rangeHeader: request.headers.range || null,
+    });
+    if (!asset) {
+      response.writeHead(404).end();
+      return;
+    }
+    try {
+      const body = Buffer.from(await asset.arrayBuffer());
+      response.writeHead(asset.status, Object.fromEntries(asset.headers.entries()));
+      response.end(body);
+    } catch {
+      if (!response.headersSent) response.writeHead(502);
+      response.end();
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  serverOrigin = `http://127.0.0.1:${address.port}`;
+
+  requireStorageSuccess(await storage.uploadFromBytes(originalKey, originalBytes), 'upload');
+  assert.equal((await storage.exists(originalKey)).value, true, 'uploaded object exists');
+  const originalResponse = await deliverPublicAsset();
+  assert.equal(originalResponse.status, 200, 'public delivery responds successfully');
+  assert.deepEqual(Buffer.from(await originalResponse.arrayBuffer()), originalBytes);
+  assert.equal(originalResponse.headers.get('content-disposition'), 'inline');
+  const originalRange = await fetch(`${serverOrigin}/asset`, { headers: { Range: 'bytes=0-7' } });
+  assert.equal(originalRange.status, 206);
+  assert.deepEqual(Buffer.from(await originalRange.arrayBuffer()), originalBytes.subarray(0, 8));
+  console.log('PASS: test object uploaded and streamed through the public-delivery path.');
+  if (process.argv.includes('--simulate-failure-after-upload')) {
+    throw new Error('Controlled failure after initial upload');
+  }
+
+  requireStorageSuccess(await storage.uploadFromBytes(replacementKey, replacementBytes), 'replacement upload');
+  deliveredKey = replacementKey;
+  deliveredSize = replacementBytes.length;
+  requireStorageSuccess(await storage.delete(originalKey, { ignoreNotFound: true }), 'replacement cleanup');
+  assert.equal((await storage.exists(originalKey)).value, false, 'replaced object is removed');
+  assert.equal((await storage.exists(replacementKey)).value, true, 'replacement object remains');
+  const replacementResponse = await deliverPublicAsset();
+  assert.equal(replacementResponse.status, 200, 'replacement is publicly delivered');
+  assert.deepEqual(Buffer.from(await replacementResponse.arrayBuffer()), replacementBytes);
+  console.log('PASS: replacement delivery succeeded and the previous object was removed.');
+
+  requireStorageSuccess(await storage.delete(replacementKey, { ignoreNotFound: true }), 'deletion');
+  assert.equal((await storage.exists(replacementKey)).value, false, 'deleted object is absent');
+  assert.equal((await deliverPublicAsset()).status, 404, 'deleted object is no longer delivered');
+  console.log('PASS: deletion removed the object and public delivery returned 404.');
+} finally {
+  let cleanupFailed = false;
+  for (const key of fixtureKeys) {
+    try {
+      const deleted = await storage.delete(key, { ignoreNotFound: true });
+      if (!deleted?.ok) cleanupFailed = true;
+      const exists = await storage.exists(key);
+      if (!exists?.ok || exists.value) cleanupFailed = true;
+    } catch {
+      cleanupFailed = true;
+    }
+  }
+  if (server?.listening) {
+    server.close();
+    await once(server, 'close');
+  }
+  if (cleanupFailed) throw new Error('Object Storage fixture cleanup could not be confirmed');
+  console.log('PASS: finally removed all test objects and confirmed they are absent.');
+}

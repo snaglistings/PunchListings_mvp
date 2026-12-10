@@ -4,6 +4,7 @@ import {
   validateStripeTestQualification,
   validateResendInboxQualification,
   validateObjectStorageQualification,
+  validateObjectStorageTestQualification,
 } from '../lib/provider-qualification.mjs';
 
 test('PROD-05 Stripe qualification enforces test-mode key, webhook secret, and refuses live keys', () => {
@@ -70,4 +71,45 @@ test('PROD-07 Object Storage qualification requires explicit bucketId and refuse
   assert.throws(() =>
     validateObjectStorageQualification({ ...valid, LANDING_MEDIA_STORAGE_MODE: 'isolated-local' })
   );
+});
+
+test('Object Storage media test requires explicit development opt-in and a separate bucket', () => {
+  const valid = {
+    APP_ENV: 'development',
+    CONFIRM_OBJECT_STORAGE_QUALIFICATION: 'true',
+    OBJECT_STORAGE_TEST_BUCKET_ID: 'replit-objstore-dedicated-test-bucket',
+    LANDING_MEDIA_BUCKET_ID: 'replit-objstore-app-bucket',
+    PRODUCTION_LANDING_MEDIA_BUCKET_ID: 'replit-objstore-production-bucket',
+  };
+  assert.deepEqual(validateObjectStorageTestQualification(valid), {
+    provider: 'replit-object-storage',
+    bucketConfigured: true,
+    mode: 'dedicated-non-production-test',
+    status: 'preflight-ready',
+  });
+  assert.doesNotMatch(JSON.stringify(validateObjectStorageTestQualification(valid)), /replit-objstore/);
+  assert.throws(() => validateObjectStorageTestQualification({
+    ...valid,
+    CONFIRM_OBJECT_STORAGE_QUALIFICATION: 'false',
+  }), /Explicit CONFIRM_OBJECT_STORAGE_QUALIFICATION/);
+  assert.throws(() => validateObjectStorageTestQualification({
+    ...valid,
+    APP_ENV: 'production',
+  }), /development-only/);
+  assert.throws(() => validateObjectStorageTestQualification({
+    ...valid,
+    OBJECT_STORAGE_TEST_BUCKET_ID: '',
+  }), /dedicated OBJECT_STORAGE_TEST_BUCKET_ID/);
+  assert.throws(() => validateObjectStorageTestQualification({
+    ...valid,
+    OBJECT_STORAGE_TEST_BUCKET_ID: valid.LANDING_MEDIA_BUCKET_ID,
+  }), /separate from app and production/);
+  assert.throws(() => validateObjectStorageTestQualification({
+    ...valid,
+    OBJECT_STORAGE_TEST_BUCKET_ID: valid.PRODUCTION_LANDING_MEDIA_BUCKET_ID,
+  }), /separate from app and production/);
+  assert.throws(() => validateObjectStorageTestQualification({
+    ...valid,
+    LANDING_MEDIA_STORAGE_MODE: 'isolated-local',
+  }), /Clear LANDING_MEDIA_STORAGE_MODE/);
 });
