@@ -393,8 +393,9 @@ grep -Eiq '^X-Frame-Options:[[:space:]]*ALLOWALL' "$RUN/page.headers" || {
   exit 1
 }
 
+# Use a Next-owned API route; external FastAPI rewrites retain backend response headers.
 api_status=$(curl --noproxy '*' -sS -D "$RUN/api.headers" -o /dev/null \
-  --max-time 10 -w '%{http_code}' http://127.0.0.1:5001/api/credits/packages)
+  --max-time 10 -w '%{http_code}' http://127.0.0.1:5001/api/legal)
 [[ "$api_status" == 200 ]] || {
   echo "Isolated API request returned HTTP $api_status" >&2
   exit 1
