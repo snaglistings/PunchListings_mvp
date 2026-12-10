@@ -43,7 +43,9 @@ This document specifies the exact configuration, preflight checks, and acceptanc
 ## PROD-07 — Separate Object Storage Bucket Qualification
 
 - **Preflight validator:** `validateObjectStorageQualification` (`frontend/lib/provider-qualification.mjs`)
-- **Offline regression coverage:** `frontend/tests/staging-media-storage.test.mjs`, `frontend/tests/provider-qualification.test.mjs`, `frontend/tests/database-config.test.mjs`, `frontend/tests/provider-safety.test.mjs`
+- **Offline regression coverage:** `frontend/tests/staging-media-storage.test.mjs`, `frontend/tests/landing-media.integration.mjs`, `frontend/tests/provider-qualification.test.mjs`, `frontend/tests/database-config.test.mjs`, `frontend/tests/provider-safety.test.mjs`
+- **Latest local-only acceptance:** product/test revision `0e701bd9d3b0b7adfb2f165e5ba14d2f4c27c0c3` passed authenticated media CRUD, real image/MP4 uploads, validation, playback/ranges, replacement, access controls, and cleanup against the disposable local app with `LANDING_MEDIA_STORAGE_MODE=isolated-local`.
+- This acceptance used no Object Storage bucket or provider call; the separate-bucket qualification below remains owner-held.
 - **Required controlled configuration:**
   - `CONFIRM_OBJECT_STORAGE_QUALIFICATION=true`
   - `PRODUCTION_LANDING_MEDIA_BUCKET_ID=<separate production bucket ID>` (must differ from `LANDING_MEDIA_BUCKET_ID`)
