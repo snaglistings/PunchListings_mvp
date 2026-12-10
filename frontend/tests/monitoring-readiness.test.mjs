@@ -37,3 +37,13 @@ test('PROD-11 monitoring readiness distinguishes healthy, degraded, and critical
   assert.ok(critical.alerts.some((a) => a.code === 'PAYMENT_RECOVERY_BACKLOG'));
   assert.ok(critical.alerts.some((a) => a.code === 'SUPERVISOR_RESTART_BUDGET_EXHAUSTED'));
 });
+
+test('PROD-11 monitoring readiness fails closed when invoked with missing health signals', () => {
+  const empty = evaluateMonitoringReadiness();
+  assert.equal(empty.status, 'critical');
+  assert.equal(empty.readyForTraffic, false);
+  assert.deepEqual(
+    empty.alerts.map((a) => a.code),
+    ['FRONTEND_UNHEALTHY', 'BACKEND_UNHEALTHY', 'DATABASE_READINESS_FAILED']
+  );
+});

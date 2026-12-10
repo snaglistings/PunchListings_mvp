@@ -21,8 +21,10 @@ test('PROD-05 Stripe qualification enforces test-mode key, webhook secret, and r
   });
   assert.throws(() => validateStripeTestQualification({ ...valid, STRIPE_API_KEY: 'sk_live_refused' }));
   assert.throws(() => validateStripeTestQualification({ ...valid, STRIPE_WEBHOOK_SECRET: 'bad' }));
+  assert.throws(() => validateStripeTestQualification({ ...valid, STRIPE_WEBHOOK_SECRET: 'whsec_short' }));
   assert.throws(() => validateStripeTestQualification({ ...valid, CONFIRM_STRIPE_TEST_QUALIFICATION: 'false' }));
   assert.throws(() => validateStripeTestQualification({ ...valid, STRIPE_ENABLE_CASHAPP: '1' }));
+  assert.doesNotMatch(JSON.stringify(validateStripeTestQualification(valid)), /sk_test_|whsec_/);
 });
 
 test('PROD-06 Resend qualification enforces designated inbox and refuses unapproved configs', () => {
@@ -37,7 +39,10 @@ test('PROD-06 Resend qualification enforces designated inbox and refuses unappro
   assert.equal(res.provider, 'resend');
   assert.equal(res.senderDomain, 'punchlistings.com');
   assert.equal(res.status, 'preflight-ready');
+  assert.doesNotMatch(JSON.stringify(res), /re_fixture_not_real/);
+  assert.throws(() => validateResendInboxQualification({ ...valid, CONFIRM_RESEND_INBOX_QUALIFICATION: 'false' }));
   assert.throws(() => validateResendInboxQualification({ ...valid, EMAIL_PROVIDER_ENABLED: 'false' }));
+  assert.throws(() => validateResendInboxQualification({ ...valid, RESEND_FROM_EMAIL: 'not-an-email' }));
   assert.throws(() => validateResendInboxQualification({ ...valid, QUALIFICATION_DESIGNATED_RECIPIENT: '' }));
   assert.throws(() => validateResendInboxQualification({ ...valid, RESEND_API_KEY: 'invalid' }));
 });
@@ -48,8 +53,12 @@ test('PROD-07 Object Storage qualification requires explicit bucketId and refuse
     PRODUCTION_LANDING_MEDIA_BUCKET_ID: 'replit-objstore-production-test-bucket',
     LANDING_MEDIA_BUCKET_ID: 'replit-objstore-current-bucket',
   };
-  assert.equal(validateObjectStorageQualification(valid).status, 'preflight-ready');
+  const res = validateObjectStorageQualification(valid);
+  assert.equal(res.status, 'preflight-ready');
+  assert.doesNotMatch(JSON.stringify(res), /replit-objstore/);
+  assert.throws(() => validateObjectStorageQualification({ ...valid, CONFIRM_OBJECT_STORAGE_QUALIFICATION: 'false' }));
   assert.throws(() => validateObjectStorageQualification({ ...valid, PRODUCTION_LANDING_MEDIA_BUCKET_ID: '' }));
+  assert.throws(() => validateObjectStorageQualification({ ...valid, PRODUCTION_LANDING_MEDIA_BUCKET_ID: 'bad bucket id' }));
   assert.throws(() =>
     validateObjectStorageQualification({
       ...valid,
