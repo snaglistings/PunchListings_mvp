@@ -255,7 +255,7 @@ done
   }
 ')
 
-(cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node scripts/initialize-isolated-demo.mjs)
+(cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs)
 
 (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node --input-type=module -e '
   import {MongoClient} from "mongodb";

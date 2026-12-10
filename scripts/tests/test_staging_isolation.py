@@ -33,3 +33,8 @@ class StagingIsolationTests(unittest.TestCase):
             call='"${safe[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs'
             self.assertEqual(text.count(call),1)
             self.assertLess(text.index(call),text.index(start))
+
+    def test_local_isolated_http_runner_uses_explicit_module_mode(self):
+        text=(ROOT/"scripts/run-local-isolated-http-tests.sh").read_text()
+        call='"${SAFE_ENV[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs'
+        self.assertEqual(text.count(call),1)
