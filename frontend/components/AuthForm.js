@@ -79,7 +79,10 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/signup';
       const body = mode === 'login' ? { email: form.email, password: form.password, role } : { ...form, role, agreements };
       const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if(mode==='signup'&&res.status===409)await loadPolicies();
+      if(mode==='signup'&&res.status===409){
+        const conflict=await res.clone().json().catch(()=>null);
+        if(conflict?.code==='POLICY_ACCEPTANCE_REQUIRED')await loadPolicies();
+      }
       const data = await readAuthResponse(res);
       localStorage.setItem('pl_user', JSON.stringify(data.user));
       if (data.profile) localStorage.setItem('pl_profile', JSON.stringify(data.profile));

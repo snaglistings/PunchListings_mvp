@@ -114,6 +114,72 @@ try{
  await page.unroute('**/api/auth/signup');
  checks.push('professional signup requires credentials and policies, submits role-specific fields, and stays signed out on server errors');
 
+  let policyRevision=0,staleSignupRequests=0;
+  const stalePolicyVersions={terms:'terms-v1',privacy:'privacy-v1',guidelines:'guidelines-v1'};
+  const currentPolicyVersions={terms:'terms-v2',privacy:'privacy-v2',guidelines:'guidelines-v2'};
+  await page.route('**/api/legal*',async route=>{
+   policyRevision++;
+   const versions=policyRevision===1?stalePolicyVersions:currentPolicyVersions;
+   await route.fulfill({
+    status:200,
+    contentType:'application/json',
+    body:JSON.stringify({policies:Object.entries(versions).map(([slug,version])=>({
+     slug,title:`${slug} ${policyRevision===1?'Previous':'Current'}`,version,content:`${slug} policy ${version}`,
+    }))}),
+   });
+  });
+  const staleSignupPayloads=[];
+  await page.route('**/api/auth/signup',async route=>{
+   staleSignupRequests++;
+   staleSignupPayloads.push(route.request().postDataJSON());
+   await route.fulfill(staleSignupRequests===1
+    ?{status:409,contentType:'application/json',body:JSON.stringify({error:'Review and accept all three current policies before signing up',code:'POLICY_ACCEPTANCE_REQUIRED'})}
+    :{status:409,contentType:'application/json',body:JSON.stringify({error:'email already registered'})});
+  });
+  await page.goto(base+'/pro/signup');
+  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
+  await page.getByTestId('auth-name-input').fill('Browser Test Pro');
+  await page.getByTestId('auth-business-input').fill('Current Policy Services');
+  await page.getByTestId('auth-zip-input').fill('30309');
+  await page.getByTestId('auth-referral-input').fill('PRO-TEST');
+  await page.locator('#auth-email').fill('stale-policy-pro@staging.invalid');
+  await page.locator('#auth-password').fill('staging-password');
+  await acceptPolicies();
+  await page.getByTestId('auth-submit-btn').click();
+  await page.getByText('Review and accept all three current policies before signing up',{exact:true}).waitFor();
+  assert.equal(staleSignupRequests,1);
+  assert.deepEqual(staleSignupPayloads[0].agreements,stalePolicyVersions);
+  assert.equal(policyRevision,2);
+  for(const slug of Object.keys(currentPolicyVersions)){
+   await page.locator('[data-testid="policy-checks"] summary').filter({hasText:`${slug} Current`}).waitFor();
+  }
+  const stalePolicyCheckboxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+  assert.equal(await stalePolicyCheckboxes.count(),3);
+  for(let i=0;i<3;i++)assert.equal(await stalePolicyCheckboxes.nth(i).isChecked(),false);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  assert.equal(await page.getByTestId('auth-name-input').inputValue(),'Browser Test Pro');
+  assert.equal(await page.getByTestId('auth-business-input').inputValue(),'Current Policy Services');
+  assert.equal(await page.getByTestId('auth-zip-input').inputValue(),'30309');
+  assert.equal(await page.getByTestId('auth-referral-input').inputValue(),'PRO-TEST');
+  assert.equal(await page.locator('#auth-email').inputValue(),'stale-policy-pro@staging.invalid');
+  assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
+  await acceptPolicies();
+  await page.getByTestId('auth-submit-btn').click();
+  await page.getByText('email already registered',{exact:true}).waitFor();
+  assert.equal(staleSignupRequests,2);
+  assert.equal(policyRevision,2);
+  assert.deepEqual(staleSignupPayloads[1].agreements,currentPolicyVersions);
+  assert.equal(staleSignupPayloads[1].name,'Browser Test Pro');
+  assert.equal(staleSignupPayloads[1].email,'stale-policy-pro@staging.invalid');
+  assert.equal(staleSignupPayloads[1].businessName,'Current Policy Services');
+  assert.equal(staleSignupPayloads[1].zip,'30309');
+  assert.equal(staleSignupPayloads[1].referralCode,'PRO-TEST');
+  for(let i=0;i<3;i++)assert.equal(await stalePolicyCheckboxes.nth(i).isChecked(),true);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),false);
+  await page.unroute('**/api/legal*');
+  await page.unroute('**/api/auth/signup');
+  checks.push('stale-policy signup reloads current versions, resets consent, retains pro details, and leaves unrelated conflicts unchanged');
+
  let policyRequests=0,allowPolicyRecovery=false;
  await page.route('**/api/legal*',async route=>{
   policyRequests++;
