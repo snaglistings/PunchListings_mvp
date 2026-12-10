@@ -179,13 +179,14 @@ class RuntimeSafetyRegressionTests(unittest.TestCase):
         test_disabled_staging_payment_recovery_never_reads_database_or_calls_provider()
 
 
-def test_managed_startup_failure_logs_only_exception_type(monkeypatch, caplog):
+@pytest.mark.parametrize('app_env', ['staging', 'production'])
+def test_managed_startup_failure_logs_only_exception_type(monkeypatch, caplog, app_env):
     import server
 
     async def fail_readiness():
         raise ValueError('private database host and credentials')
 
-    monkeypatch.setenv('APP_ENV', 'staging')
+    monkeypatch.setenv('APP_ENV', app_env)
     monkeypatch.setattr(server, 'get_verified_mongo', fail_readiness)
     caplog.set_level(logging.ERROR)
 
@@ -197,6 +198,30 @@ def test_managed_startup_failure_logs_only_exception_type(monkeypatch, caplog):
         asyncio.run(run_lifespan())
     assert 'exception_type=ValueError' in caplog.text
     assert 'private database host and credentials' not in caplog.text
+
+
+def test_local_database_initialization_failure_does_not_prevent_lifespan_startup(monkeypatch, caplog):
+    import server
+
+    lifecycle = []
+
+    async def fail_database_initialization():
+        raise ConnectionError('local database is unavailable')
+
+    monkeypatch.setenv('APP_ENV', 'development')
+    monkeypatch.setattr(server, 'get_verified_mongo', fail_database_initialization)
+    monkeypatch.setattr(server, 'configure_runtime_scheduler', lambda *args: None)
+    monkeypatch.setattr(server, 'scheduler', None)
+    caplog.set_level(logging.WARNING)
+
+    async def run_lifespan():
+        async with server.app.router.lifespan_context(server.app):
+            lifecycle.append('started')
+
+    asyncio.run(run_lifespan())
+
+    assert lifecycle == ['started']
+    assert 'Disposable/local database initialization unavailable' in caplog.text
 
 
 def test_app_lifespan_starts_and_shuts_down_scheduler(monkeypatch):
