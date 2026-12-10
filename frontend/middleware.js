@@ -69,7 +69,13 @@ export async function middleware(request) {
       try {
         // A fixed loopback target avoids trusting forwarded Host headers.
         // /api/auth/session is explicitly excluded, so this cannot recurse.
-        const response = await fetch('http://127.0.0.1:5000/api/auth/session', {
+        const sessionOrigin =
+          process.env.APP_ENV === 'isolated' &&
+          process.env.CONFIRM_ISOLATED_STAGING === 'true' &&
+          process.env.APP_ORIGIN === 'http://127.0.0.1:5001'
+            ? 'http://127.0.0.1:5001'
+            : 'http://127.0.0.1:5000';
+        const response = await fetch(`${sessionOrigin}/api/auth/session`, {
           headers: {
             cookie: request.headers.get('cookie') || '',
             authorization: request.headers.get('authorization') || '',

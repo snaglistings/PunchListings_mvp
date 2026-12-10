@@ -18,8 +18,8 @@ if [[ ! -x "$MONGOD_BIN" ]]; then
   echo 'An existing local mongod binary is required; no installer will be run' >&2
   exit 1
 fi
-[[ -x "$ROOT/.pythonlibs/bin/uvicorn" ]] || {
-  echo 'Existing workspace uvicorn dependency is required' >&2
+[[ -x "$ROOT/.pythonlibs/bin/python3" ]] || {
+  echo 'Existing workspace python3 dependency runtime is required' >&2
   exit 1
 }
 [[ -d "$ROOT/frontend/node_modules/next" && -d "$ROOT/frontend/node_modules/mongodb" ]] || {
@@ -121,11 +121,6 @@ for tree in "$CHECKOUT" "$CHECKOUT/frontend" "$CHECKOUT/backend"; do
     }
   done
 done
-# Carry only this run's uncommitted harness safeguards into the detached
-# worktree. The active worktree and all unrelated changes remain untouched.
-cp "$ROOT/backend/staging_runtime_safety.py" "$CHECKOUT/backend/staging_runtime_safety.py"
-cp "$ROOT/backend/tests/conftest.py" "$CHECKOUT/backend/tests/conftest.py"
-cp "$ROOT/backend/tests/test_staging_runtime_safety.py" "$CHECKOUT/backend/tests/test_staging_runtime_safety.py"
 ln -s "$ROOT/frontend/node_modules" "$CHECKOUT/frontend/node_modules"
 mkdir "$RUN/db"
 
@@ -156,7 +151,7 @@ SAFE_ENV=(
   "GROQ_MODE=mock"
   "STRIPE_ENABLE_CASHAPP=0"
   "LANDING_MEDIA_STORAGE_MODE=isolated-local"
-  "UV_CACHE_DIR=/home/runner/.cache/uv"
+  "UV_CACHE_DIR=$ROOT/.cache/uv"
 )
 
 (cd "$RUN" && exec setsid "$MONGOD_BIN" --dbpath "$RUN/db" --bind_ip 127.0.0.1 --port 42491) \
@@ -185,8 +180,8 @@ done
 
 (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" node scripts/initialize-isolated-demo.mjs)
 
-(cd "$CHECKOUT/backend" && exec setsid "${SAFE_ENV[@]}" "$ROOT/.pythonlibs/bin/uvicorn" \
-  server:app --host 127.0.0.1 --port 8002) >"$RUN/backend.log" 2>&1 &
+(cd "$CHECKOUT/backend" && exec setsid "${SAFE_ENV[@]}" "$ROOT/.pythonlibs/bin/python3" \
+  -m uvicorn server:app --host 127.0.0.1 --port 8002) >"$RUN/backend.log" 2>&1 &
 BACKEND_PID=$!
 (cd "$CHECKOUT/frontend" && exec setsid "${SAFE_ENV[@]}" npm run dev -- -H 127.0.0.1 -p 5001) \
   >"$RUN/frontend.log" 2>&1 &
