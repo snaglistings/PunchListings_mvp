@@ -20,6 +20,7 @@ const TITLES = {
 };
 
 const INTERNAL_REDIRECT_BASE = 'https://punchlistings.invalid';
+const POLICY_REQUEST_TIMEOUT_MS = 10_000;
 
 function getSafeInternalRedirect(target) {
   if (typeof target !== 'string' || !target.startsWith('/') || target.startsWith('//')) return null;
@@ -43,17 +44,22 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   const [policyError,setPolicyError]=useState('');
   const [policyLoading,setPolicyLoading]=useState(false);
   async function loadPolicies(){
+    const controller=new AbortController();
+    const timeoutId=setTimeout(()=>controller.abort(),POLICY_REQUEST_TIMEOUT_MS);
     setPolicyLoading(true);
     try{
-      const r=await fetch('/api/legal',{cache:'no-store'}),d=await r.json();
+      const r=await fetch('/api/legal',{cache:'no-store',signal:controller.signal}),d=await r.json();
       if(!r.ok||!Array.isArray(d.policies)||d.policies.length!==3)throw Error();
       setPolicies(d.policies);
       setAgreements({});
       setPolicyError('');
     }catch{
       setPolicies([]);
-      setPolicyError('Policies unavailable. Retry before signing up.');
+      setPolicyError(controller.signal.aborted
+        ? 'Policies took too long to load. Retry before signing up.'
+        : 'Policies unavailable. Retry before signing up.');
     }finally{
+      clearTimeout(timeoutId);
       setPolicyLoading(false);
     }
   }

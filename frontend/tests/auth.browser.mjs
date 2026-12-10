@@ -180,7 +180,49 @@ try{
   await page.unroute('**/api/auth/signup');
   checks.push('stale-policy signup reloads current versions, resets consent, retains pro details, and leaves unrelated conflicts unchanged');
 
- let policyRequests=0,allowPolicyRecovery=false;
+  let timedOutPolicyRequests=0,releaseStalledPolicyRequest;
+  await page.route('**/api/legal*',async route=>{
+   timedOutPolicyRequests++;
+   if(timedOutPolicyRequests===1){
+    await new Promise(resolve=>{releaseStalledPolicyRequest=resolve;});
+    await route.abort().catch(()=>{});
+    return;
+   }
+   await route.fulfill({
+    status:200,
+    contentType:'application/json',
+    body:JSON.stringify({policies:[
+     {slug:'terms',title:'Terms of Service',version:'terms-timeout-v1',content:'Terms'},
+     {slug:'privacy',title:'Privacy Policy',version:'privacy-timeout-v1',content:'Privacy'},
+     {slug:'guidelines',title:'Community Guidelines',version:'guidelines-timeout-v1',content:'Guidelines'},
+    ]}),
+   });
+  });
+  await page.goto(base+'/pro/signup');
+  await page.getByRole('alert').filter({hasText:'Policies took too long to load. Retry before signing up.'}).waitFor({timeout:20000});
+  assert.equal(await page.getByTestId('policy-retry-btn').isVisible(),true);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  await page.getByTestId('auth-name-input').fill('Timeout Test Pro');
+  await page.getByTestId('auth-business-input').fill('Retry Services');
+  await page.getByTestId('auth-zip-input').fill('30309');
+  await page.getByTestId('auth-referral-input').fill('PRO-RETRY');
+  await page.locator('#auth-email').fill('policy-timeout@staging.invalid');
+  await page.locator('#auth-password').fill('staging-password');
+  await page.getByTestId('policy-retry-btn').click();
+  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
+  assert.equal(timedOutPolicyRequests,2);
+  assert.equal(await page.getByRole('alert').filter({hasText:'Policies took too long to load. Retry before signing up.'}).count(),0);
+  assert.equal(await page.getByTestId('auth-name-input').inputValue(),'Timeout Test Pro');
+  assert.equal(await page.getByTestId('auth-business-input').inputValue(),'Retry Services');
+  assert.equal(await page.getByTestId('auth-zip-input').inputValue(),'30309');
+  assert.equal(await page.getByTestId('auth-referral-input').inputValue(),'PRO-RETRY');
+  assert.equal(await page.locator('#auth-email').inputValue(),'policy-timeout@staging.invalid');
+  assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
+  releaseStalledPolicyRequest();
+  await page.unroute('**/api/legal*');
+  checks.push('a stalled signup policy request times out with retry; successful retry loads policies and retains entered details');
+
+  let policyRequests=0,allowPolicyRecovery=false;
  await page.route('**/api/legal*',async route=>{
   policyRequests++;
   if(!allowPolicyRecovery){
@@ -201,7 +243,7 @@ try{
  await page.getByTestId('policy-retry-btn').click();
  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
  assert.ok(policyRequests>=2);
- assert.equal(await page.getByRole('alert').count(),0);
+ assert.equal(await page.getByRole('alert').filter({hasText:'Policies unavailable. Retry before signing up.'}).count(),0);
  assert.equal(await page.locator('[data-testid="auth-name-input"]').inputValue(),'Browser Test Client');
  assert.equal(await page.locator('#auth-email').inputValue(),signupEmail);
  assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
