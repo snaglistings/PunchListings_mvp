@@ -114,11 +114,35 @@ try{
  await page.unroute('**/api/auth/signup');
  checks.push('professional signup requires credentials and policies, submits role-specific fields, and stays signed out on server errors');
 
+ let policyRequests=0,allowPolicyRecovery=false;
+ await page.route('**/api/legal*',async route=>{
+  policyRequests++;
+  if(!allowPolicyRecovery){
+   await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Policies temporarily unavailable. Please retry.'})});
+   return;
+  }
+  await route.continue();
+ });
  await page.goto(base+'/signup');
- await acceptPolicies();
+ await page.getByRole('alert').filter({hasText:'Policies unavailable. Retry before signing up.'}).waitFor();
+ assert.equal(await page.getByTestId('policy-retry-btn').isVisible(),true);
+ assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
  await page.locator('[data-testid="auth-name-input"]').fill('Browser Test Client');
  await page.locator('#auth-email').fill(signupEmail);
  await page.locator('#auth-password').fill('staging-password');
+ await page.locator('#auth-phone').fill('+14045550123');
+ allowPolicyRecovery=true;
+ await page.getByTestId('policy-retry-btn').click();
+ await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
+ assert.ok(policyRequests>=2);
+ assert.equal(await page.getByRole('alert').count(),0);
+ assert.equal(await page.locator('[data-testid="auth-name-input"]').inputValue(),'Browser Test Client');
+ assert.equal(await page.locator('#auth-email').inputValue(),signupEmail);
+ assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
+ assert.equal(await page.locator('#auth-phone').inputValue(),'+14045550123');
+ await page.unroute('**/api/legal*');
+ checks.push('signup policy outage shows a retry path; recovery keeps entered details and loads current policies');
+ await acceptPolicies();
  const submitted=page.waitForResponse(response=>
   response.url().endsWith('/api/auth/signup')&&response.request().method()==='POST',
  );

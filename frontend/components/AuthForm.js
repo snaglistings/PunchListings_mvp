@@ -38,8 +38,25 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   const meta = TITLES[role];
   const Icon = meta.icon;
   const [form, setForm] = useState({ name: '', email: '', password: '', phone: '', zip: '', businessName: '', referralCode: '' });
-  const [policies,setPolicies]=useState([]),[agreements,setAgreements]=useState({}),[policyError,setPolicyError]=useState('');
-  async function loadPolicies(){try{const r=await fetch('/api/legal',{cache:'no-store'}),d=await r.json();if(!r.ok||!Array.isArray(d.policies)||d.policies.length!==3)throw Error();setPolicies(d.policies);setAgreements({});setPolicyError('');}catch{setPolicies([]);setPolicyError('Policies unavailable. Retry before signing up.');}}
+  const [policies,setPolicies]=useState([]);
+  const [agreements,setAgreements]=useState({});
+  const [policyError,setPolicyError]=useState('');
+  const [policyLoading,setPolicyLoading]=useState(false);
+  async function loadPolicies(){
+    setPolicyLoading(true);
+    try{
+      const r=await fetch('/api/legal',{cache:'no-store'}),d=await r.json();
+      if(!r.ok||!Array.isArray(d.policies)||d.policies.length!==3)throw Error();
+      setPolicies(d.policies);
+      setAgreements({});
+      setPolicyError('');
+    }catch{
+      setPolicies([]);
+      setPolicyError('Policies unavailable. Retry before signing up.');
+    }finally{
+      setPolicyLoading(false);
+    }
+  }
   useEffect(()=>{if(mode==='signup')loadPolicies();},[mode]);
   const allAccepted=policies.length===3&&policies.every(p=>agreements[p.slug]===p.version);
   const [loading, setLoading] = useState(false);
@@ -218,7 +235,11 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
                   </Link>
                 </div>
               )}
-              {mode==='signup'&&<div className="space-y-2">{policyError&&<p role="alert">{policyError} <button type="button" className="underline" onClick={loadPolicies}>Retry</button></p>}<PolicyChecks policies={policies} agreements={agreements} onChange={setAgreements} disabled={loading}/></div>}
+              {mode==='signup'&&<div className="space-y-2" aria-busy={policyLoading}>
+                {policyLoading&&<p role="status">Loading current policies…</p>}
+                {policyError&&<p role="alert">{policyError} <button type="button" className="underline" onClick={loadPolicies} disabled={policyLoading} data-testid="policy-retry-btn">{policyLoading?'Retrying…':'Retry'}</button></p>}
+                <PolicyChecks policies={policies} agreements={agreements} onChange={setAgreements} disabled={loading||policyLoading}/>
+              </div>}
               <Button type="submit" disabled={loading||(mode==='signup'&&!allAccepted)} className="w-full btn-primary h-11 font-semibold text-base" data-testid="auth-submit-btn">
                 <Lock className="h-4 w-4 mr-2" />{loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
               </Button>
