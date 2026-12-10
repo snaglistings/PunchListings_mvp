@@ -1,26 +1,63 @@
 /**
- * Explicitly approved development-only check against a dedicated non-production
- * Object Storage bucket. Uses the real landing-media adapter, streams a public
- * delivery response over loopback, and removes all fixture objects in finally.
+ * Explicitly approved development-only checks against a dedicated non-production
+ * Object Storage bucket. The default-discovery mode verifies the Replit sidecar
+ * selects that test bucket without setting LANDING_MEDIA_BUCKET_ID. Both modes
+ * use the real adapter, stream a loopback delivery response, and remove fixtures.
  *
  * Run from frontend/ with:
  *   APP_ENV=development \
  *   CONFIRM_OBJECT_STORAGE_QUALIFICATION=true \
  *   OBJECT_STORAGE_TEST_BUCKET_ID=<dedicated-test-bucket> \
  *   node tests/landing-media.object-storage.integration.mjs
+ *
+ * To test SDK default-bucket discovery, ensure the Replit default bucket is the
+ * dedicated test bucket and a separate production bucket ID is configured, then:
+ *   APP_ENV=development \
+ *   CONFIRM_OBJECT_STORAGE_QUALIFICATION=true \
+ *   OBJECT_STORAGE_TEST_BUCKET_ID=<dedicated-test-bucket> \
+ *   PRODUCTION_LANDING_MEDIA_BUCKET_ID=<separate-production-bucket> \
+ *   node tests/landing-media.object-storage.integration.mjs --default-bucket-discovery
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { validateObjectStorageTestQualification } from '../lib/provider-qualification.mjs';
+import {
+  validateObjectStorageDefaultTestEnvironment,
+  validateObjectStorageDefaultTestQualification,
+  validateObjectStorageTestQualification,
+} from '../lib/provider-qualification.mjs';
 import { getLandingMediaStorage } from '../lib/landing-media-storage.js';
 import { createLandingMediaAssetResponse } from '../lib/landing-media-delivery.mjs';
 
-validateObjectStorageTestQualification(process.env);
+const defaultBucketDiscovery = process.argv.includes('--default-bucket-discovery');
 
-// Select the explicitly approved bucket only inside this short-lived test process.
-process.env.LANDING_MEDIA_BUCKET_ID = process.env.OBJECT_STORAGE_TEST_BUCKET_ID.trim();
+if (defaultBucketDiscovery) {
+  validateObjectStorageDefaultTestEnvironment(process.env);
+  let response;
+  try {
+    response = await fetch('http://127.0.0.1:1106/object-storage/default-bucket');
+  } catch {
+    throw new Error('Replit default-bucket discovery is unavailable; no objects were written');
+  }
+  assert.ok(response.ok, 'Replit default-bucket discovery did not return a successful response');
+  let defaultBucket;
+  try {
+    defaultBucket = await response.json();
+  } catch {
+    throw new Error('Replit default-bucket discovery returned invalid data; no objects were written');
+  }
+  validateObjectStorageDefaultTestQualification(
+    process.env,
+    typeof defaultBucket?.bucketId === 'string' ? defaultBucket.bucketId : null,
+  );
+  console.log('PASS: Replit default-bucket discovery targets the dedicated development test bucket.');
+} else {
+  validateObjectStorageTestQualification(process.env);
+  // Select the explicitly approved bucket only inside this short-lived test process.
+  process.env.LANDING_MEDIA_BUCKET_ID = process.env.OBJECT_STORAGE_TEST_BUCKET_ID.trim();
+}
+
 const storage = getLandingMediaStorage();
 const id = randomUUID();
 const originalKey = `landing-page/${id}.png`;

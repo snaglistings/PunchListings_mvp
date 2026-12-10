@@ -5,6 +5,7 @@ import {
   validateResendInboxQualification,
   validateObjectStorageQualification,
   validateObjectStorageTestQualification,
+  validateObjectStorageDefaultTestQualification,
 } from '../lib/provider-qualification.mjs';
 
 test('PROD-05 Stripe qualification enforces test-mode key, webhook secret, and refuses live keys', () => {
@@ -112,4 +113,55 @@ test('Object Storage media test requires explicit development opt-in and a separ
     ...valid,
     LANDING_MEDIA_STORAGE_MODE: 'isolated-local',
   }), /Clear LANDING_MEDIA_STORAGE_MODE/);
+});
+
+test('default-bucket test requires a development-only, explicitly separated bucket with no app override', () => {
+  const valid = {
+    APP_ENV: 'development',
+    CONFIRM_OBJECT_STORAGE_QUALIFICATION: 'true',
+    OBJECT_STORAGE_TEST_BUCKET_ID: 'dedicated-test-bucket',
+    PRODUCTION_LANDING_MEDIA_BUCKET_ID: 'separate-production-bucket',
+  };
+  assert.deepEqual(validateObjectStorageDefaultTestQualification(valid, 'dedicated-test-bucket'), {
+    provider: 'replit-object-storage',
+    bucketConfigured: true,
+    mode: 'default-bucket-discovery-test',
+    status: 'preflight-ready',
+  });
+  assert.doesNotMatch(
+    JSON.stringify(validateObjectStorageDefaultTestQualification(valid, 'dedicated-test-bucket')),
+    /dedicated-test-bucket|separate-production-bucket/,
+  );
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    {...valid, CONFIRM_OBJECT_STORAGE_QUALIFICATION: 'false'},
+    'dedicated-test-bucket',
+  ), /Explicit CONFIRM_OBJECT_STORAGE_QUALIFICATION/);
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    {...valid, APP_ENV: 'production'},
+    'dedicated-test-bucket',
+  ), /development-only/);
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    {...valid, NODE_ENV: 'production'},
+    'dedicated-test-bucket',
+  ), /not allowed in production/);
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    {...valid, LANDING_MEDIA_BUCKET_ID: 'explicit-app-bucket'},
+    'dedicated-test-bucket',
+  ), /LANDING_MEDIA_BUCKET_ID must be unset/);
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    {...valid, PRODUCTION_LANDING_MEDIA_BUCKET_ID: ''},
+    'dedicated-test-bucket',
+  ), /separate PRODUCTION_LANDING_MEDIA_BUCKET_ID is required/);
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    {...valid, PRODUCTION_LANDING_MEDIA_BUCKET_ID: valid.OBJECT_STORAGE_TEST_BUCKET_ID},
+    'dedicated-test-bucket',
+  ), /separate from app and production/);
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    valid,
+    'different-default-bucket',
+  ), /must match the dedicated Object Storage test bucket/);
+  assert.throws(() => validateObjectStorageDefaultTestQualification(
+    {...valid, LANDING_MEDIA_STORAGE_MODE: 'isolated-local'},
+    'dedicated-test-bucket',
+  ), /Clear LANDING_MEDIA_STORAGE_MODE/);
 });

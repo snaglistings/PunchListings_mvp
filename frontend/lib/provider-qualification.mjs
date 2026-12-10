@@ -126,3 +126,36 @@ export function validateObjectStorageTestQualification(env = process.env) {
     status: 'preflight-ready',
   };
 }
+
+export function validateObjectStorageDefaultTestEnvironment(env = process.env) {
+  const qualification = validateObjectStorageTestQualification(env);
+  const productionBucketId = (env.PRODUCTION_LANDING_MEDIA_BUCKET_ID || '').trim();
+
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Object Storage default-bucket testing is not allowed in production');
+  }
+  if (env.LANDING_MEDIA_BUCKET_ID) {
+    throw new Error('LANDING_MEDIA_BUCKET_ID must be unset to test default bucket discovery');
+  }
+  if (!productionBucketId || productionBucketId.length < 4 || /\s/.test(productionBucketId)) {
+    throw new Error('A separate PRODUCTION_LANDING_MEDIA_BUCKET_ID is required for default-bucket safety');
+  }
+
+  return {
+    ...qualification,
+    mode: 'default-bucket-discovery-test',
+    status: 'environment-ready',
+  };
+}
+
+export function validateObjectStorageDefaultTestQualification(env = process.env, defaultBucketId) {
+  const qualification = validateObjectStorageDefaultTestEnvironment(env);
+  const testBucketId = (env.OBJECT_STORAGE_TEST_BUCKET_ID || '').trim();
+  if (typeof defaultBucketId !== 'string' || defaultBucketId.trim() !== testBucketId) {
+    throw new Error('Replit default bucket must match the dedicated Object Storage test bucket');
+  }
+  return {
+    ...qualification,
+    status: 'preflight-ready',
+  };
+}
