@@ -7,7 +7,8 @@
     "build": "node scripts/build.mjs --webpack",
     "start": "next start",
     "lint": "next lint",
-    "test": "bash ../scripts/run-frontend-tests.sh"
+    "test": "bash ../scripts/run-frontend-tests.sh",
+    "postinstall": "node scripts/patch-storage-uuid.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
