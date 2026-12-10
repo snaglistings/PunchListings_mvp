@@ -36,7 +36,7 @@ This document specifies the exact configuration, preflight checks, and acceptanc
   1. Verification link delivery + destination-bound token validation.
   2. Password recovery email + single-use atomic reset claim.
   3. Guest lead verification email + code confirmation.
-  4. Payment receipt outbox dispatch via `/api/internal/payment-receipt-email-worker`.
+  4. Payment receipt outbox dispatch via `/api/internal/payment-receipt-worker`.
   5. All 8 authenticated `/api/internal/*` email workers returning 200 with redacted provider accepted IDs.
   6. Duplicate-send suppression and uncertain-delivery outbox retention verified with zero secret leakage.
 
