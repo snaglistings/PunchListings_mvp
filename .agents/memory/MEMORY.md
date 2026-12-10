@@ -2,7 +2,7 @@
 - [Classification provider constraints](classify-job-llm-provider.md) — preserve Groq unless deliberately changing providers; confirm live model availability rather than trusting old names.
 - [Lead detail modal](lead-detail-modal.md) — lock/edit/cancel rules for client service request modal; IDOR fix pattern; atomic edit lock via MongoDB filter
 - [emergentintegrations shim](emergentintegrations-shim.md) — proprietary package replaced with openai+stripe shim in backend/emergentintegrations/
-- [MongoDB sparse-bitfield](mongo-deps.md) — mongodb 6.x requires sparse-bitfield as transitive dep; must install explicitly after npm install
+- [MongoDB SASL dependency](mongo-deps.md) — keep sparse-bitfield explicit; it remains required by the qualified MongoDB 7.8 dependency path
 - [Tailwind config required](tailwind-config.md) — missing tailwind.config.js + postcss.config.js caused all Tailwind JIT utilities (especially arbitrary values) to not compile
 - [CSP inline style policy](csp-inline-styles.md) — style-src-attr must use 'unsafe-inline' ALONE; mixing hashes causes unsafe-inline to be silently ignored by browsers
 - [Turbopack compatibility](turbopack-compat.md) — Turbopack (Lightning CSS) enforces strict CSS spec; @import must precede @tailwind; style-src-elem must use 'unsafe-inline' not nonce
