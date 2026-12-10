@@ -160,6 +160,9 @@ git -C "$ROOT" archive --format=tar "$REVISION" | tar -xf - -C "$CHECKOUT"
 cp -- "$ROOT/backend/server.py" "$CHECKOUT/backend/server.py"
 cp -- "$ROOT/backend/tests/test_staging_runtime_safety.py" \
   "$CHECKOUT/backend/tests/test_staging_runtime_safety.py"
+cp -- "$ROOT/pyproject.toml" "$CHECKOUT/pyproject.toml"
+cp -- "$ROOT/uv.lock" "$CHECKOUT/uv.lock"
+cp -- "$ROOT/backend/requirements.txt" "$CHECKOUT/backend/requirements.txt"
 for tree in "$CHECKOUT" "$CHECKOUT/frontend" "$CHECKOUT/backend"; do
   for name in .env .env.local .env.production .env.production.local .env.development .env.development.local; do
     [[ ! -e "$tree/$name" ]] || {
@@ -208,6 +211,13 @@ SAFE_ENV=(
   "UV_CACHE_DIR=$ROOT/.cache/uv"
   "NEXT_TELEMETRY_DISABLED=1"
 )
+
+# Check the explicit support range, lockfile, and dependency artifacts before
+# starting disposable services. Extra interpreter directories are opt-in.
+PYTHON_CHECK_DIRS=${PUNCHLISTINGS_LOCAL_HTTP_PYTHON_PATHS:-"$ROOT/.pythonlibs/bin"}
+"${SAFE_ENV[@]}" "$ROOT/.pythonlibs/bin/python3" "$ROOT/scripts/offline_backend_preflight.py" \
+  --root "$CHECKOUT" --python-paths "$PYTHON_CHECK_DIRS" --uv-bin "$(command -v uv)"
+
 if [[ -n "$FAILURE_INJECTION" ]]; then
   SAFE_ENV+=("PUNCHLISTINGS_LOCAL_HTTP_FAILURE_INJECTION=$FAILURE_INJECTION")
 fi

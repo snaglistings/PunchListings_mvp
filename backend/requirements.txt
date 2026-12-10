@@ -1,3 +1,4 @@
+# Supported Python range: >=3.11,<3.12 (keep in sync with pyproject.toml).
 # FastAPI 0.140.0 is compatible with Starlette 1.x; uv.lock records the resolved pair.
 fastapi==0.140.0
 uvicorn==0.25.0

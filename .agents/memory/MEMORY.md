@@ -12,7 +12,7 @@
 - [App Storage default discovery](app-storage-defaults.md) — a newly configured bucket may need explicit SDK bucket selection even when the project default exists.
 - [Workflow ownership](workflow-ownership.md) — a healthy detached app is not a healthy managed workflow; never fix duplicate starts with an early successful exit.
 - [Legal consent rules](legal-consent-rules.md) — all roles must accept three current policies individually; publication requires renewed acceptance without blocking legal or recovery pages.
-- [Isolated Python runtime](isolated-python-runtime.md) — sanitized offline tests need the project interpreter module entrypoint and its existing uv cache.
+- [Isolated Python runtime](isolated-python-runtime.md) — preserve the project Python symlink and uv cache; shared tool interpreters are separate unless explicitly supported.
 - [Next 16 bundler compatibility](next16-bundler.md) — explicitly select Webpack for Next 16 until the app's Turbopack development path is qualified.
 - [Google storage UUID patch](google-storage-uuid-patch.md) — retain the post-install crypto.randomUUID patch for gaxios and teeny-request until upstream drops UUID 9.
 - [React Day Picker API alignment](react-day-picker-api.md) — keep the shared calendar component and react-day-picker on the same major version.
