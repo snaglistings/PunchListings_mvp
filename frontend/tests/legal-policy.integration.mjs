@@ -183,8 +183,23 @@ try{
   assert.equal(await D.collection('users').countDocuments({email:body.email}),1);
   assert.equal(await D.collection(profileCollection).countDocuments({email:body.email}),1);
   assert.equal(await D.collection(otherProfileCollection).countDocuments({email:body.email}),0);
+  const normalizedEmail=body.email.trim().toLowerCase();
+  const mixedCaseRetry=await api('/api/auth/signup',null,{
+   ...body,email:` \t${body.email.toUpperCase()} \n`
+  });
+  assert.equal(mixedCaseRetry.response.status,409,JSON.stringify(mixedCaseRetry.data));
+  assert.equal(await D.collection('users').countDocuments({email:normalizedEmail}),1,
+   `${role} mixed-case retry must leave exactly one user`);
+  assert.equal(await D.collection(profileCollection).countDocuments({email:normalizedEmail}),1,
+   `${role} mixed-case retry must leave exactly one matching profile`);
+  assert.equal(await D.collection(otherProfileCollection).countDocuments({email:normalizedEmail}),0,
+   `${role} mixed-case retry must not create the other role's profile`);
+  const savedUser=await D.collection('users').findOne({email:normalizedEmail});
+  const savedProfile=await D.collection(profileCollection).findOne({email:normalizedEmail});
+  assert.equal(savedUser.role,role);
+  assert.equal(savedProfile.userId,savedUser.id);
  }
- check('concurrent and repeated client and professional signup attempts return conflicts without duplicate users or profiles');
+ check('concurrent, repeated, and mixed-case client and professional retries return conflicts without duplicate accounts or profiles');
  for(const role of ['client','pro','moderator','subAdmin','admin']){
   const id=randomUUID(),email='legacy-'+randomUUID()+'@example.invalid',password=randomBytes(20).toString('hex');
   await D.collection('users').insertOne({id,email,name:'Legacy '+role,role,password:await bcrypt.hash(password,10),tokenVersion:0,createdAt:new Date(),...(role==='client'?legacyEvidence:{})});
