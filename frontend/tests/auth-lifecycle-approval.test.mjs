@@ -251,6 +251,98 @@ test('signup profile write failures remove incomplete accounts and allow clean r
   }
 });
 
+test('professional signup removes partial welcome credits and keeps welcome email disabled after ledger failure', async () => {
+  const records = new Map();
+  let failLedgerWrite = true;
+  let uuid = 0;
+  let welcomeEmailActivations = 0;
+  const D = {
+    collection(name) {
+      if (!records.has(name)) records.set(name, []);
+      const rows = records.get(name);
+      return {
+        findOne: async (query) => rows.find((row) =>
+          Object.entries(query).every(([key, value]) => row[key] === value)
+        ) || null,
+        insertOne: async (doc) => { rows.push({ ...doc }); return { insertedId: doc.id }; },
+        deleteMany: async (query) => {
+          const remaining = rows.filter((row) =>
+            !Object.entries(query).every(([key, value]) => row[key] === value)
+          );
+          records.set(name, remaining);
+          return { deletedCount: rows.length - remaining.length };
+        },
+        deleteOne: async (query) => {
+          const index = rows.findIndex((row) =>
+            Object.entries(query).every(([key, value]) => row[key] === value)
+          );
+          if (index < 0) return { deletedCount: 0 };
+          rows.splice(index, 1);
+          return { deletedCount: 1 };
+        },
+        updateOne: async (query, update, options) => {
+          let row = rows.find((item) =>
+            Object.entries(query).every(([key, value]) => item[key] === value)
+          );
+          if (!row && options?.upsert) {
+            row = { ...query, ...update.$setOnInsert };
+            rows.push(row);
+          }
+          if (row && update.$set) {
+            Object.assign(row, update.$set);
+            if (name === 'users' && update.$set.welcomeEmailPending) welcomeEmailActivations++;
+          }
+          if (name === 'credits_transactions' && failLedgerWrite) {
+            failLedgerWrite = false;
+            assert.equal(records.get('users')[0].welcomeEmailPending, false);
+            throw new Error('simulated welcome-credit ledger acknowledgement failure');
+          }
+          return { matchedCount: row ? 1 : 0, upsertedCount: row ? 1 : 0 };
+        },
+      };
+    },
+  };
+  const { POST } = await loadModule('../app/api/auth/signup/route.js', {
+    '@/lib/referral-ledger.mjs': { redeemReferral: async () => {} },
+    '@/lib/legal-policies.mjs': {
+      currentPolicies: async () => [{ slug: 'terms', version: 1 }],
+      acceptancePatch: (agreements) => agreements ? { acceptedTermsVersion: 1 } : null,
+      archivePolicies: async () => {},
+    },
+    '@/lib/api-helpers': { db: async () => D, stripPwd: (user) => user },
+    bcryptjs: { default: { hashSync: () => '$2a$10$hashed' } },
+    uuid: { v4: () => `signup-ledger-${++uuid}` },
+    '@/lib/zips': { ZIPS: {}, ATLANTA_CENTER: { lat: 33.75, lng: -84.39 } },
+    '@/lib/jwt': {
+      signAccessToken: () => 'acc',
+      signRefreshToken: () => 'ref',
+      buildAuthCookies: () => [],
+    },
+    'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
+  });
+  const body = {
+    email: 'ledger-retry@staging.invalid',
+    password: 'Password123!',
+    role: 'pro',
+    agreements: { terms: 1 },
+  };
+  const request = () => ({ json: async () => body });
+
+  assert.equal((await POST(request())).status, 500);
+  assert.equal(records.get('users').length, 0);
+  assert.equal(records.get('pro_profiles').length, 0);
+  assert.equal(records.get('credits_transactions').length, 0);
+  assert.equal(welcomeEmailActivations, 0, 'a failed signup must not enqueue a welcome message');
+
+  const retried = await POST(request());
+  assert.equal(retried.status, 200);
+  assert.equal(records.get('users').length, 1);
+  assert.equal(records.get('pro_profiles').length, 1);
+  assert.equal(records.get('credits_transactions').length, 1);
+  assert.equal(records.get('users')[0].welcomeEmailPending, true);
+  assert.equal(welcomeEmailActivations, 1, 'the successful retry must enqueue one welcome message');
+});
+
 test('FUN-01: archivePolicy includes required id field matching policy_versions schema validator', async () => {
   const writes = [];
   const D = {

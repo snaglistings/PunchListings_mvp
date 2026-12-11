@@ -7,12 +7,28 @@ import { ZIPS, ATLANTA_CENTER } from '@/lib/zips';
 import { signAccessToken, signRefreshToken, buildAuthCookies } from '@/lib/jwt';
 import { NextResponse } from 'next/server';
 
-async function removeFailedSignup(D, userId, profileCollection) {
-  const cleanup = await Promise.allSettled([
-    (async () => D.collection(profileCollection).deleteMany({ userId }))(),
-    (async () => D.collection('users').deleteOne({ id: userId }))(),
-  ]);
-  const failures = cleanup.filter((result) => result.status === 'rejected');
+async function removeFailedSignup(D, userId, profileCollection, creditTransactionId) {
+  const cleanupOperations = [
+    () => D.collection(profileCollection).deleteMany({ userId }),
+    ...(creditTransactionId
+      ? [() => D.collection('credits_transactions').deleteOne({ id: creditTransactionId })]
+      : []),
+  ];
+  const failures = [];
+  for (const cleanup of cleanupOperations) {
+    try {
+      await cleanup();
+    } catch {
+      failures.push(true);
+    }
+  }
+  if (!failures.length) {
+    try {
+      await D.collection('users').deleteOne({ id: userId });
+    } catch {
+      failures.push(true);
+    }
+  }
   if (failures.length) {
     console.error('[signup] failed to remove incomplete account', {
       userId,
@@ -111,19 +127,14 @@ export async function POST(req) {
         proInsurances: [], proLicenses: [], proCertificates: [],
         createdAt: new Date()
       };
+      const creditTransactionId = `welcome-bonus:${profile.id}`;
       try {
         await D.collection('pro_profiles').insertOne(profile);
-        await activateWelcomeEmail(D, user);
-      } catch (err) {
-        await removeFailedSignup(D, id, 'pro_profiles');
-        throw err;
-      }
-      try {
         await D.collection('credits_transactions').updateOne(
-          { id: `welcome-bonus:${profile.id}` },
+          { id: creditTransactionId },
           {
             $setOnInsert: {
-              id: `welcome-bonus:${profile.id}`,
+              id: creditTransactionId,
               proId: profile.id,
               userId: id,
               type: 'welcome_bonus',
@@ -136,7 +147,16 @@ export async function POST(req) {
           { upsert: true }
         );
       } catch (e) {
-        if (e?.code !== 11000) throw e;
+        if (e?.code !== 11000) {
+          await removeFailedSignup(D, id, 'pro_profiles', creditTransactionId);
+          throw e;
+        }
+      }
+      try {
+        await activateWelcomeEmail(D, user);
+      } catch (err) {
+        await removeFailedSignup(D, id, 'pro_profiles', creditTransactionId);
+        throw err;
       }
 
       // Shared durable redemption; signup is not rolled back if referral is pending.

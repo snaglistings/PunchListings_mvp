@@ -32,9 +32,10 @@ async function evidence(D,id){
 function signupBody(role,versions){
  return {name:'Isolated registration test',email:'registration-'+randomUUID()+'@example.invalid',password:randomBytes(20).toString('hex'),role,agreements:versions};
 }
-async function simulateProfileFailureAndRetry(role,policies){
+async function simulateSignupFailureAndRetry(role,policies,failureStage='profile'){
  const profileCollection=role==='pro'?'pro_profiles':'client_profiles';
  const records=new Map(),profileFailure={pending:true,welcomeEmailPendingAtFailure:null};
+ let ledgerFailurePending=true,welcomeEmailActivations=0;
  let uuid=0;
  const D={collection(name){
   if(!records.has(name))records.set(name,[]);
@@ -42,7 +43,7 @@ async function simulateProfileFailureAndRetry(role,policies){
   return {
    findOne:async query=>rows.find(row=>Object.entries(query).every(([key,value])=>row[key]===value))||null,
    insertOne:async doc=>{
-    if(name===profileCollection&&profileFailure.pending){
+    if(name===profileCollection&&failureStage==='profile'&&profileFailure.pending){
      rows.push({...doc});profileFailure.pending=false;
      profileFailure.welcomeEmailPendingAtFailure=records.get('users')?.find(user=>user.id===doc.userId)?.welcomeEmailPending;
      throw Error('simulated profile write acknowledgement failure');
@@ -54,7 +55,15 @@ async function simulateProfileFailureAndRetry(role,policies){
    updateOne:async(query,update,options)=>{
     let row=rows.find(item=>Object.entries(query).every(([key,value])=>item[key]===value));
     if(!row&&options?.upsert){row={...query,...update.$setOnInsert};rows.push(row);}
-    if(row&&update.$set)Object.assign(row,update.$set);
+    if(row&&update.$set){
+      Object.assign(row,update.$set);
+      if(name==='users'&&update.$set.welcomeEmailPending)welcomeEmailActivations++;
+    }
+    if(name==='credits_transactions'&&failureStage==='ledger'&&ledgerFailurePending){
+      ledgerFailurePending=false;
+      profileFailure.welcomeEmailPendingAtFailure=records.get('users')?.find(user=>user.id===row?.userId)?.welcomeEmailPending;
+      throw Error('simulated welcome-credit ledger acknowledgement failure');
+    }
     return {matchedCount:row?1:0,upsertedCount:row?1:0};
    },
   };
@@ -86,9 +95,11 @@ async function simulateProfileFailureAndRetry(role,policies){
  const body=signupBody(role,agreements(policies));
  const request=()=>({json:async()=>body});
  const failed=await POST(request());
- assert.equal(failed.status,500,`simulated ${role} profile failure should return an error`);
+ assert.equal(failed.status,500,`simulated ${role} ${failureStage} failure should return an error`);
  assert.equal(profileFailure.welcomeEmailPendingAtFailure,false,
-  `${role} welcome email must not be eligible before profile creation succeeds`);
+  `${role} welcome email must not be eligible before signup completes`);
+ assert.equal(records.get('credits_transactions')?.length||0,0,
+  'a failed signup must not leave a welcome-credit entry');
  assert.equal(records.get('users')?.length||0,0,`${role} profile failure must remove the new user`);
  assert.equal(records.get(profileCollection)?.length||0,0,`${role} profile failure must leave no profile`);
  const retried=await POST(request());
@@ -98,6 +109,7 @@ async function simulateProfileFailureAndRetry(role,policies){
  assert.equal(records.get('users')[0].welcomeEmailPending,true);
  assert.equal(records.get('credits_transactions')?.length||0,role==='pro'?1:0,
   'a retry must create only one professional welcome-credit entry');
+ assert.equal(welcomeEmailActivations,1,'only the successful attempt may queue a welcome message');
 }
 async function rejectedSignup(D,role,versions){
  const body=signupBody(role,versions),r=await api('/api/auth/signup',null,body);
@@ -113,8 +125,9 @@ try{
  await mongo.connect();const D=mongo.db(dbName);
  const initial=(await api('/api/legal')).data.policies;
  assert.equal(initial.length,3);
- for(const role of ['client','pro'])await simulateProfileFailureAndRetry(role,initial);
- check('failed client and professional profile writes remove incomplete accounts and allow a clean retry');
+ for(const role of ['client','pro'])await simulateSignupFailureAndRetry(role,initial);
+ await simulateSignupFailureAndRetry('pro',initial,'ledger');
+ check('failed client and professional profile or welcome-credit writes remove incomplete accounts and allow a clean retry');
  for(const role of ['client','pro']){
   for(const input of [undefined,{}, {terms:true,privacy:true,guidelines:true},agreements(initial.slice(0,2)),{...agreements(initial),terms:'stale'}])await rejectedSignup(D,role,input);
   const r=await api('/api/auth/signup',null,signupBody(role,agreements(initial)));
