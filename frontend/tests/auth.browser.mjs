@@ -329,7 +329,7 @@ try{
   await route.continue();
  });
  await page.goto(base+'/signup');
- await page.getByRole('alert').filter({hasText:'Policies unavailable. Retry before signing up.'}).waitFor();
+ await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).isVisible(),true);
  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
  await page.locator('[data-testid="auth-name-input"]').fill('Browser Test Client');
@@ -340,7 +340,7 @@ try{
  await page.getByTestId('policy-retry-btn').click();
  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
  assert.ok(policyRequests>=2);
- assert.equal(await page.getByRole('alert').filter({hasText:'Policies unavailable. Retry before signing up.'}).count(),0);
+ assert.equal(await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).count(),0);
  assert.equal(await page.locator('[data-testid="auth-name-input"]').inputValue(),'Browser Test Client');
  assert.equal(await page.locator('#auth-email').inputValue(),signupEmail);
  assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
@@ -368,7 +368,7 @@ try{
   await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Signup should remain blocked'})});
  });
  await page.goto(base+'/signup');
- await page.getByRole('alert').filter({hasText:'Policies unavailable. Retry before signing up.'}).waitFor();
+ await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).waitFor();
  assert.equal(incompletePolicyRequests,1);
  assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).isVisible(),true);
  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
@@ -393,6 +393,80 @@ try{
  await page.unroute('**/api/legal*');
  await page.unroute('**/api/auth/signup');
  checks.push('incomplete policy responses keep signup blocked with a retry control; recovery loads all three policies and preserves client details');
+
+ const invalidPolicyCases=[
+  {
+   name:'duplicate policy',
+   policies:[
+    {slug:'terms',title:'Terms of Service',version:'terms-invalid-v1',content:'Terms'},
+    {slug:'privacy',title:'Privacy Policy',version:'privacy-invalid-v1',content:'Privacy'},
+    {slug:'terms',title:'Duplicate Terms',version:'terms-duplicate-v1',content:'Duplicate'},
+   ],
+  },
+  {
+   name:'missing policy',
+   policies:[
+    {slug:'terms',title:'Terms of Service',version:'terms-missing-v1',content:'Terms'},
+    {slug:'privacy',title:'Privacy Policy',version:'privacy-missing-v1',content:'Privacy'},
+   ],
+  },
+  {
+   name:'missing required policy field',
+   policies:[
+    {slug:'terms',title:'Terms of Service',version:'terms-field-v1',content:'Terms'},
+    {slug:'privacy',version:'privacy-field-v1',content:'Privacy'},
+    {slug:'guidelines',title:'Community Guidelines',version:'guidelines-field-v1',content:'Guidelines'},
+   ],
+  },
+  {
+   name:'unusable policy entry',
+   policies:[
+    {slug:'terms',title:'Terms of Service',version:'terms-unusable-v1',content:'Terms'},
+    {slug:'privacy',title:'Privacy Policy',version:42,content:'   '},
+    {slug:'guidelines',title:'Community Guidelines',version:'guidelines-unusable-v1',content:'Guidelines'},
+   ],
+  },
+ ];
+ let invalidSignupRequests=0;
+ await page.route('**/api/auth/signup',async route=>{
+  invalidSignupRequests++;
+  await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Invalid policy data must block signup'})});
+ });
+ for(const [caseIndex,testCase] of invalidPolicyCases.entries()){
+  let casePolicyRequests=0;
+  await page.route('**/api/legal*',async route=>{
+   casePolicyRequests++;
+   const policies=casePolicyRequests===1?testCase.policies:[
+    {slug:'terms',title:'Terms of Service Recovered',version:`terms-recovered-${caseIndex}`,content:'Terms'},
+    {slug:'privacy',title:'Privacy Policy Recovered',version:`privacy-recovered-${caseIndex}`,content:'Privacy'},
+    {slug:'guidelines',title:'Community Guidelines Recovered',version:`guidelines-recovered-${caseIndex}`,content:'Guidelines'},
+   ];
+   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({policies})});
+  });
+  await page.goto(base+'/signup');
+  await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).waitFor();
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  assert.equal(await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').count(),0);
+  assert.equal(await page.getByTestId('policy-retry-btn').isVisible(),true);
+  await page.locator('[data-testid="auth-name-input"]').fill('Invalid Policy Client');
+  await page.locator('#auth-email').fill(`invalid-policy-${caseIndex}@staging.invalid`);
+  await page.locator('#auth-password').fill('staging-password');
+  await page.getByTestId('auth-form-client-signup').evaluate(form=>form.requestSubmit());
+  assert.equal(invalidSignupRequests,0,`${testCase.name} must not submit signup`);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  await page.getByTestId('policy-retry-btn').click();
+  for(const title of ['Terms of Service Recovered','Privacy Policy Recovered','Community Guidelines Recovered']){
+   await page.locator('[data-testid="policy-checks"] summary').filter({hasText:title}).waitFor();
+  }
+  assert.equal(casePolicyRequests,2);
+  assert.equal(await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).count(),0);
+  assert.equal(await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').count(),3);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  assert.equal(await page.locator('[data-testid="auth-name-input"]').inputValue(),'Invalid Policy Client');
+  await page.unroute('**/api/legal*');
+ }
+ await page.unroute('**/api/auth/signup');
+ checks.push('duplicate, missing and unusable policy entries hide consent controls, block signup and offer a working retry');
 
  await page.goto(base+'/signup');
  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();

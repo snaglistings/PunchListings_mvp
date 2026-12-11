@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import {PolicyChecks} from '@/components/PolicyGate';
+import {isValidPolicyList, PolicyChecks} from '@/components/PolicyGate';
 import {readAuthResponse} from '@/lib/auth-response.mjs';
 import { Shield, Briefcase, User, Lock, Gift, Eye, EyeOff } from 'lucide-react';
 
@@ -49,9 +49,13 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
     const controller=new AbortController();
     const timeoutId=setTimeout(()=>controller.abort(),POLICY_REQUEST_TIMEOUT_MS);
     setPolicyLoading(true);
+    setPolicies([]);
+    setAgreements({});
     try{
-      const r=await fetch('/api/legal',{cache:'no-store',signal:controller.signal}),d=await r.json();
-      if(!r.ok||!Array.isArray(d.policies)||d.policies.length!==3)throw Error();
+      const r=await fetch('/api/legal',{cache:'no-store',signal:controller.signal});
+      if(!r.ok)throw Error('Policy request failed');
+      const d=await r.json();
+      if(!isValidPolicyList(d?.policies))throw Error('Policy response was invalid');
       if(requestId!==policyRequestId.current)return;
       setPolicies(d.policies);
       setAgreements({});
@@ -59,16 +63,17 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
     }catch{
       if(requestId!==policyRequestId.current)return;
       setPolicies([]);
+      setAgreements({});
       setPolicyError(controller.signal.aborted
         ? 'Policies took too long to load. Retry before signing up.'
-        : 'Policies unavailable. Retry before signing up.');
+        : 'Policies unavailable or incomplete. Retry before signing up.');
     }finally{
       clearTimeout(timeoutId);
       if(requestId===policyRequestId.current)setPolicyLoading(false);
     }
   }
   useEffect(()=>{if(mode==='signup')loadPolicies();},[mode]);
-  const allAccepted=policies.length===3&&policies.every(p=>agreements[p.slug]===p.version);
+  const allAccepted=isValidPolicyList(policies)&&policies.every(p=>agreements[p.slug]===p.version);
   const [loading, setLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -253,7 +258,7 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
                 {policyError&&<p role="alert">{policyError} <button type="button" className="underline" onClick={loadPolicies} disabled={policyLoading} data-testid="policy-retry-btn">{policyLoading?'Retrying…':'Retry'}</button></p>}
                 <PolicyChecks policies={policies} agreements={agreements} onChange={setAgreements} disabled={loading||policyLoading}/>
               </div>}
-              <Button type="submit" disabled={loading||(mode==='signup'&&!allAccepted)} className="w-full btn-primary h-11 font-semibold text-base" data-testid="auth-submit-btn">
+              <Button type="submit" disabled={loading||(mode==='signup'&&(!allAccepted||policyLoading))} className="w-full btn-primary h-11 font-semibold text-base" data-testid="auth-submit-btn">
                 <Lock className="h-4 w-4 mr-2" />{loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
               </Button>
             </form>
