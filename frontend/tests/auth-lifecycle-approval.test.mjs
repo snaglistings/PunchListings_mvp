@@ -162,6 +162,95 @@ test('FUN-01: signup validates email/password bounds and records welcome_bonus l
   assert.equal(ledgerWrite.opts?.upsert, true);
 });
 
+test('signup profile write failures remove incomplete accounts and allow clean retries', async () => {
+  for (const role of ['client', 'pro']) {
+    const records = new Map();
+    let failProfileWrite = true;
+    let uuid = 0;
+    const profileCollection = role === 'pro' ? 'pro_profiles' : 'client_profiles';
+    const D = {
+      collection(name) {
+        if (!records.has(name)) records.set(name, []);
+        const rows = records.get(name);
+        return {
+          findOne: async (query) => rows.find((row) =>
+            Object.entries(query).every(([key, value]) => row[key] === value)
+          ) || null,
+          insertOne: async (doc) => {
+            rows.push({ ...doc });
+            if (name === profileCollection && failProfileWrite) {
+              failProfileWrite = false;
+              assert.equal(records.get('users')[0].welcomeEmailPending, false);
+              throw new Error('simulated profile write acknowledgement failure');
+            }
+            return { insertedId: doc.id };
+          },
+          deleteMany: async (query) => {
+            const remaining = rows.filter((row) =>
+              !Object.entries(query).every(([key, value]) => row[key] === value)
+            );
+            records.set(name, remaining);
+            return { deletedCount: rows.length - remaining.length };
+          },
+          deleteOne: async (query) => {
+            const index = rows.findIndex((row) =>
+              Object.entries(query).every(([key, value]) => row[key] === value)
+            );
+            if (index < 0) return { deletedCount: 0 };
+            rows.splice(index, 1);
+            return { deletedCount: 1 };
+          },
+          updateOne: async (query, update, options) => {
+            let row = rows.find((item) =>
+              Object.entries(query).every(([key, value]) => item[key] === value)
+            );
+            if (!row && options?.upsert) {
+              row = { ...query, ...update.$setOnInsert };
+              rows.push(row);
+            }
+            if (row && update.$set) Object.assign(row, update.$set);
+            return { matchedCount: row ? 1 : 0, upsertedCount: row ? 1 : 0 };
+          },
+        };
+      },
+    };
+    const { POST } = await loadModule('../app/api/auth/signup/route.js', {
+      '@/lib/referral-ledger.mjs': { redeemReferral: async () => {} },
+      '@/lib/legal-policies.mjs': {
+        currentPolicies: async () => [{ slug: 'terms', version: 1 }],
+        acceptancePatch: (agreements) => agreements ? { acceptedTermsVersion: 1 } : null,
+        archivePolicies: async () => {},
+      },
+      '@/lib/api-helpers': { db: async () => D, stripPwd: (user) => user },
+      bcryptjs: { default: { hashSync: () => '$2a$10$hashed' } },
+      uuid: { v4: () => `signup-retry-${++uuid}` },
+      '@/lib/zips': { ZIPS: {}, ATLANTA_CENTER: { lat: 33.75, lng: -84.39 } },
+      '@/lib/jwt': {
+        signAccessToken: () => 'acc',
+        signRefreshToken: () => 'ref',
+        buildAuthCookies: () => [],
+      },
+      'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
+    });
+    const body = {
+      email: `${role}@staging.invalid`,
+      password: 'Password123!',
+      role,
+      agreements: { terms: 1 },
+    };
+    const request = () => ({ json: async () => body });
+    assert.equal((await POST(request())).status, 500);
+    assert.equal(records.get('users').length, 0);
+    assert.equal(records.get(profileCollection).length, 0);
+    const retried = await POST(request());
+    assert.equal(retried.status, 200);
+    assert.equal(records.get('users').length, 1);
+    assert.equal(records.get(profileCollection).length, 1);
+    assert.equal(records.get('users')[0].welcomeEmailPending, true);
+    assert.equal(records.get('credits_transactions')?.length || 0, role === 'pro' ? 1 : 0);
+  }
+});
+
 test('FUN-01: archivePolicy includes required id field matching policy_versions schema validator', async () => {
   const writes = [];
   const D = {

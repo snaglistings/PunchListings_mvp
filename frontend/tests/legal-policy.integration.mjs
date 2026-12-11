@@ -3,7 +3,8 @@
  */
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
-import {writeFile,mkdir} from 'node:fs/promises';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import vm from 'node:vm';
 import {MongoClient} from 'mongodb';
 import bcrypt from 'bcryptjs';
 import {isolatedTarget} from './isolated-target.mjs';
@@ -31,6 +32,73 @@ async function evidence(D,id){
 function signupBody(role,versions){
  return {name:'Isolated registration test',email:'registration-'+randomUUID()+'@example.invalid',password:randomBytes(20).toString('hex'),role,agreements:versions};
 }
+async function simulateProfileFailureAndRetry(role,policies){
+ const profileCollection=role==='pro'?'pro_profiles':'client_profiles';
+ const records=new Map(),profileFailure={pending:true,welcomeEmailPendingAtFailure:null};
+ let uuid=0;
+ const D={collection(name){
+  if(!records.has(name))records.set(name,[]);
+  const rows=records.get(name);
+  return {
+   findOne:async query=>rows.find(row=>Object.entries(query).every(([key,value])=>row[key]===value))||null,
+   insertOne:async doc=>{
+    if(name===profileCollection&&profileFailure.pending){
+     rows.push({...doc});profileFailure.pending=false;
+     profileFailure.welcomeEmailPendingAtFailure=records.get('users')?.find(user=>user.id===doc.userId)?.welcomeEmailPending;
+     throw Error('simulated profile write acknowledgement failure');
+    }
+    rows.push({...doc});return {insertedId:doc.id};
+   },
+   deleteMany:async query=>{const before=rows.length;records.set(name,rows.filter(row=>!Object.entries(query).every(([key,value])=>row[key]===value)));return {deletedCount:before-records.get(name).length};},
+   deleteOne:async query=>{const index=rows.findIndex(row=>Object.entries(query).every(([key,value])=>row[key]===value));if(index<0)return {deletedCount:0};rows.splice(index,1);return {deletedCount:1};},
+   updateOne:async(query,update,options)=>{
+    let row=rows.find(item=>Object.entries(query).every(([key,value])=>item[key]===value));
+    if(!row&&options?.upsert){row={...query,...update.$setOnInsert};rows.push(row);}
+    if(row&&update.$set)Object.assign(row,update.$set);
+    return {matchedCount:row?1:0,upsertedCount:row?1:0};
+   },
+  };
+ }};
+ const moduleContext=vm.createContext({Date,Response,Buffer,URL,Math,console});
+ const source=await readFile(new URL('../app/api/auth/signup/route.js',import.meta.url),'utf8');
+ const route=new vm.SourceTextModule(source,{context:moduleContext});
+ const dependencies={
+  '@/lib/referral-ledger.mjs':{redeemReferral:async()=>{}},
+  '@/lib/legal-policies.mjs':{
+   currentPolicies:async()=>policies,
+   acceptancePatch:(accepted,current)=>accepted&&current.every(policy=>accepted[policy.slug]===policy.version)?{accepted:true}:null,
+   archivePolicies:async()=>{},
+  },
+  '@/lib/api-helpers':{db:async()=>D,stripPwd:user=>user},
+  bcryptjs:{default:{hashSync:()=>'$2a$10$isolated-test'}},
+  uuid:{v4:()=>`isolated-signup-${++uuid}`},
+  '@/lib/zips':{ZIPS:{},ATLANTA_CENTER:{lat:33.75,lng:-84.39}},
+  '@/lib/jwt':{signAccessToken:()=> 'access',signRefreshToken:()=> 'refresh',buildAuthCookies:()=>[]},
+  'next/server':{NextResponse:{json:(body,init)=>Response.json(body,init)}},
+ };
+ await route.link(specifier=>{
+  const dependency=dependencies[specifier];
+  if(!dependency)throw Error(`Missing isolated signup dependency: ${specifier}`);
+  return new vm.SyntheticModule(Object.keys(dependency),function(){for(const [key,value] of Object.entries(dependency))this.setExport(key,value);},{context:moduleContext});
+ });
+ await route.evaluate();
+ const {POST}=route.namespace;
+ const body=signupBody(role,agreements(policies));
+ const request=()=>({json:async()=>body});
+ const failed=await POST(request());
+ assert.equal(failed.status,500,`simulated ${role} profile failure should return an error`);
+ assert.equal(profileFailure.welcomeEmailPendingAtFailure,false,
+  `${role} welcome email must not be eligible before profile creation succeeds`);
+ assert.equal(records.get('users')?.length||0,0,`${role} profile failure must remove the new user`);
+ assert.equal(records.get(profileCollection)?.length||0,0,`${role} profile failure must leave no profile`);
+ const retried=await POST(request());
+ assert.equal(retried.status,200,`same ${role} signup should succeed on retry`);
+ assert.equal(records.get('users').length,1);
+ assert.equal(records.get(profileCollection).length,1);
+ assert.equal(records.get('users')[0].welcomeEmailPending,true);
+ assert.equal(records.get('credits_transactions')?.length||0,role==='pro'?1:0,
+  'a retry must create only one professional welcome-credit entry');
+}
 async function rejectedSignup(D,role,versions){
  const body=signupBody(role,versions),r=await api('/api/auth/signup',null,body);
  assert.equal(r.response.status,409,JSON.stringify(r.data));
@@ -45,6 +113,8 @@ try{
  await mongo.connect();const D=mongo.db(dbName);
  const initial=(await api('/api/legal')).data.policies;
  assert.equal(initial.length,3);
+ for(const role of ['client','pro'])await simulateProfileFailureAndRetry(role,initial);
+ check('failed client and professional profile writes remove incomplete accounts and allow a clean retry');
  for(const role of ['client','pro']){
   for(const input of [undefined,{}, {terms:true,privacy:true,guidelines:true},agreements(initial.slice(0,2)),{...agreements(initial),terms:'stale'}])await rejectedSignup(D,role,input);
   const r=await api('/api/auth/signup',null,signupBody(role,agreements(initial)));

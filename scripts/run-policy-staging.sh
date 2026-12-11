@@ -83,7 +83,7 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
   auth_browser_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/react19-dashboards.browser.mjs)
   dashboard_browser_status=$?
-  (cd "$ROOT/frontend"; "${safe[@]}" node tests/legal-policy.integration.mjs)
+  (cd "$ROOT/frontend"; "${safe[@]}" node --experimental-vm-modules tests/legal-policy.integration.mjs)
   policy_integration_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
   browser_status=$?

@@ -7,6 +7,28 @@ import { ZIPS, ATLANTA_CENTER } from '@/lib/zips';
 import { signAccessToken, signRefreshToken, buildAuthCookies } from '@/lib/jwt';
 import { NextResponse } from 'next/server';
 
+async function removeFailedSignup(D, userId, profileCollection) {
+  const cleanup = await Promise.allSettled([
+    (async () => D.collection(profileCollection).deleteMany({ userId }))(),
+    (async () => D.collection('users').deleteOne({ id: userId }))(),
+  ]);
+  const failures = cleanup.filter((result) => result.status === 'rejected');
+  if (failures.length) {
+    console.error('[signup] failed to remove incomplete account', {
+      userId,
+      failures: failures.length,
+    });
+  }
+}
+
+async function activateWelcomeEmail(D, user) {
+  await D.collection('users').updateOne(
+    { id: user.id },
+    { $set: { welcomeEmailPending: true } }
+  );
+  user.welcomeEmailPending = true;
+}
+
 export async function POST(req) {
   try {
     const body = await req.json();
@@ -50,7 +72,7 @@ export async function POST(req) {
       policyAcceptanceHistory:policies.map(p=>({slug:p.slug,version:p.version,at:now})),
       createdAt: now,
       welcomeEmailIntent:{version:1,revision:id,at:now,role,destination:normalizedEmail},
-      welcomeEmailPending:true
+      welcomeEmailPending:false
     };
     await D.collection('users').insertOne(user);
     let profile = null;
@@ -80,7 +102,13 @@ export async function POST(req) {
         proInsurances: [], proLicenses: [], proCertificates: [],
         createdAt: new Date()
       };
-      await D.collection('pro_profiles').insertOne(profile);
+      try {
+        await D.collection('pro_profiles').insertOne(profile);
+        await activateWelcomeEmail(D, user);
+      } catch (err) {
+        await removeFailedSignup(D, id, 'pro_profiles');
+        throw err;
+      }
       try {
         await D.collection('credits_transactions').updateOne(
           { id: `welcome-bonus:${profile.id}` },
@@ -118,7 +146,13 @@ export async function POST(req) {
         inspirationImages: [],
         favorites: [], moodboard: []
       };
-      await D.collection('client_profiles').insertOne(profile);
+      try {
+        await D.collection('client_profiles').insertOne(profile);
+        await activateWelcomeEmail(D, user);
+      } catch (err) {
+        await removeFailedSignup(D, id, 'client_profiles');
+        throw err;
+      }
     }
 
     const accessToken = signAccessToken(user);
