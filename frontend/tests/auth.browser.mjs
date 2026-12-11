@@ -315,7 +315,7 @@ try{
  });
  await page.goto(base+'/signup');
  await page.getByRole('alert').filter({hasText:'Policies unavailable. Retry before signing up.'}).waitFor();
- assert.equal(await page.getByTestId('policy-retry-btn').isVisible(),true);
+ assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).isVisible(),true);
  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
  await page.locator('[data-testid="auth-name-input"]').fill('Browser Test Client');
  await page.locator('#auth-email').fill(signupEmail);
@@ -332,6 +332,59 @@ try{
  assert.equal(await page.locator('#auth-phone').inputValue(),'+14045550123');
  await page.unroute('**/api/legal*');
  checks.push('signup policy outage shows a retry path; recovery keeps entered details and loads current policies');
+
+ let incompletePolicyRequests=0,incompleteSignupRequests=0;
+ await page.route('**/api/legal*',async route=>{
+  incompletePolicyRequests++;
+  const policies=incompletePolicyRequests===1
+   ?[
+    {slug:'terms',title:'Terms of Service Current',version:'terms-incomplete-v1',content:'Terms'},
+    {slug:'privacy',title:'Privacy Policy Current',version:'privacy-incomplete-v1',content:'Privacy'},
+   ]
+   :[
+    {slug:'terms',title:'Terms of Service Recovered',version:'terms-recovered-v1',content:'Terms'},
+    {slug:'privacy',title:'Privacy Policy Recovered',version:'privacy-recovered-v1',content:'Privacy'},
+    {slug:'guidelines',title:'Community Guidelines Recovered',version:'guidelines-recovered-v1',content:'Guidelines'},
+   ];
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({policies})});
+ });
+ await page.route('**/api/auth/signup',async route=>{
+  incompleteSignupRequests++;
+  await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Signup should remain blocked'})});
+ });
+ await page.goto(base+'/signup');
+ await page.getByRole('alert').filter({hasText:'Policies unavailable. Retry before signing up.'}).waitFor();
+ assert.equal(incompletePolicyRequests,1);
+ assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).isVisible(),true);
+ assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+ assert.equal(await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').count(),0);
+ await page.locator('[data-testid="auth-name-input"]').fill('Incomplete Policy Client');
+ await page.locator('#auth-email').fill('incomplete-policy@staging.invalid');
+ await page.locator('#auth-password').fill('staging-password');
+ await page.locator('#auth-phone').fill('+14045550124');
+ await page.getByTestId('policy-retry-btn').click();
+ for(const title of ['Terms of Service Recovered','Privacy Policy Recovered','Community Guidelines Recovered']){
+  await page.locator('[data-testid="policy-checks"] summary').filter({hasText:title}).waitFor();
+ }
+ assert.equal(incompletePolicyRequests,2);
+ const recoveredPolicyCheckboxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+ assert.equal(await recoveredPolicyCheckboxes.count(),3);
+ assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+ assert.equal(await page.locator('[data-testid="auth-name-input"]').inputValue(),'Incomplete Policy Client');
+ assert.equal(await page.locator('#auth-email').inputValue(),'incomplete-policy@staging.invalid');
+ assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
+ assert.equal(await page.locator('#auth-phone').inputValue(),'+14045550124');
+ assert.equal(incompleteSignupRequests,0);
+ await page.unroute('**/api/legal*');
+ await page.unroute('**/api/auth/signup');
+ checks.push('incomplete policy responses keep signup blocked with a retry control; recovery loads all three policies and preserves client details');
+
+ await page.goto(base+'/signup');
+ await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
+ await page.locator('[data-testid="auth-name-input"]').fill('Browser Test Client');
+ await page.locator('#auth-email').fill(signupEmail);
+ await page.locator('#auth-password').fill('staging-password');
+ await page.locator('#auth-phone').fill('+14045550123');
  await acceptPolicies();
  const submitted=page.waitForResponse(response=>
   response.url().endsWith('/api/auth/signup')&&response.request().method()==='POST',
