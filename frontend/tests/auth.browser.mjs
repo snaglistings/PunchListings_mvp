@@ -50,11 +50,23 @@ async function acceptPolicies(){
  await checkboxes.nth(2).waitFor();
  assert.equal(await checkboxes.count(),3);
  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+ await page.locator('#auth-password').focus();
  for(let i=0;i<3;i++){
-  await checkboxes.nth(i).check();
+  const controls=[
+   page.locator('[data-testid="policy-checks"] summary').nth(i),
+   page.locator('[data-testid="policy-checks"] a').nth(i),
+   checkboxes.nth(i),
+  ];
+  for(const control of controls){
+   await page.keyboard.press('Tab');
+   assert.equal(await control.evaluate(element=>document.activeElement===element),true);
+  }
+  await page.keyboard.press('Space');
   assert.equal(await checkboxes.nth(i).isChecked(),true);
   assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),i<2);
  }
+ await page.keyboard.press('Tab');
+ assert.equal(await page.getByTestId('auth-submit-btn').evaluate(element=>document.activeElement===element),true);
  return checkboxes;
 }
 
@@ -392,7 +404,7 @@ try{
  const submitted=page.waitForResponse(response=>
   response.url().endsWith('/api/auth/signup')&&response.request().method()==='POST',
  );
- await page.getByTestId('auth-submit-btn').click();
+ await page.keyboard.press('Enter');
  const signupResponse=await submitted;
  assert.equal(signupResponse.status(),200);
  const signupResult=await signupResponse.json();
