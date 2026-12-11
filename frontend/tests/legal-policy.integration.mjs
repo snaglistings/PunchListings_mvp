@@ -35,6 +35,7 @@ function signupBody(role,versions){
 async function simulateSignupFailureAndRetry(role,policies,failureStage='profile'){
  const profileCollection=role==='pro'?'pro_profiles':'client_profiles';
  const records=new Map(),profileFailure={pending:true,welcomeEmailPendingAtFailure:null};
+ const cleanupFailure={pending:true};
  let ledgerFailurePending=true,welcomeEmailActivations=0;
  let uuid=0;
  const D={collection(name){
@@ -43,15 +44,25 @@ async function simulateSignupFailureAndRetry(role,policies,failureStage='profile
   return {
    findOne:async query=>rows.find(row=>Object.entries(query).every(([key,value])=>row[key]===value))||null,
    insertOne:async doc=>{
-    if(name===profileCollection&&failureStage==='profile'&&profileFailure.pending){
+    if(name===profileCollection&&['profile','cleanup_profile','cleanup_user'].includes(failureStage)&&profileFailure.pending){
      rows.push({...doc});profileFailure.pending=false;
      profileFailure.welcomeEmailPendingAtFailure=records.get('users')?.find(user=>user.id===doc.userId)?.welcomeEmailPending;
      throw Error('simulated profile write acknowledgement failure');
     }
     rows.push({...doc});return {insertedId:doc.id};
    },
-   deleteMany:async query=>{const before=rows.length;records.set(name,rows.filter(row=>!Object.entries(query).every(([key,value])=>row[key]===value)));return {deletedCount:before-records.get(name).length};},
-   deleteOne:async query=>{const index=rows.findIndex(row=>Object.entries(query).every(([key,value])=>row[key]===value));if(index<0)return {deletedCount:0};rows.splice(index,1);return {deletedCount:1};},
+   deleteMany:async query=>{
+    if(name===profileCollection&&failureStage==='cleanup_profile'&&cleanupFailure.pending){
+     cleanupFailure.pending=false;throw Error('simulated profile cleanup failure');
+    }
+    const before=rows.length;records.set(name,rows.filter(row=>!Object.entries(query).every(([key,value])=>row[key]===value)));return {deletedCount:before-records.get(name).length};
+   },
+   deleteOne:async query=>{
+    if(name==='users'&&failureStage==='cleanup_user'&&cleanupFailure.pending){
+     cleanupFailure.pending=false;throw Error('simulated user cleanup failure');
+    }
+    const index=rows.findIndex(row=>Object.entries(query).every(([key,value])=>row[key]===value));if(index<0)return {deletedCount:0};rows.splice(index,1);return {deletedCount:1};
+   },
    updateOne:async(query,update,options)=>{
     let row=rows.find(item=>Object.entries(query).every(([key,value])=>item[key]===value));
     if(!row&&options?.upsert){row={...query,...update.$setOnInsert};rows.push(row);}
@@ -100,13 +111,22 @@ async function simulateSignupFailureAndRetry(role,policies,failureStage='profile
   `${role} welcome email must not be eligible before signup completes`);
  assert.equal(records.get('credits_transactions')?.length||0,0,
   'a failed signup must not leave a welcome-credit entry');
- assert.equal(records.get('users')?.length||0,0,`${role} profile failure must remove the new user`);
- assert.equal(records.get(profileCollection)?.length||0,0,`${role} profile failure must leave no profile`);
+ if(failureStage==='cleanup_profile'||failureStage==='cleanup_user'){
+  assert.equal(records.get('users')?.length||0,1,`${role} failed cleanup must retain the user for retry recovery`);
+  const cleanup=records.get('signup_cleanup')?.[0];
+  assert.ok(cleanup,`${role} failed cleanup must be recorded`);
+  assert.equal(cleanup.pending[failureStage==='cleanup_profile'?'profile':'user'],true);
+ }else{
+  assert.equal(records.get('users')?.length||0,0,`${role} profile failure must remove the new user`);
+  assert.equal(records.get(profileCollection)?.length||0,0,`${role} profile failure must leave no profile`);
+ }
  const retried=await POST(request());
  assert.equal(retried.status,200,`same ${role} signup should succeed on retry`);
  assert.equal(records.get('users').length,1);
  assert.equal(records.get(profileCollection).length,1);
  assert.equal(records.get('users')[0].welcomeEmailPending,true);
+ assert.equal(records.get('signup_cleanup')?.length||0,0,
+  'successful retry should remove the completed cleanup journal');
  assert.equal(records.get('credits_transactions')?.length||0,role==='pro'?1:0,
   'a retry must create only one professional welcome-credit entry');
  assert.equal(welcomeEmailActivations,1,'only the successful attempt may queue a welcome message');
@@ -127,7 +147,8 @@ try{
  assert.equal(initial.length,3);
  for(const role of ['client','pro'])await simulateSignupFailureAndRetry(role,initial);
  await simulateSignupFailureAndRetry('pro',initial,'ledger');
- check('failed client and professional profile or welcome-credit writes remove incomplete accounts and allow a clean retry');
+ for(const failure of ['cleanup_profile','cleanup_user'])await simulateSignupFailureAndRetry('client',initial,failure);
+ check('profile, welcome-credit, and independent cleanup failures remain recoverable and allow a clean retry');
  for(const role of ['client','pro']){
   for(const input of [undefined,{}, {terms:true,privacy:true,guidelines:true},agreements(initial.slice(0,2)),{...agreements(initial),terms:'stale'}])await rejectedSignup(D,role,input);
   const r=await api('/api/auth/signup',null,signupBody(role,agreements(initial)));

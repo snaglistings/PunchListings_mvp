@@ -96,7 +96,7 @@ test('production runtime requires exact manifest and completed non-synthetic rea
 });
 test('candidate staging manifest identity is independently reproducible',()=>{
  const c={mode:'staging',name:'punchlistings_staging',host:'pl-staging-01.ygcv3mk.mongodb.net',instance:'pl-staging-01-v1'};
- assert.equal(expectedManifestHash(c),'765784a67bbe0800d5dd432e3c15eff761e247805d4e5caeab4e9125ee1cda5c');
+ assert.equal(expectedManifestHash(c),'e064669d87e601e118bb1f6dc733c8c0f13e8ee7bef0dbd54941448f47e4a985');
 });
 test('frontend staging config refuses each configured live provider credential',()=>{
  const base=cases[0].env;

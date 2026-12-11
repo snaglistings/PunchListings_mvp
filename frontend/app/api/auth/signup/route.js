@@ -7,33 +7,105 @@ import { ZIPS, ATLANTA_CENTER } from '@/lib/zips';
 import { signAccessToken, signRefreshToken, buildAuthCookies } from '@/lib/jwt';
 import { NextResponse } from 'next/server';
 
-async function removeFailedSignup(D, userId, profileCollection, creditTransactionId) {
-  const cleanupOperations = [
-    () => D.collection(profileCollection).deleteMany({ userId }),
-    ...(creditTransactionId
-      ? [() => D.collection('credits_transactions').deleteOne({ id: creditTransactionId })]
-      : []),
-  ];
+async function saveSignupCleanup(D, cleanup) {
+  try {
+    await D.collection('signup_cleanup').updateOne(
+      { id: cleanup.id },
+      { $set: cleanup },
+      { upsert: true }
+    );
+    return true;
+  } catch {
+    console.error('[signup] failed to record incomplete account cleanup', {
+      userId: cleanup.userId,
+    });
+    return false;
+  }
+}
+
+async function removeFailedSignup(D, userId, profileCollection, creditTransactionId, email) {
+  const cleanup = {
+    id: `signup-cleanup:${userId}`,
+    userId,
+    email,
+    profileCollection,
+    creditTransactionId: creditTransactionId || null,
+    status: 'pending',
+    pending: { profile: true, creditTransaction: Boolean(creditTransactionId), user: true },
+    failures: [],
+    updatedAt: new Date(),
+  };
+  await saveSignupCleanup(D, cleanup);
+
   const failures = [];
-  for (const cleanup of cleanupOperations) {
+  try {
+    await D.collection(profileCollection).deleteMany({ userId });
+    cleanup.pending.profile = false;
+  } catch {
+    failures.push('profile');
+  }
+  if (creditTransactionId) {
     try {
-      await cleanup();
+      await D.collection('credits_transactions').deleteOne({ id: creditTransactionId });
+      cleanup.pending.creditTransaction = false;
     } catch {
-      failures.push(true);
+      failures.push('creditTransaction');
     }
   }
-  if (!failures.length) {
+  if (!cleanup.pending.profile && !cleanup.pending.creditTransaction) {
     try {
       await D.collection('users').deleteOne({ id: userId });
+      cleanup.pending.user = false;
     } catch {
-      failures.push(true);
+      failures.push('user');
     }
   }
-  if (failures.length) {
-    console.error('[signup] failed to remove incomplete account', {
-      userId,
-      failures: failures.length,
+
+  cleanup.failures = failures;
+  cleanup.updatedAt = new Date();
+  if (Object.values(cleanup.pending).every((pending) => !pending)) {
+    try {
+      await D.collection('signup_cleanup').deleteOne({ id: cleanup.id });
+      return;
+    } catch {
+      // Keep the journal so a later signup attempt can safely repeat the deletes.
+      failures.push('journal');
+      cleanup.failures = failures;
+    }
+  }
+  await saveSignupCleanup(D, cleanup);
+  console.error('[signup] failed to remove incomplete account', {
+    userId,
+    failures: failures.length,
+  });
+}
+
+async function recoverFailedSignup(D, user) {
+  try {
+    const cleanup = await D.collection('signup_cleanup').findOne({
+      userId: user.id,
+      status: 'pending',
     });
+    if (!cleanup) return false;
+    if (!['client_profiles', 'pro_profiles'].includes(cleanup.profileCollection)) {
+      console.error('[signup] invalid incomplete account cleanup record', { userId: user.id });
+      return false;
+    }
+    await removeFailedSignup(
+      D,
+      user.id,
+      cleanup.profileCollection,
+      cleanup.creditTransactionId || null,
+      cleanup.email
+    );
+    return !(await D.collection('signup_cleanup').findOne({
+      userId: user.id,
+      status: 'pending',
+    }));
+  } catch {
+    // A recovery attempt must not turn a duplicate signup into a different error.
+    console.error('[signup] could not retry incomplete account cleanup', { userId: user.id });
+    return false;
   }
 }
 
@@ -66,7 +138,10 @@ export async function POST(req) {
     const acceptance=acceptancePatch(body.agreements,policies);
     if(!acceptance)return NextResponse.json({error:'Review and accept all three current policies before signing up',code:'POLICY_ACCEPTANCE_REQUIRED'},{status:409});
     await archivePolicies(D,policies);
-    const exists = await D.collection('users').findOne({ email: normalizedEmail });
+    let exists = await D.collection('users').findOne({ email: normalizedEmail });
+    if (exists && await recoverFailedSignup(D, exists)) {
+      exists = await D.collection('users').findOne({ email: normalizedEmail });
+    }
     if (exists) return NextResponse.json({ error: 'email already registered' }, { status: 409 });
 
     // Resolve display name: prefer firstName+lastName, fall back to name or email
@@ -148,14 +223,14 @@ export async function POST(req) {
         );
       } catch (e) {
         if (e?.code !== 11000) {
-          await removeFailedSignup(D, id, 'pro_profiles', creditTransactionId);
+          await removeFailedSignup(D, id, 'pro_profiles', creditTransactionId, normalizedEmail);
           throw e;
         }
       }
       try {
         await activateWelcomeEmail(D, user);
       } catch (err) {
-        await removeFailedSignup(D, id, 'pro_profiles', creditTransactionId);
+        await removeFailedSignup(D, id, 'pro_profiles', creditTransactionId, normalizedEmail);
         throw err;
       }
 
@@ -179,7 +254,7 @@ export async function POST(req) {
         await D.collection('client_profiles').insertOne(profile);
         await activateWelcomeEmail(D, user);
       } catch (err) {
-        await removeFailedSignup(D, id, 'client_profiles');
+        await removeFailedSignup(D, id, 'client_profiles', null, normalizedEmail);
         throw err;
       }
     }

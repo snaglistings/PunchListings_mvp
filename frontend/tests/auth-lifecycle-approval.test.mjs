@@ -251,6 +251,110 @@ test('signup profile write failures remove incomplete accounts and allow clean r
   }
 });
 
+test('signup journals profile and user cleanup failures and retries them before allowing signup', async () => {
+  for (const failedCleanup of ['profile', 'user']) {
+    const records = new Map();
+    let failProfileWrite = true;
+    let failCleanupOnce = true;
+    let uuid = 0;
+    const profileCollection = 'client_profiles';
+    const D = {
+      collection(name) {
+        if (!records.has(name)) records.set(name, []);
+        const rows = records.get(name);
+        return {
+          findOne: async (query) => rows.find((row) =>
+            Object.entries(query).every(([key, value]) => row[key] === value)
+          ) || null,
+          insertOne: async (doc) => {
+            rows.push({ ...doc });
+            if (name === profileCollection && failProfileWrite) {
+              failProfileWrite = false;
+              throw new Error('original profile write failure');
+            }
+            return { insertedId: doc.id };
+          },
+          deleteMany: async (query) => {
+            if (name === profileCollection && failedCleanup === 'profile' && failCleanupOnce) {
+              failCleanupOnce = false;
+              throw new Error('simulated profile cleanup failure');
+            }
+            const remaining = rows.filter((row) =>
+              !Object.entries(query).every(([key, value]) => row[key] === value)
+            );
+            records.set(name, remaining);
+            return { deletedCount: rows.length - remaining.length };
+          },
+          deleteOne: async (query) => {
+            if (name === 'users' && failedCleanup === 'user' && failCleanupOnce) {
+              failCleanupOnce = false;
+              throw new Error('simulated user cleanup failure');
+            }
+            const index = rows.findIndex((row) =>
+              Object.entries(query).every(([key, value]) => row[key] === value)
+            );
+            if (index < 0) return { deletedCount: 0 };
+            rows.splice(index, 1);
+            return { deletedCount: 1 };
+          },
+          updateOne: async (query, update, options) => {
+            let row = rows.find((item) =>
+              Object.entries(query).every(([key, value]) => item[key] === value)
+            );
+            if (!row && options?.upsert) {
+              row = { ...query };
+              rows.push(row);
+            }
+            if (row && update.$set) Object.assign(row, update.$set);
+            return { matchedCount: row ? 1 : 0, upsertedCount: row ? 1 : 0 };
+          },
+        };
+      },
+    };
+    const { POST } = await loadModule('../app/api/auth/signup/route.js', {
+      '@/lib/referral-ledger.mjs': { redeemReferral: async () => {} },
+      '@/lib/legal-policies.mjs': {
+        currentPolicies: async () => [{ slug: 'terms', version: 1 }],
+        acceptancePatch: (agreements) => agreements ? { acceptedTermsVersion: 1 } : null,
+        archivePolicies: async () => {},
+      },
+      '@/lib/api-helpers': { db: async () => D, stripPwd: (user) => user },
+      bcryptjs: { default: { hashSync: () => '$2a$10$hashed' } },
+      uuid: { v4: () => `signup-cleanup-${++uuid}` },
+      '@/lib/zips': { ZIPS: {}, ATLANTA_CENTER: { lat: 33.75, lng: -84.39 } },
+      '@/lib/jwt': {
+        signAccessToken: () => 'acc',
+        signRefreshToken: () => 'ref',
+        buildAuthCookies: () => [],
+      },
+      'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
+    });
+    const body = {
+      email: `${failedCleanup}@staging.invalid`,
+      password: 'Password123!',
+      role: 'client',
+      agreements: { terms: 1 },
+    };
+    const request = () => ({ json: async () => body });
+
+    assert.equal((await POST(request())).status, 500,
+      'cleanup failures must not replace the original signup failure');
+    const cleanup = records.get('signup_cleanup')?.[0];
+    assert.ok(cleanup, 'failed cleanup must leave a durable recovery record');
+    assert.equal(cleanup.status, 'pending');
+    assert.equal(cleanup.pending[failedCleanup], true);
+    assert.equal(records.get('users').length, 1,
+      'user remains until every dependent cleanup operation succeeds');
+
+    const retried = await POST(request());
+    assert.equal(retried.status, 200, 'the next same-email signup should recover and continue');
+    assert.equal(records.get('users').length, 1, 'only the retried account should remain');
+    assert.equal(records.get(profileCollection).length, 1);
+    assert.equal(records.get('signup_cleanup').length, 0,
+      'successful recovery should remove its journal entry');
+  }
+});
+
 test('professional signup removes partial welcome credits and keeps welcome email disabled after ledger failure', async () => {
   const records = new Map();
   let failLedgerWrite = true;

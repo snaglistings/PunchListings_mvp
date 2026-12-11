@@ -276,6 +276,18 @@ const appSpecs = {
     idIndex,
     idx({ proId: 1, date: 1, startTime: 1 }),
   ]),
+  signup_cleanup: spec([], {
+    userId: text,
+    email: text,
+    profileCollection: text,
+    creditTransactionId: text,
+    status: text,
+    pending: { bsonType: 'object' },
+    failures: { bsonType: 'array', items: text },
+  }, [
+    idx({ id: 1 }, { unique: true, name: 'uniq_signup_cleanup_id' }),
+    idx({ userId: 1, status: 1 }, { name: 'signup_cleanup_user_status' }),
+  ]),
   services: spec(['id', 'slug', 'name'], { slug: text, name: text, industryId: text, industrySlug: text, creditCost: number }, [
     idIndex,
     idx({ slug: 1 }, { unique: true, name: 'uniq_service_slug' }),
