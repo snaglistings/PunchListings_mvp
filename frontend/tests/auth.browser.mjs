@@ -419,6 +419,77 @@ try{
  await page.unroute('**/api/auth/signup');
  checks.push('incomplete policy responses keep signup blocked with a retry control; recovery loads all three policies and preserves client details');
 
+  let incompleteProPolicyRequests=0,incompleteProSignupRequests=0,incompleteProSignupPayload;
+  const incompleteProCurrentPolicyVersions={
+   terms:'pro-terms-current-v1',
+   privacy:'pro-privacy-current-v1',
+   guidelines:'pro-guidelines-current-v1',
+  };
+  await page.route('**/api/legal*',async route=>{
+   incompleteProPolicyRequests++;
+   const versions=incompleteProPolicyRequests===1
+    ?{terms:'pro-terms-incomplete-v1',privacy:'pro-privacy-incomplete-v1'}
+    :incompleteProCurrentPolicyVersions;
+   const policies=Object.entries(versions).map(([slug,version])=>({
+    slug,
+    title:`${slug} ${incompleteProPolicyRequests===1?'Incomplete':'Current'}`,
+    version,
+    content:`${slug} policy ${version}`,
+   }));
+   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({policies})});
+  });
+  await page.route('**/api/auth/signup',async route=>{
+   incompleteProSignupRequests++;
+   incompleteProSignupPayload=route.request().postDataJSON();
+   await route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Professional signup reached after policy acceptance'})});
+  });
+  await page.goto(base+'/pro/signup');
+  await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).waitFor();
+  assert.equal(incompleteProPolicyRequests,1);
+  assert.equal(await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').count(),0);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  await page.getByTestId('auth-name-input').fill('Incomplete Policy Pro');
+  await page.getByTestId('auth-business-input').fill('Retry Professional Services');
+  await page.getByTestId('auth-zip-input').fill('30309');
+  await page.getByTestId('auth-referral-input').fill('PRO-RETRY');
+  await page.locator('#auth-email').fill('incomplete-policy-pro@staging.invalid');
+  await page.locator('#auth-password').fill('staging-password');
+  await page.getByTestId('auth-form-pro-signup').evaluate(form=>form.requestSubmit());
+  assert.equal(incompleteProSignupRequests,0);
+  await page.getByTestId('policy-retry-btn').click();
+  for(const slug of Object.keys(incompleteProCurrentPolicyVersions)){
+   await page.locator('[data-testid="policy-checks"] summary').filter({hasText:`${slug} Current`}).waitFor();
+  }
+  assert.equal(incompleteProPolicyRequests,2);
+  const recoveredProPolicyCheckboxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+  assert.equal(await recoveredProPolicyCheckboxes.count(),3);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  assert.equal(await page.getByTestId('auth-name-input').inputValue(),'Incomplete Policy Pro');
+  assert.equal(await page.getByTestId('auth-business-input').inputValue(),'Retry Professional Services');
+  assert.equal(await page.getByTestId('auth-zip-input').inputValue(),'30309');
+  assert.equal(await page.getByTestId('auth-referral-input').inputValue(),'PRO-RETRY');
+  assert.equal(await page.locator('#auth-email').inputValue(),'incomplete-policy-pro@staging.invalid');
+  assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
+  await page.getByTestId('auth-form-pro-signup').evaluate(form=>form.requestSubmit());
+  assert.equal(incompleteProSignupRequests,0);
+  const acceptedProPolicyCheckboxes=await acceptPolicies();
+  for(let i=0;i<3;i++)assert.equal(await acceptedProPolicyCheckboxes.nth(i).isChecked(),true);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),false);
+  await page.getByTestId('auth-submit-btn').click();
+  await page.getByText('Professional signup reached after policy acceptance',{exact:true}).waitFor();
+  assert.equal(incompleteProSignupRequests,1);
+  assert.equal(incompleteProSignupPayload.role,'pro');
+  assert.equal(incompleteProSignupPayload.name,'Incomplete Policy Pro');
+  assert.equal(incompleteProSignupPayload.email,'incomplete-policy-pro@staging.invalid');
+  assert.equal(incompleteProSignupPayload.password,'staging-password');
+  assert.equal(incompleteProSignupPayload.zip,'30309');
+  assert.equal(incompleteProSignupPayload.businessName,'Retry Professional Services');
+  assert.equal(incompleteProSignupPayload.referralCode,'PRO-RETRY');
+  assert.deepEqual(incompleteProSignupPayload.agreements,incompleteProCurrentPolicyVersions);
+  await page.unroute('**/api/legal*');
+  await page.unroute('**/api/auth/signup');
+  checks.push('incomplete professional policy responses keep signup blocked; retry loads three current policies, retains all signup details, and submits only after all policies are accepted');
+
  const invalidPolicyCases=[
   {
    name:'duplicate policy',
