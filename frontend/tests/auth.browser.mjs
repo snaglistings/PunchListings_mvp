@@ -20,6 +20,8 @@ const page=await context.newPage();
 const errors=[];
 const checks=[];
 const signupEmail=`auth-browser-${Date.now()}@staging.invalid`;
+const phoneSignupEmail=`auth-browser-phone-${Date.now()}@staging.invalid`;
+const signupPhone='+1 404 555 0198';
 page.on('pageerror',error=>errors.push(error.message));
 
 async function clearSession(){
@@ -481,16 +483,43 @@ try{
   assert.equal(reloadedProfile?.phone,normalizedPhone);
   checks.push('client who skipped phone can add, verify, and retain the number in the account and profile after reload without live SMS');
 
+ await clearSession();
+ await page.goto(base+'/signup');
+ await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
+ await page.locator('[data-testid="auth-name-input"]').fill('Browser Test Phone Client');
+ await page.locator('#auth-email').fill(phoneSignupEmail);
+ await page.locator('#auth-password').fill('staging-password');
+ await page.locator('#auth-phone').fill(signupPhone);
+ await acceptPolicies();
+ const phoneSignupResponsePromise=page.waitForResponse(response=>
+  response.url().endsWith('/api/auth/signup')&&response.request().method()==='POST',
+ );
+ await page.getByTestId('auth-submit-btn').click();
+ const phoneSignupResponse=await phoneSignupResponsePromise;
+ assert.equal(phoneSignupResponse.status(),200);
+ const phoneSignupResult=await phoneSignupResponse.json();
+ await page.waitForURL(url=>new URL(url).pathname==='/client/dashboard',{timeout:30000});
+ assert.equal(phoneSignupResult.profile.phone,signupPhone);
+ const phoneCreated=await mongo.db(dbName).collection('users').findOne({email:phoneSignupEmail});
+ assert.ok(phoneCreated);
+ assert.equal(phoneCreated.role,'client');
+ const phoneClientProfile=await mongo.db(dbName).collection('client_profiles').findOne({userId:phoneCreated.id});
+ assert.ok(phoneClientProfile);
+ assert.equal(phoneClientProfile.phone,signupPhone);
+ checks.push('client signup stores the submitted phone number on the created client profile');
+
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({checks,errors},null,2));
 }finally{
  try{
   const D=mongo.db(dbName);
   await D.collection('account_verifications').deleteMany({accountEmail:signupEmail});
-  const created=await D.collection('users').findOne({email:signupEmail});
-  if(created){
-   await D.collection('client_profiles').deleteMany({userId:created.id});
-   await D.collection('users').deleteOne({_id:created._id});
+  for(const email of [signupEmail,phoneSignupEmail]){
+   const created=await D.collection('users').findOne({email});
+   if(created){
+    await D.collection('client_profiles').deleteMany({userId:created.id});
+    await D.collection('users').deleteOne({_id:created._id});
+   }
   }
  }finally{
   await browser.close();
