@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Header from '@/components/Header';
@@ -43,24 +43,28 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   const [agreements,setAgreements]=useState({});
   const [policyError,setPolicyError]=useState('');
   const [policyLoading,setPolicyLoading]=useState(false);
+  const policyRequestId=useRef(0);
   async function loadPolicies(){
+    const requestId=++policyRequestId.current;
     const controller=new AbortController();
     const timeoutId=setTimeout(()=>controller.abort(),POLICY_REQUEST_TIMEOUT_MS);
     setPolicyLoading(true);
     try{
       const r=await fetch('/api/legal',{cache:'no-store',signal:controller.signal}),d=await r.json();
       if(!r.ok||!Array.isArray(d.policies)||d.policies.length!==3)throw Error();
+      if(requestId!==policyRequestId.current)return;
       setPolicies(d.policies);
       setAgreements({});
       setPolicyError('');
     }catch{
+      if(requestId!==policyRequestId.current)return;
       setPolicies([]);
       setPolicyError(controller.signal.aborted
         ? 'Policies took too long to load. Retry before signing up.'
         : 'Policies unavailable. Retry before signing up.');
     }finally{
       clearTimeout(timeoutId);
-      setPolicyLoading(false);
+      if(requestId===policyRequestId.current)setPolicyLoading(false);
     }
   }
   useEffect(()=>{if(mode==='signup')loadPolicies();},[mode]);

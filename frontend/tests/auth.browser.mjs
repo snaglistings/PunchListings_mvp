@@ -241,26 +241,41 @@ try{
    await page.unroute('**/api/auth/signup');
    checks.push('stale-policy client signup reloads current versions, resets consent, retains name, email and phone, and resubmits them');
 
-  let timedOutPolicyRequests=0,releaseStalledPolicyRequest;
+  let timedOutPolicyRequests=0,releaseLatePolicyRequest,markLatePolicyResponseSettled;
+  const latePolicyResponseSettled=new Promise(resolve=>{markLatePolicyResponseSettled=resolve;});
   await page.route('**/api/legal*',async route=>{
    timedOutPolicyRequests++;
    if(timedOutPolicyRequests===1){
-    await new Promise(resolve=>{releaseStalledPolicyRequest=resolve;});
-    await route.abort().catch(()=>{});
-    return;
-   }
-   await route.fulfill({
-    status:200,
-    contentType:'application/json',
-    body:JSON.stringify({policies:[
-     {slug:'terms',title:'Terms of Service',version:'terms-timeout-v1',content:'Terms'},
-     {slug:'privacy',title:'Privacy Policy',version:'privacy-timeout-v1',content:'Privacy'},
-     {slug:'guidelines',title:'Community Guidelines',version:'guidelines-timeout-v1',content:'Guidelines'},
-    ]}),
-   });
+     await new Promise(resolve=>{releaseLatePolicyRequest=resolve;});
+     try{
+      await route.fulfill({
+       status:200,
+       contentType:'application/json',
+       body:JSON.stringify({policies:[
+        {slug:'terms',title:'Terms of Service Previous',version:'terms-timeout-old',content:'Old Terms'},
+        {slug:'privacy',title:'Privacy Policy Previous',version:'privacy-timeout-old',content:'Old Privacy'},
+        {slug:'guidelines',title:'Community Guidelines Previous',version:'guidelines-timeout-old',content:'Old Guidelines'},
+       ]}),
+      });
+     }catch{}finally{
+      markLatePolicyResponseSettled();
+     }
+     return;
+    }
+    await route.fulfill({
+     status:200,
+     contentType:'application/json',
+     body:JSON.stringify({policies:[
+      {slug:'terms',title:'Terms of Service Current',version:'terms-timeout-v1',content:'Terms'},
+      {slug:'privacy',title:'Privacy Policy Current',version:'privacy-timeout-v1',content:'Privacy'},
+      {slug:'guidelines',title:'Community Guidelines Current',version:'guidelines-timeout-v1',content:'Guidelines'},
+     ]}),
+    });
   });
   await page.goto(base+'/pro/signup');
   await page.getByRole('alert').filter({hasText:'Policies took too long to load. Retry before signing up.'}).waitFor({timeout:20000});
+  assert.equal(timedOutPolicyRequests,1);
+  assert.equal(typeof releaseLatePolicyRequest,'function');
   assert.equal(await page.getByTestId('policy-retry-btn').isVisible(),true);
   assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
   await page.getByTestId('auth-name-input').fill('Timeout Test Pro');
@@ -270,18 +285,24 @@ try{
   await page.locator('#auth-email').fill('policy-timeout@staging.invalid');
   await page.locator('#auth-password').fill('staging-password');
   await page.getByTestId('policy-retry-btn').click();
-  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
+  await page.locator('[data-testid="policy-checks"] summary').filter({hasText:'Terms of Service Current'}).waitFor();
   assert.equal(timedOutPolicyRequests,2);
   assert.equal(await page.getByRole('alert').filter({hasText:'Policies took too long to load. Retry before signing up.'}).count(),0);
+  const retryPolicyCheckboxes=await acceptPolicies();
+  releaseLatePolicyRequest();
+  await latePolicyResponseSettled;
+  await page.locator('[data-testid="policy-checks"] summary').filter({hasText:'Terms of Service Current'}).waitFor();
+  assert.equal(await page.locator('[data-testid="policy-checks"] summary').filter({hasText:'Previous'}).count(),0);
+  for(let i=0;i<3;i++)assert.equal(await retryPolicyCheckboxes.nth(i).isChecked(),true);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),false);
   assert.equal(await page.getByTestId('auth-name-input').inputValue(),'Timeout Test Pro');
   assert.equal(await page.getByTestId('auth-business-input').inputValue(),'Retry Services');
   assert.equal(await page.getByTestId('auth-zip-input').inputValue(),'30309');
   assert.equal(await page.getByTestId('auth-referral-input').inputValue(),'PRO-RETRY');
   assert.equal(await page.locator('#auth-email').inputValue(),'policy-timeout@staging.invalid');
   assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
-  releaseStalledPolicyRequest();
   await page.unroute('**/api/legal*');
-  checks.push('a stalled signup policy request times out with retry; successful retry loads policies and retains entered details');
+  checks.push('a delayed policy response after timeout cannot replace retry policies or reset accepted consent');
 
   let policyRequests=0,allowPolicyRecovery=false;
  await page.route('**/api/legal*',async route=>{
