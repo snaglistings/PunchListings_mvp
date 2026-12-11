@@ -384,13 +384,15 @@ try{
  await page.locator('[data-testid="auth-name-input"]').fill('Browser Test Client');
  await page.locator('#auth-email').fill(signupEmail);
  await page.locator('#auth-password').fill('staging-password');
- await page.locator('#auth-phone').fill('+14045550123');
+ assert.equal(await page.locator('#auth-phone').inputValue(),'');
  await acceptPolicies();
  const submitted=page.waitForResponse(response=>
   response.url().endsWith('/api/auth/signup')&&response.request().method()==='POST',
  );
  await page.getByTestId('auth-submit-btn').click();
- assert.equal((await submitted).status(),200);
+ const signupResponse=await submitted;
+ assert.equal(signupResponse.status(),200);
+ const signupResult=await signupResponse.json();
  await page.waitForURL(url=>new URL(url).pathname==='/client/dashboard',{timeout:30000});
  const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('pl_user')||'null'));
  assert.equal(stored?.email,signupEmail);
@@ -398,8 +400,14 @@ try{
  const created=await mongo.db(dbName).collection('users').findOne({email:signupEmail});
  assert.ok(created);
  assert.equal(created.role,'client');
+ assert.equal(Object.hasOwn(created,'phone'),false);
+ assert.equal(Object.hasOwn(signupResult.user,'phone'),false);
+ assert.equal(signupResult.profile.phone,'');
+ const clientProfile=await mongo.db(dbName).collection('client_profiles').findOne({userId:created.id});
+ assert.ok(clientProfile);
+ assert.equal(clientProfile.phone,'');
  assert.equal(created.policyAcceptanceHistory?.length,3);
- checks.push('accepted signup creates the account, records the policy versions and redirects to the client dashboard');
+ checks.push('client signup succeeds with a blank phone, leaves phone off the user record, stores an empty profile phone, records policies, and redirects to the dashboard');
 
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({checks,errors},null,2));
