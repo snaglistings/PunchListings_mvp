@@ -2,8 +2,12 @@
  * Run only with the disposable isolated launcher; never target normal data.
  */
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {createServer} from 'node:net';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 import {MongoClient} from 'mongodb';
 import bcrypt from 'bcryptjs';
@@ -21,8 +25,56 @@ const legacyEvidence={
 const cookieFor=r=>r.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
 const agreements=policies=>Object.fromEntries(policies.map(p=>[p.slug,p.version]));
 const check=message=>{checks.push(message);console.log('PASS',message);};
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function availableLoopbackPort(){
+ const server=createServer();
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const {port}=server.address();
+ await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+ return port;
+}
+async function stopWorker(worker){
+ if(worker.exitCode!==null||worker.signalCode!==null)return;
+ await new Promise(resolve=>{
+  const timeout=setTimeout(()=>{worker.kill('SIGKILL');resolve();},3000);
+  timeout.unref();
+  worker.once('exit',()=>{clearTimeout(timeout);resolve();});
+  worker.kill('SIGTERM');
+ });
+}
+async function startSecondWorker(){
+ const port=await availableLoopbackPort();
+ const frontendRoot=fileURLToPath(new URL('..',import.meta.url));
+ const nextBin=path.join(frontendRoot,'node_modules/next/dist/bin/next');
+ const worker=spawn(process.execPath,[nextBin,'start','--hostname','127.0.0.1','--port',String(port)],{
+  cwd:frontendRoot,
+  env:{...process.env,PORT:String(port),HOSTNAME:'127.0.0.1'},
+  stdio:['ignore','ignore','pipe'],
+ });
+ let stderr='';
+ worker.stderr.setEncoding('utf8').on('data',chunk=>{stderr=(stderr+chunk).slice(-4000);});
+ const origin=`http://127.0.0.1:${port}`;
+ try{
+  for(let attempt=0;attempt<90;attempt++){
+   if(worker.exitCode!==null)throw Error(`Second signup worker exited (${worker.exitCode}): ${stderr}`);
+   try{
+    const response=await fetch(`${origin}/api/legal`,{signal:AbortSignal.timeout(2000)});
+    if(response.ok)return {worker,origin};
+   }catch{}
+   await wait(500);
+  }
+  throw Error(`Second signup worker did not become ready: ${stderr}`);
+ }catch(error){
+  await stopWorker(worker);
+  throw error;
+ }
+}
 async function api(path,cookie,body,method=body?'POST':'GET',direct=false){
  const response=await fetch((direct?process.env.BACKEND_URL:base)+path,{method,headers:{...(cookie?{cookie}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ return {response,data:await response.json()};
+}
+async function signupAt(origin,body){
+ const response=await fetch(origin+'/api/auth/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  return {response,data:await response.json()};
 }
 async function evidence(D,id){
@@ -200,6 +252,35 @@ try{
   assert.equal(savedProfile.userId,savedUser.id);
  }
  check('concurrent, repeated, and mixed-case client and professional retries return conflicts without duplicate accounts or profiles');
+ const secondWorker=await startSecondWorker();
+ try{
+  for(const role of ['client','pro']){
+   const body=signupBody(role,agreements(initial));
+   const profileCollection=role==='client'?'client_profiles':'pro_profiles';
+   const otherProfileCollection=role==='client'?'pro_profiles':'client_profiles';
+   assert.equal(await D.collection('users').countDocuments({email:body.email}),0);
+   const concurrent=await Promise.all([
+    signupAt(base,body),
+    signupAt(secondWorker.origin,body),
+   ]);
+   assert.deepEqual(concurrent.map(result=>result.response.status).sort(),[200,409],
+    `${role} signups across separate app workers must yield one account and one conflict`);
+   const savedUser=await D.collection('users').findOne({email:body.email});
+   assert.ok(savedUser,`${role} cross-worker signup must create one user`);
+   assert.equal(await D.collection('users').countDocuments({email:body.email}),1);
+   assert.equal(await D.collection(profileCollection).countDocuments({email:body.email}),1,
+    `${role} cross-worker signup must create one matching profile`);
+   assert.equal(await D.collection(otherProfileCollection).countDocuments({email:body.email}),0,
+    `${role} cross-worker signup must not create the other role's profile`);
+   const savedProfile=await D.collection(profileCollection).findOne({email:body.email});
+   assert.equal(savedProfile.userId,savedUser.id,
+    `${role} cross-worker profile must belong to the single saved user`);
+   assert.equal(savedUser.role,role);
+  }
+ }finally{
+  await stopWorker(secondWorker.worker);
+ }
+ check('simultaneous client and professional signups across two app workers create one account and one matching profile each');
  for(const role of ['client','pro','moderator','subAdmin','admin']){
   const id=randomUUID(),email='legacy-'+randomUUID()+'@example.invalid',password=randomBytes(20).toString('hex');
   await D.collection('users').insertOne({id,email,name:'Legacy '+role,role,password:await bcrypt.hash(password,10),tokenVersion:0,createdAt:new Date(),...(role==='client'?legacyEvidence:{})});
