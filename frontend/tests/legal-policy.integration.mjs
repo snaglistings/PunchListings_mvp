@@ -36,6 +36,10 @@ async function rejectedSignup(D,role,versions){
  assert.equal(r.response.status,409,JSON.stringify(r.data));
  assert.equal(r.data.code,'POLICY_ACCEPTANCE_REQUIRED');
  assert.equal(await D.collection('users').countDocuments({email:body.email}),0);
+ for(const collection of ['client_profiles','pro_profiles']){
+  assert.equal(await D.collection(collection).countDocuments({email:body.email}),0,
+   `rejected ${role} signup must not create a ${collection} record`);
+ }
 }
 try{
  await mongo.connect();const D=mongo.db(dbName);
@@ -53,7 +57,7 @@ try{
    assert.equal((await D.collection('policy_versions').findOne({_id:p.version})).content,p.content);
   }
  }
- check('both registration roles require all three exact current versions and persist timestamped evidence');
+ check('both registration roles reject stale or incomplete consent without user/profile records and accept exact current versions with timestamped evidence');
  for(const role of ['client','pro','moderator','subAdmin','admin']){
   const id=randomUUID(),email='legacy-'+randomUUID()+'@example.invalid',password=randomBytes(20).toString('hex');
   await D.collection('users').insertOne({id,email,name:'Legacy '+role,role,password:await bcrypt.hash(password,10),tokenVersion:0,createdAt:new Date(),...(role==='client'?legacyEvidence:{})});
