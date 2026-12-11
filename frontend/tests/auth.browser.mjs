@@ -319,7 +319,7 @@ try{
   await page.unroute('**/api/legal*');
   checks.push('a delayed policy response after timeout cannot replace retry policies or reset accepted consent');
 
-  let policyRequests=0,allowPolicyRecovery=false;
+ let policyRequests=0,allowPolicyRecovery=false;
  await page.route('**/api/legal*',async route=>{
   policyRequests++;
   if(!allowPolicyRecovery){
@@ -331,22 +331,47 @@ try{
  await page.goto(base+'/signup');
  await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).isVisible(),true);
+ assert.equal(await page.getByTestId('policy-retry-btn').isEnabled(),true);
  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+ assert.equal(await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').count(),0);
  await page.locator('[data-testid="auth-name-input"]').fill('Browser Test Client');
  await page.locator('#auth-email').fill(signupEmail);
  await page.locator('#auth-password').fill('staging-password');
  await page.locator('#auth-phone').fill('+14045550123');
+
+ for(let failedRetry=1;failedRetry<=2;failedRetry++){
+  const failedResponse=page.waitForResponse(response=>
+   response.url().includes('/api/legal')&&response.status()===503);
+  await page.getByTestId('policy-retry-btn').click();
+  await failedResponse;
+  await page.waitForFunction(()=>{
+   const retry=document.querySelector('[data-testid="policy-retry-btn"]');
+   return retry&&!retry.disabled;
+  });
+  assert.equal(policyRequests,failedRetry+1);
+  assert.equal(await page.getByTestId('policy-retry-btn').isEnabled(),true);
+  assert.equal(await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).isVisible(),true);
+  assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+  assert.equal(await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').count(),0);
+ }
+
  allowPolicyRecovery=true;
+ const recoveredResponse=page.waitForResponse(response=>
+  response.url().includes('/api/legal')&&response.status()===200);
  await page.getByTestId('policy-retry-btn').click();
+ await recoveredResponse;
  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
- assert.ok(policyRequests>=2);
+ assert.equal(policyRequests,4);
  assert.equal(await page.getByRole('alert').filter({hasText:'Policies unavailable or incomplete. Retry before signing up.'}).count(),0);
+ for(const title of ['Terms of Service','Privacy Policy','Community Guidelines']){
+  assert.equal(await page.locator('[data-testid="policy-checks"] summary').filter({hasText:title}).count(),1);
+ }
  assert.equal(await page.locator('[data-testid="auth-name-input"]').inputValue(),'Browser Test Client');
  assert.equal(await page.locator('#auth-email').inputValue(),signupEmail);
  assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
  assert.equal(await page.locator('#auth-phone').inputValue(),'+14045550123');
  await page.unroute('**/api/legal*');
- checks.push('signup policy outage shows a retry path; recovery keeps entered details and loads current policies');
+ checks.push('repeated signup policy outages keep signup blocked and Retry usable; recovery loads all three policies and preserves entered details');
 
  let incompletePolicyRequests=0,incompleteSignupRequests=0;
  await page.route('**/api/legal*',async route=>{
