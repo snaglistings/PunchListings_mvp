@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {MongoClient} from 'mongodb';
+import {newChallenge,normalizePhone} from '../lib/account-verification.mjs';
 import {isolatedTarget} from './isolated-target.mjs';
 
 const fixture=JSON.parse(await readFile(process.env.STAGING_BROWSER_FIXTURE,'utf8'));
@@ -397,23 +398,95 @@ try{
  const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('pl_user')||'null'));
  assert.equal(stored?.email,signupEmail);
  assert.equal(stored?.role,'client');
- const created=await mongo.db(dbName).collection('users').findOne({email:signupEmail});
+  const D=mongo.db(dbName);
+  const created=await D.collection('users').findOne({email:signupEmail});
  assert.ok(created);
  assert.equal(created.role,'client');
  assert.equal(Object.hasOwn(created,'phone'),false);
  assert.equal(Object.hasOwn(signupResult.user,'phone'),false);
  assert.equal(signupResult.profile.phone,'');
- const clientProfile=await mongo.db(dbName).collection('client_profiles').findOne({userId:created.id});
+  const clientProfile=await D.collection('client_profiles').findOne({userId:created.id});
  assert.ok(clientProfile);
  assert.equal(clientProfile.phone,'');
  assert.equal(created.policyAcceptanceHistory?.length,3);
  checks.push('client signup succeeds with a blank phone, leaves phone off the user record, stores an empty profile phone, records policies, and redirects to the dashboard');
+
+  const verificationCard=page.getByTestId('account-verification');
+  await verificationCard.locator('#verify-phone').waitFor();
+  assert.equal(await verificationCard.locator('#verify-phone').inputValue(),'');
+  let phoneVerificationCode;
+  const normalizedPhone='+14045550199';
+  // Isolated delivery sink: seed the real challenge without calling an SMS provider.
+  // The browser's confirmation request below continues to the real verification API.
+  await page.route('**/api/auth/verification',async route=>{
+   if(route.request().method()!=='POST')return route.continue();
+   const body=route.request().postDataJSON();
+   if(body.channel!=='phone'||body.action!=='send')return route.continue();
+   const destination=normalizePhone(body.phone);
+   assert.equal(destination,normalizedPhone);
+   const challengeId=`client:${created.id}:phone`;
+   const challenge=newChallenge(process.env.JWT_SECRET,challengeId,destination,Date.now());
+   phoneVerificationCode=challenge.code;
+   await D.collection('account_verifications').insertOne({
+    _id:challengeId,
+    ...challenge.record,
+    state:'ready',
+    accountDocumentId:created._id,
+    accountEmail:created.email,
+    accountRole:'client',
+    accountTokenVersion:created.tokenVersion??0,
+   });
+   return route.fulfill({
+    status:200,
+    contentType:'application/json',
+    body:JSON.stringify({ok:true,expiresIn:600}),
+   });
+  });
+  await verificationCard.locator('#verify-phone').fill('+1 (404) 555-0199');
+  await verificationCard.locator('#verify-phone').locator('xpath=..')
+   .getByRole('button',{name:'Send verification code'}).click();
+  await verificationCard.getByRole('status').filter({hasText:'Code requested.'}).waitFor();
+  assert.equal(await verificationCard.locator('#code-phone').count(),1);
+  assert.match(phoneVerificationCode,/^\d{6}$/);
+  await verificationCard.locator('#code-phone').fill(phoneVerificationCode);
+  const confirmation=page.waitForResponse(response=>
+   response.url().endsWith('/api/auth/verification')&&
+   response.request().method()==='POST'&&
+   response.request().postDataJSON()?.action==='confirm',
+  );
+  await verificationCard.getByRole('button',{name:'Verify phone'}).click();
+  const confirmationResponse=await confirmation;
+  assert.equal(confirmationResponse.status(),200);
+  await verificationCard.getByRole('status').filter({hasText:'Phone verified.'}).waitFor();
+  await verificationCard.getByText('Phone number — Verified',{exact:true}).waitFor();
+  assert.equal(await verificationCard.locator('#verify-phone').inputValue(),normalizedPhone);
+
+  const verifiedUser=await D.collection('users').findOne({id:created.id});
+  const verifiedProfile=await D.collection('client_profiles').findOne({userId:created.id});
+  assert.equal(verifiedUser?.phone,normalizedPhone);
+  assert.equal(verifiedUser?.verifiedPhone,true);
+  assert.equal(verifiedUser?.verifiedPhoneDestination,normalizedPhone);
+  assert.equal(verifiedProfile?.phone,normalizedPhone);
+
+  await page.unroute('**/api/auth/verification');
+  await page.reload();
+  await page.waitForURL(url=>new URL(url).pathname==='/client/dashboard',{timeout:30000});
+  const reloadedVerification=page.getByTestId('account-verification');
+  await reloadedVerification.getByText('Phone number — Verified',{exact:true}).waitFor();
+  assert.equal(await reloadedVerification.locator('#verify-phone').inputValue(),normalizedPhone);
+  const reloadedUser=await D.collection('users').findOne({id:created.id});
+  const reloadedProfile=await D.collection('client_profiles').findOne({userId:created.id});
+  assert.equal(reloadedUser?.phone,normalizedPhone);
+  assert.equal(reloadedUser?.verifiedPhone,true);
+  assert.equal(reloadedProfile?.phone,normalizedPhone);
+  checks.push('client who skipped phone can add, verify, and retain the number in the account and profile after reload without live SMS');
 
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({checks,errors},null,2));
 }finally{
  try{
   const D=mongo.db(dbName);
+  await D.collection('account_verifications').deleteMany({accountEmail:signupEmail});
   const created=await D.collection('users').findOne({email:signupEmail});
   if(created){
    await D.collection('client_profiles').deleteMany({userId:created.id});
