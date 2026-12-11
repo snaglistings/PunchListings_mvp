@@ -180,6 +180,67 @@ try{
   await page.unroute('**/api/auth/signup');
   checks.push('stale-policy signup reloads current versions, resets consent, retains pro details, and leaves unrelated conflicts unchanged');
 
+   let clientPolicyRevision=0,clientStaleSignupRequests=0;
+   const clientStalePolicyVersions={terms:'client-terms-v1',privacy:'client-privacy-v1',guidelines:'client-guidelines-v1'};
+   const clientCurrentPolicyVersions={terms:'client-terms-v2',privacy:'client-privacy-v2',guidelines:'client-guidelines-v2'};
+   await page.route('**/api/legal*',async route=>{
+    clientPolicyRevision++;
+    const versions=clientPolicyRevision===1?clientStalePolicyVersions:clientCurrentPolicyVersions;
+    await route.fulfill({
+     status:200,
+     contentType:'application/json',
+     body:JSON.stringify({policies:Object.entries(versions).map(([slug,version])=>({
+      slug,title:`${slug} ${clientPolicyRevision===1?'Previous':'Current'}`,version,content:`${slug} policy ${version}`,
+     }))}),
+    });
+   });
+   const clientStaleSignupPayloads=[];
+   await page.route('**/api/auth/signup',async route=>{
+    clientStaleSignupRequests++;
+    clientStaleSignupPayloads.push(route.request().postDataJSON());
+    await route.fulfill(clientStaleSignupRequests===1
+     ?{status:409,contentType:'application/json',body:JSON.stringify({error:'Review and accept all three current policies before signing up',code:'POLICY_ACCEPTANCE_REQUIRED'})}
+     :{status:409,contentType:'application/json',body:JSON.stringify({error:'email already registered'})});
+   });
+   await page.goto(base+'/signup');
+   await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
+   await page.getByTestId('auth-name-input').fill('Browser Test Client');
+   await page.locator('#auth-email').fill('stale-policy-client@staging.invalid');
+   await page.locator('#auth-password').fill('staging-password');
+   await page.locator('#auth-phone').fill('+1 404 555 0199');
+   await acceptPolicies();
+   await page.getByTestId('auth-submit-btn').click();
+   await page.getByText('Review and accept all three current policies before signing up',{exact:true}).waitFor();
+   assert.equal(clientStaleSignupRequests,1);
+   assert.deepEqual(clientStaleSignupPayloads[0].agreements,clientStalePolicyVersions);
+   assert.equal(clientPolicyRevision,2);
+   for(const slug of Object.keys(clientCurrentPolicyVersions)){
+    await page.locator('[data-testid="policy-checks"] summary').filter({hasText:`${slug} Current`}).waitFor();
+   }
+   const clientStalePolicyCheckboxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+   assert.equal(await clientStalePolicyCheckboxes.count(),3);
+   for(let i=0;i<3;i++)assert.equal(await clientStalePolicyCheckboxes.nth(i).isChecked(),false);
+   assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+   assert.equal(await page.getByTestId('auth-name-input').inputValue(),'Browser Test Client');
+   assert.equal(await page.locator('#auth-email').inputValue(),'stale-policy-client@staging.invalid');
+   assert.equal(await page.locator('#auth-phone').inputValue(),'+1 404 555 0199');
+   assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
+   await page.getByTestId('auth-form-client-signup').evaluate(form=>form.requestSubmit());
+   assert.equal(clientStaleSignupRequests,1);
+   await acceptPolicies();
+   await page.getByTestId('auth-submit-btn').click();
+   await page.getByText('email already registered',{exact:true}).waitFor();
+   assert.equal(clientStaleSignupRequests,2);
+   assert.equal(clientPolicyRevision,2);
+   assert.deepEqual(clientStaleSignupPayloads[1].agreements,clientCurrentPolicyVersions);
+   assert.equal(clientStaleSignupPayloads[1].role,'client');
+   assert.equal(clientStaleSignupPayloads[1].name,'Browser Test Client');
+   assert.equal(clientStaleSignupPayloads[1].email,'stale-policy-client@staging.invalid');
+   assert.equal(clientStaleSignupPayloads[1].phone,'+1 404 555 0199');
+   await page.unroute('**/api/legal*');
+   await page.unroute('**/api/auth/signup');
+   checks.push('stale-policy client signup reloads current versions, resets consent, retains name, email and phone, and resubmits them');
+
   let timedOutPolicyRequests=0,releaseStalledPolicyRequest;
   await page.route('**/api/legal*',async route=>{
    timedOutPolicyRequests++;
