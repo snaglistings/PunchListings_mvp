@@ -74,7 +74,16 @@ export async function POST(req) {
       welcomeEmailIntent:{version:1,revision:id,at:now,role,destination:normalizedEmail},
       welcomeEmailPending:false
     };
-    await D.collection('users').insertOne(user);
+    try {
+      await D.collection('users').insertOne(user);
+    } catch (err) {
+      // The isolated/managed email index is the final guard against concurrent
+      // requests that both pass the availability check above.
+      if (err?.code === 11000) {
+        return NextResponse.json({ error: 'email already registered' }, { status: 409 });
+      }
+      throw err;
+    }
     let profile = null;
     if (role === 'pro') {
       const z = ZIPS[zip] || ATLANTA_CENTER;

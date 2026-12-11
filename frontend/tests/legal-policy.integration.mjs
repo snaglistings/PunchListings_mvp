@@ -128,6 +128,29 @@ try{
   }
  }
  check('both registration roles reject stale or incomplete consent without user/profile records and accept exact current versions with timestamped evidence');
+ for(const role of ['client','pro']){
+  const body=signupBody(role,agreements(initial));
+  const profileCollection=role==='client'?'client_profiles':'pro_profiles';
+  assert.equal(await D.collection('users').countDocuments({email:body.email}),0);
+  assert.equal(await D.collection('client_profiles').countDocuments({email:body.email}),0);
+  assert.equal(await D.collection('pro_profiles').countDocuments({email:body.email}),0);
+  const concurrent=await Promise.all([
+   api('/api/auth/signup',null,body),
+   api('/api/auth/signup',null,body),
+  ]);
+  assert.deepEqual(concurrent.map(r=>r.response.status).sort(),[200,409],
+   `${role} concurrent duplicate signups must yield one account and one conflict`);
+  assert.equal(await D.collection('users').countDocuments({email:body.email}),1);
+  assert.equal(await D.collection(profileCollection).countDocuments({email:body.email}),1);
+  const otherProfileCollection=role==='client'?'pro_profiles':'client_profiles';
+  assert.equal(await D.collection(otherProfileCollection).countDocuments({email:body.email}),0);
+  const repeated=await api('/api/auth/signup',null,body);
+  assert.equal(repeated.response.status,409,JSON.stringify(repeated.data));
+  assert.equal(await D.collection('users').countDocuments({email:body.email}),1);
+  assert.equal(await D.collection(profileCollection).countDocuments({email:body.email}),1);
+  assert.equal(await D.collection(otherProfileCollection).countDocuments({email:body.email}),0);
+ }
+ check('concurrent and repeated client and professional signup attempts return conflicts without duplicate users or profiles');
  for(const role of ['client','pro','moderator','subAdmin','admin']){
   const id=randomUUID(),email='legacy-'+randomUUID()+'@example.invalid',password=randomBytes(20).toString('hex');
   await D.collection('users').insertOne({id,email,name:'Legacy '+role,role,password:await bcrypt.hash(password,10),tokenVersion:0,createdAt:new Date(),...(role==='client'?legacyEvidence:{})});
