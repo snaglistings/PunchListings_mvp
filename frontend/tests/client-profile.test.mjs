@@ -35,7 +35,7 @@ async function routeFixture(options={}){
  const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/client-profile.mjs':{profilePatch,clientProfileView}};
  const mod=new vm.SourceTextModule(await readFile(new URL('../app/api/client/profile/route.js',import.meta.url),'utf8'),{context});
  await mod.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v)},{context}));await mod.evaluate();
- return {writes,read:()=>mod.namespace.GET({}),save:body=>mod.namespace.PUT({json:async()=>body})};
+ return {writes,account:()=>user,storedProfile:()=>profile,read:()=>mod.namespace.GET({}),save:body=>mod.namespace.PUT({json:async()=>body})};
 }
 test('homeowner profile denies ambiguous account and profile identities without writes',async()=>{
  for(const options of [{duplicateUser:true},{duplicateProfile:true}]){
@@ -49,6 +49,19 @@ test('homeowner profile update binds exact document and preserves accounting fie
  const w=f.writes[0];assert.equal(w.q._id,'profile-db');assert.equal(w.q.userId,'u');assert.equal(w.q.updatedAt,null);
  assert.equal(Object.hasOwn(w.u.$set,'paymentGrants'),false);assert.equal(f.writes[1].q._id,'account-db');
  const stale=await routeFixture({stale:true});assert.equal((await stale.save({firstName:'New'})).status,409);assert.equal(stale.writes.length,1);
+});
+test('homeowner can update profile fields without adding a phone when the account has none',async()=>{
+ const f=await routeFixture();
+ assert.equal(Object.hasOwn(f.account(),'phone'),false);
+ const saved=await f.save({city:'Atlanta'});
+ assert.equal(saved.status,200);
+ assert.equal(Object.hasOwn(f.account(),'phone'),false);
+ assert.equal(Object.hasOwn(f.storedProfile(),'phone'),false);
+ assert.equal((await saved.json()).profile.phone,'');
+
+ const reloaded=await f.read();
+ assert.equal(reloaded.status,200);
+ assert.equal((await reloaded.json()).profile.phone,'');
 });
 test('missing homeowner profile refuses deterministic identity collision and creates only a fresh record',async()=>{
  const f=await routeFixture({missing:true,collision:true});assert.equal((await f.save({city:'Atlanta'})).status,409);assert.equal(f.writes.length,0);
