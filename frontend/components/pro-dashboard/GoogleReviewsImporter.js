@@ -52,7 +52,7 @@ export default function GoogleReviewsImporter({ proId, onImported }) {
           data-testid="google-place-id"
         />
         <p className="text-[11px] text-muted-foreground mt-1">
-          Find yours at <a href="https://developers.google.com/maps/documentation/places/web-service/place-id" target="_blank" rel="noopener noreferrer" className="underline">Google&apos;s Place ID Finder</a>. With no API key configured, the import uses sample reviews labelled &quot;demo&quot;.
+          Find yours at <a href="https://developers.google.com/maps/documentation/places/web-service/place-id" target="_blank" rel="noopener noreferrer" className="underline">Google&apos;s Place ID Finder (opens in a new tab)</a>. With no API key configured, the import uses sample reviews labelled &quot;demo&quot;.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

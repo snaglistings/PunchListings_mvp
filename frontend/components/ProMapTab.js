@@ -227,7 +227,7 @@ export default function ProMapTab({ profile }) {
                         <a href={mapsUrl} target="_blank" rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
                           data-testid={`lead-directions-${l.id}`}>
-                          <Navigation className="h-3 w-3" />Get Directions
+                          <Navigation className="h-3 w-3" />Get Directions (opens in a new tab)
                         </a>
                       )}
                       {!revealed && (

@@ -548,7 +548,7 @@ export default function ProDashboard() {
                                   <a href={mapsUrl} target="_blank" rel="noopener noreferrer"
                                     className="text-primary hover:underline shrink-0 flex items-center gap-0.5"
                                     data-testid={`maps-link-${l.id}`}>
-                                    <ExternalLink className="h-2.5 w-2.5" />Map
+                                    <ExternalLink className="h-2.5 w-2.5" />Map (opens in a new tab)
                                   </a>
                                 </div>
                               );
@@ -663,7 +663,7 @@ export default function ProDashboard() {
                           <a href={mapsUrl} target="_blank" rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-primary hover:underline text-xs"
                             data-testid={`lead-preview-map-${previewLead.id}`}>
-                            <ExternalLink className="h-3 w-3" />Open in Google Maps
+                            <ExternalLink className="h-3 w-3" />Open in Google Maps (opens in a new tab)
                           </a>
                         </div>
                       )}

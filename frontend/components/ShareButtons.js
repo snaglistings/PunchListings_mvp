@@ -66,14 +66,14 @@ export default function ShareButtons({ url, text = '', imageUrl = '', testidPref
             className="flex items-center gap-2 px-3 py-2 rounded hover:bg-muted text-sm"
             data-testid={`${testidPrefix}-facebook`}
           >
-            <Facebook className="h-4 w-4 text-[#1877F2]" /> Facebook
+            <Facebook className="h-4 w-4 text-[#1877F2]" /> Facebook (opens in a new tab)
           </button>
           <button
             onClick={() => openWindow(xUrl)}
             className="flex items-center gap-2 px-3 py-2 rounded hover:bg-muted text-sm"
             data-testid={`${testidPrefix}-twitter`}
           >
-            <Twitter className="h-4 w-4 text-foreground" /> X / Twitter
+            <Twitter className="h-4 w-4 text-foreground" /> X / Twitter (opens in a new tab)
           </button>
           <button
             onClick={() => openWindow(pinUrl)}
@@ -81,7 +81,7 @@ export default function ShareButtons({ url, text = '', imageUrl = '', testidPref
             data-testid={`${testidPrefix}-pinterest`}
           >
             <span className="h-4 w-4 rounded-full bg-[#E60023] text-white text-[10px] font-black flex items-center justify-center">P</span>
-            Pinterest
+            Pinterest (opens in a new tab)
           </button>
           <a
             href={smsHref}

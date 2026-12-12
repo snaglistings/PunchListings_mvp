@@ -120,7 +120,7 @@ export default function PortfolioGallery({ images = [], alt = 'Portfolio image' 
                 download
                 className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
               >
-                <Download className="h-3 w-3" /> Open original
+                <Download className="h-3 w-3" /> Open original (opens in a new tab)
               </a>
             </div>
           </div>

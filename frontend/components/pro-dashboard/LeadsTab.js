@@ -152,7 +152,7 @@ export default function LeadsTab({ leads, profile, onReveal, onMakeEstimate }) {
                       <a href={mapsUrl} target="_blank" rel="noopener noreferrer"
                         className="text-primary hover:underline shrink-0 flex items-center gap-0.5"
                         data-testid={`maps-link-${l.id}`}>
-                        <ExternalLink className="h-2.5 w-2.5" />Map
+                        <ExternalLink className="h-2.5 w-2.5" />Map (opens in a new tab)
                       </a>
                     </div>
                   )}

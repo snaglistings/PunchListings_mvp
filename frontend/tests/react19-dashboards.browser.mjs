@@ -98,6 +98,58 @@ try {
   await login(fixture.accounts.pro, '/pro/login', '/pro/dashboard');
   const proProfile = await page.evaluate(() => JSON.parse(localStorage.getItem('pl_profile') || 'null'));
   assert.ok(proProfile?.id);
+  await page.route(/\/api\/leads$/, (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify([{
+      id: 'new-tab-lead-browser-lead',
+      serviceSlug: 'plumbing',
+      revealedBy: [proProfile.id],
+      address: '123 Test Street',
+      zip: '30303',
+      name: 'Browser Test Client',
+      phone: '4045550100',
+      email: 'browser-client@staging.invalid',
+      createdAt: new Date().toISOString(),
+    }]),
+  }));
+  await page.route(/\/api\/leads\?/, (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      leads: [{
+        id: 'new-tab-map-browser-lead',
+        serviceSlug: 'plumbing',
+        revealedBy: [proProfile.id],
+        address: '123 Test Street',
+        city: 'Atlanta',
+        state: 'GA',
+        zip: '30303',
+        lat: 33.75,
+        lng: -84.39,
+      }],
+    }),
+  }));
+  await page.goto(`${base}/pro/dashboard?tab=profile`);
+  await page.getByTestId('google-reviews-card').waitFor({ timeout: 30000 });
+  const placeIdLink = page.getByRole('link', {
+    name: "Google's Place ID Finder (opens in a new tab)",
+    exact: true,
+  });
+  await placeIdLink.waitFor({ timeout: 30000 });
+  assert.equal(await placeIdLink.getAttribute('target'), '_blank');
+  assert.match(await placeIdLink.getAttribute('rel'), /\bnoopener\b/);
+  assert.match(await placeIdLink.getAttribute('rel'), /\bnoreferrer\b/);
+  await page.getByTestId('share-btn').click();
+  const shareLink = page.getByRole('link', {
+    name: 'X / Twitter (opens in a new tab)',
+    exact: true,
+  });
+  await shareLink.waitFor();
+  assert.equal(await shareLink.getAttribute('target'), '_blank');
+  assert.match(await shareLink.getAttribute('rel'), /\bnoopener\b/);
+  assert.match(await shareLink.getAttribute('rel'), /\bnoreferrer\b/);
+  checks.push('review help and social share links announce new tabs and retain safe link attributes');
   for (const [tab, content] of [
     ['Estimates'],
     ['Invoices'],
@@ -119,6 +171,25 @@ try {
     assert.equal(await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).getAttribute('aria-selected'), 'true');
   }
   checks.push('professional dashboard renders and switches among estimates, invoices, guarantees, recurring, schedule, map, reviews and leads tabs');
+
+  const leadMapLink = page.getByRole('link', { name: 'Map (opens in a new tab)', exact: true });
+  await leadMapLink.waitFor({ timeout: 30000 });
+  assert.equal(await leadMapLink.getAttribute('target'), '_blank');
+  assert.match(await leadMapLink.getAttribute('rel'), /\bnoopener\b/);
+  assert.match(await leadMapLink.getAttribute('rel'), /\bnoreferrer\b/);
+  checks.push('lead-card map links announce the new tab and retain safe link attributes');
+
+  await page.getByRole('tab', { name: /^Map/ }).click();
+  await page.getByTestId('map-view-leads').click();
+  const directionsLink = page.getByRole('link', {
+    name: 'Get Directions (opens in a new tab)',
+    exact: true,
+  });
+  await directionsLink.waitFor({ timeout: 30000 });
+  assert.equal(await directionsLink.getAttribute('target'), '_blank');
+  assert.match(await directionsLink.getAttribute('rel'), /\bnoopener\b/);
+  assert.match(await directionsLink.getAttribute('rel'), /\bnoreferrer\b/);
+  checks.push('map directions announce the new tab and retain safe link attributes');
 
   await page.getByRole('tab', { name: /^Schedule/ }).click();
   await page.getByTestId('schedule-calendar').waitFor({ timeout: 30000 });
@@ -147,6 +218,39 @@ try {
   assert.equal(appointmentPayload?.proId, proProfile.id);
   await page.getByTestId('add-appt-form').waitFor({ state: 'detached' });
   checks.push('professional schedule form submits its selected date and service and closes after a successful response');
+
+  await page.route(new RegExp(`/api/pros/${proProfile.id}$`), async (route) => {
+    const response = await route.fetch();
+    const profile = await response.json();
+    profile.portfolio = ['https://example.invalid/browser-portfolio-image.jpg'];
+    await route.fulfill({ response, json: profile });
+  });
+  await page.goto(`${base}/pro/${proProfile.id}?tab=portfolio`);
+  await page.getByTestId('portfolio-thumb-0').click();
+  const openOriginalLink = page.getByRole('link', {
+    name: 'Open original (opens in a new tab)',
+    exact: true,
+  });
+  await openOriginalLink.waitFor({ timeout: 30000 });
+  assert.equal(await openOriginalLink.getAttribute('target'), '_blank');
+  assert.match(await openOriginalLink.getAttribute('rel'), /\bnoopener\b/);
+  assert.match(await openOriginalLink.getAttribute('rel'), /\bnoreferrer\b/);
+  checks.push('portfolio original link announces the new tab and retains safe link attributes');
+
+  await clearSession();
+  await login(fixture.accounts.admin, '/admin/login', '/admin/dashboard');
+  await page.getByRole('tab', { name: 'Referral Reconciliation', exact: true }).click();
+  await page.getByRole('heading', { name: 'Historical review candidates', exact: true }).waitFor({ timeout: 30000 });
+  for (const kind of ['payment', 'referral', 'refund', 'leadDebit', 'leadAccess']) {
+    const exportLink = page.getByRole('link', {
+      name: `Export ${kind} review page (JSON) (opens in a new tab)`,
+      exact: true,
+    });
+    await exportLink.waitFor({ timeout: 30000 });
+    assert.equal(await exportLink.getAttribute('target'), '_blank');
+    assert.match(await exportLink.getAttribute('rel'), /\bnoreferrer\b/);
+  }
+  checks.push('administrator exports announce new tabs and retain safe link attributes');
 
   await page.goto(base + '/react19-test');
   await page.getByRole('heading', { name: 'Calendar form test' }).waitFor();

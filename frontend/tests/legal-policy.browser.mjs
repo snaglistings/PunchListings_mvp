@@ -114,8 +114,12 @@ try{
   await page.getByText(/browser-checked-refund.*succeeded.*Checked/).waitFor({timeout:30000});
   await page.getByText(/browser-pending-refund.*pending.*payment_not_ready/).waitFor({timeout:30000});
   checks.push('blocked net refund, terminal administrator rejection and reversal check states displayed');
-  await page.getByRole('link',{name:'Export leadDebit review page (JSON)',exact:true}).waitFor({timeout:30000});
-  await page.getByRole('link',{name:'Export leadAccess review page (JSON)',exact:true}).waitFor({timeout:30000});
+  for (const kind of ['payment','referral','refund','leadDebit','leadAccess']) {
+    const exportLink = page.getByRole('link',{name:`Export ${kind} review page (JSON) (opens in a new tab)`,exact:true});
+    await exportLink.waitFor({timeout:30000});
+    assert.equal(await exportLink.getAttribute('target'),'_blank');
+    assert.match(await exportLink.getAttribute('rel'),/\bnoreferrer\b/);
+  }
   await page.getByRole('button',{name:'Record review snapshot',exact:true}).click();
   await page.getByText('Review snapshot recorded',{exact:true}).waitFor({timeout:30000});
   assert.ok(await D.collection('financial_review_runs').countDocuments({actorId:fixture.accounts.admin.id})>0);

@@ -80,7 +80,7 @@ export default function ShareButton({ url, title = '', text = '' }) {
               data-testid={`share-${l.label.toLowerCase().split(' ')[0]}`}
             >
               <l.icon className="h-4 w-4" />
-              <span>{l.label}</span>
+              <span>{l.label} (opens in a new tab)</span>
             </a>
           ))}
         </div>
