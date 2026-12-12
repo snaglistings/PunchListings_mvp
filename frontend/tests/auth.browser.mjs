@@ -96,6 +96,79 @@ async function reviewPolicyDisclosuresWithKeyboard(){
  checks.push('keyboard users can expand and collapse all three policy disclosures with Enter and Space, then reach each full-policy link before its checkbox');
 }
 
+async function reviewPolicyDisclosuresOnMobile(){
+ const policySlugs=['terms','privacy','guidelines'];
+ const longPolicies=policySlugs.map(slug=>({
+  slug,
+  title:`${slug} mobile policy`,
+  version:`${slug}-mobile-v1`,
+  content:[
+   ...Array.from({length:24},(_,index)=>`${slug} section ${index+1}: This policy text continues across several lines so mobile readers can scroll through its complete content.`),
+   `${slug}-${'unbroken'.repeat(40)}`,
+   `${slug}-END-OF-POLICY`,
+  ].join('\n'),
+ }));
+ await page.setViewportSize({width:360,height:800});
+ await page.route('**/api/legal',route=>route.fulfill({
+  status:200,
+  contentType:'application/json',
+  body:JSON.stringify({policies:longPolicies}),
+ }));
+ await page.goto(base+'/pro/signup');
+ const summaries=page.locator('[data-testid="policy-checks"] summary');
+ const links=page.locator('[data-testid="policy-checks"] a');
+ const checkboxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+ await checkboxes.nth(2).waitFor();
+ assert.equal(await summaries.count(),3);
+
+ for(let i=0;i<policySlugs.length;i++){
+  const slug=policySlugs[i];
+  const summary=summaries.nth(i);
+  const details=summary.locator('xpath=..');
+  const content=details.locator('.whitespace-pre-wrap');
+  const link=links.nth(i);
+  const checkbox=checkboxes.nth(i);
+
+  await summary.click();
+  assert.equal(await details.evaluate(element=>element.open),true);
+  const dimensions=await content.evaluate(element=>({
+   clientWidth:element.clientWidth,
+   scrollWidth:element.scrollWidth,
+   clientHeight:element.clientHeight,
+   scrollHeight:element.scrollHeight,
+   text:element.textContent,
+  }));
+  assert.ok(dimensions.scrollHeight>dimensions.clientHeight,'Long policy text should scroll vertically');
+  assert.ok(dimensions.scrollWidth<=dimensions.clientWidth,'Policy text should not overflow horizontally');
+  assert.ok(dimensions.text.includes(`${slug}-END-OF-POLICY`),'The complete policy text should be present');
+  await content.evaluate(element=>{element.scrollTop=element.scrollHeight;});
+  assert.equal(await content.evaluate(element=>element.scrollTop+element.clientHeight>=element.scrollHeight),true);
+  assert.ok(await link.isVisible());
+
+  await summary.focus();
+  let reachedLink=false;
+  for(let tab=0;tab<4;tab++){
+   await page.keyboard.press('Tab');
+   if(await link.evaluate(element=>document.activeElement===element)){
+    reachedLink=true;
+    break;
+   }
+   assert.equal(await checkbox.evaluate(element=>document.activeElement===element),false);
+   assert.equal(await details.evaluate(element=>element.contains(document.activeElement)),true);
+  }
+  assert.equal(reachedLink,true,'The policy link should remain reachable after scrolling the full text');
+  await page.keyboard.press('Tab');
+  assert.equal(await checkbox.evaluate(element=>document.activeElement===element),true);
+  assert.equal(await checkbox.isVisible(),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
+ }
+
+ for(let i=0;i<policySlugs.length;i++)await summaries.nth(i).click();
+ await page.unroute('**/api/legal');
+ await page.setViewportSize({width:1440,height:1000});
+ checks.push('all three policy disclosures expand and scroll at a 360px viewport without horizontal overflow, and their links and consent checkboxes remain reachable');
+}
+
 async function signIn(account,path,destination,redirect,expectedSearch=''){
  const loginUrl=new URL(path,base);
  if(redirect)loginUrl.searchParams.set('redirect',redirect);
@@ -175,6 +248,7 @@ try{
  assert.equal(await page.getByTestId('auth-business-input').count(),1);
  assert.equal(await page.getByTestId('auth-zip-input').count(),1);
  await reviewPolicyDisclosuresWithKeyboard();
+ await reviewPolicyDisclosuresOnMobile();
  await acceptPolicies();
  await page.getByTestId('auth-submit-btn').click();
  await page.getByText('Email & password required',{exact:true}).waitFor();
