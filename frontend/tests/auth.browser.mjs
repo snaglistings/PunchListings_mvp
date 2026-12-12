@@ -36,6 +36,7 @@ async function reviewPolicyDisclosuresWithKeyboard(){
  await checkboxes.nth(2).waitFor();
  assert.equal(await summaries.count(),3);
  assert.equal(await links.count(),3);
+ assert.equal(await page.getByRole('link',{name:'Read full policy (opens in a new tab)',exact:true}).count(),3);
  assert.equal(await checkboxes.count(),3);
  await page.locator('#auth-password').focus();
 
@@ -63,6 +64,9 @@ async function reviewPolicyDisclosuresWithKeyboard(){
   }
   assert.equal(reachedLink,true,'The full-policy link should be reachable after reviewing the expanded text');
   assert.equal(await link.getAttribute('href'),`/${['terms','privacy','guidelines'][i]}`);
+  assert.equal(await link.textContent(),'Read full policy (opens in a new tab)');
+  assert.equal(await link.getAttribute('target'),'_blank');
+  assert.equal(await link.getAttribute('rel'),'noopener noreferrer');
   await page.keyboard.press('Tab');
   assert.equal(await checkbox.evaluate(element=>document.activeElement===element),true);
 
@@ -93,7 +97,14 @@ async function reviewPolicyDisclosuresWithKeyboard(){
   await page.keyboard.press('Tab');
   assert.equal(await checkbox.evaluate(element=>document.activeElement===element),true);
  }
- checks.push('keyboard users can expand and collapse all three policy disclosures with Enter and Space, then reach each full-policy link before its checkbox');
+ const policyPopupPromise=page.waitForEvent('popup');
+ await links.nth(0).click();
+ const policyPopup=await policyPopupPromise;
+ await policyPopup.waitForLoadState('domcontentloaded');
+ assert.equal(new URL(policyPopup.url()).pathname,'/terms');
+ assert.equal(new URL(page.url()).pathname,'/pro/signup');
+ await policyPopup.close();
+ checks.push('keyboard users can expand and collapse all three policy disclosures with Enter and Space, then reach each labeled new-tab link before its checkbox; clicking a policy link opens a separate tab and keeps signup open');
 }
 
 async function reviewPolicyDisclosuresOnMobile(){

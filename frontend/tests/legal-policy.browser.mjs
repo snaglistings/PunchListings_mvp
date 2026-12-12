@@ -61,7 +61,7 @@ try{
     assert.equal(await boxes.count(),3);
     for(let i=0;i<3;i++)assert.equal(await boxes.nth(i).isChecked(),false);
     assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
-    assert.equal(await page.getByRole('link',{name:'Read full policy'}).count(),3);
+    assert.equal(await page.getByRole('link',{name:'Read full policy (opens in a new tab)',exact:true}).count(),3);
     await boxes.nth(0).check();await boxes.nth(1).check();
     assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
     await boxes.nth(2).check();
