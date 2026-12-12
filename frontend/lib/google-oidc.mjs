@@ -10,24 +10,65 @@ const digest = (value) => createHash('sha256').update(value).digest('base64url')
 const random = () => randomBytes(32).toString('base64url');
 const jwksCaches = new WeakMap();
 
-export function googleOidcConfig(env = process.env, purpose = 'login') {
-  if (env.APP_ENV !== 'production' || env.NODE_ENV !== 'production' ||
-      env.GOOGLE_OAUTH_MODE !== 'live' || env.GOOGLE_OAUTH_LIVE_APPROVED !== 'true') return null;
-  if (!['login', 'signup', 'link'].includes(purpose)) reject();
-  const clientId = env.GOOGLE_OAUTH_CLIENT_ID;
-  const secret = env.GOOGLE_OAUTH_CLIENT_SECRET;
-  if (typeof clientId !== 'string' || !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) ||
-      typeof secret !== 'string' || !secret.trim()) reject();
+function callbackPath(purpose) {
+  return purpose === 'business'
+    ? '/api/auth/google/business/callback'
+    : purpose === 'link'
+      ? '/api/auth/google/link/callback'
+      : purpose === 'signup'
+        ? '/api/auth/google/signup/callback'
+        : '/api/auth/google/callback';
+}
+
+function appOrigin(env) {
   let origin;
   try { origin = new URL(env.APP_ORIGIN); } catch { reject(); }
+  if (origin.origin !== env.APP_ORIGIN || origin.username || origin.password ||
+      origin.search || origin.hash) reject();
+  return origin;
+}
+
+export function googleOAuthMockEnabled(env = process.env, purpose = 'login') {
+  if (!['login', 'signup', 'link'].includes(purpose) ||
+      env.APP_ENV !== 'isolated' || env.CONFIRM_ISOLATED_STAGING !== 'true' ||
+      env.GOOGLE_OAUTH_MODE !== 'mock' || env.GOOGLE_OAUTH_MOCK_ENABLED !== 'true' ||
+      env.GOOGLE_OAUTH_LIVE_APPROVED !== 'false' ||
+      env.GOOGLE_OAUTH_CLIENT_ID || env.GOOGLE_OAUTH_CLIENT_SECRET) return false;
+  try {
+    const origin = appOrigin(env);
+    return origin.protocol === 'https:' ||
+      (origin.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname));
+  } catch {
+    return false;
+  }
+}
+
+export function googleOidcConfig(env = process.env, purpose = 'login') {
+  if (!['login', 'signup', 'link', 'business'].includes(purpose)) reject();
+  if (googleOAuthMockEnabled(env, purpose)) {
+    const origin = appOrigin(env).origin;
+    return {
+      mode: 'mock',
+      clientId: 'isolated-mock-client',
+      secret: '',
+      origin,
+      redirectUri: origin + callbackPath(purpose),
+    };
+  }
+  if (env.APP_ENV !== 'production' || env.NODE_ENV !== 'production') return null;
+  const business = purpose === 'business';
+  if (business
+    ? env.GOOGLE_BUSINESS_MODE !== 'live' || env.GOOGLE_BUSINESS_ENABLED !== 'true' ||
+      env.GOOGLE_BUSINESS_LIVE_APPROVED !== 'true'
+    : env.GOOGLE_OAUTH_MODE !== 'live' || env.GOOGLE_OAUTH_LIVE_APPROVED !== 'true') return null;
+  const clientId = business ? env.GOOGLE_BUSINESS_CLIENT_ID : env.GOOGLE_OAUTH_CLIENT_ID;
+  const secret = business ? env.GOOGLE_BUSINESS_CLIENT_SECRET : env.GOOGLE_OAUTH_CLIENT_SECRET;
+  if (typeof clientId !== 'string' || !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId) ||
+      typeof secret !== 'string' || !secret.trim()) reject();
+  const origin = appOrigin(env);
   if (origin.protocol !== 'https:' || origin.origin !== env.APP_ORIGIN ||
       origin.username || origin.password || origin.search || origin.hash) reject();
-  const callback = purpose === 'link'
-    ? '/api/auth/google/link/callback'
-    : purpose === 'signup'
-      ? '/api/auth/google/signup/callback'
-      : '/api/auth/google/callback';
-  return { clientId, secret, origin: origin.origin, redirectUri: origin.origin + callback };
+  return { mode: 'live', clientId, secret, origin: origin.origin, redirectUri: origin.origin + callbackPath(purpose) };
 }
 
 export function createOidcChallenge() {
@@ -41,23 +82,68 @@ export function createOidcChallenge() {
 }
 
 export function googleAuthorizationUrl(config, challenge, purpose = 'login') {
-  if (!config || !['login', 'signup', 'link'].includes(purpose) ||
+  if (!config || !['login', 'signup', 'link', 'business'].includes(purpose) ||
       !opaque(challenge?.state) || !opaque(challenge?.nonce) ||
       !opaque(challenge?.verifier) || challenge.challenge !== digest(challenge.verifier)) reject();
+  if (config.mode === 'mock') {
+    const url = new URL('/api/auth/google/mock/authorize', config.origin);
+    url.searchParams.set('purpose', purpose);
+    url.searchParams.set('state', challenge.state);
+    return url.href;
+  }
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   for (const [key, value] of Object.entries({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: 'code',
-    scope: 'openid email profile',
+    scope: purpose === 'business'
+      ? 'openid email profile https://www.googleapis.com/auth/business.manage'
+      : 'openid email profile',
     state: challenge.state,
     nonce: challenge.nonce,
     code_challenge: challenge.challenge,
     code_challenge_method: 'S256',
-    prompt: purpose === 'link' ? 'consent select_account' : 'select_account',
-    access_type: 'online',
+    prompt: ['link', 'business'].includes(purpose) ? 'consent select_account' : 'select_account',
+    access_type: purpose === 'business' ? 'offline' : 'online',
   })) url.searchParams.set(key, value);
   return url.href;
+}
+
+export function createGoogleMockCode({ purpose, email, subject } = {}, env = process.env) {
+  if (!googleOAuthMockEnabled(env, purpose) ||
+      typeof email !== 'string' || email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      typeof subject !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(subject)) reject();
+  return `mock.${Buffer.from(JSON.stringify({
+    purpose, email: email.trim().toLowerCase(), subject, emailVerified: true, mocked: true,
+  }), 'utf8').toString('base64url')}`;
+}
+
+function decodeGoogleMockCode(code, purpose, env) {
+  if (!googleOAuthMockEnabled(env, purpose) || typeof code !== 'string' ||
+      !code.startsWith('mock.') || code.length > 2048) reject();
+  let value;
+  try {
+    const encoded = code.slice(5);
+    if (!/^[A-Za-z0-9_-]+$/.test(encoded)) reject();
+    value = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (Buffer.from(encoded, 'base64url').toString('base64url') !== encoded) reject();
+  } catch {
+    reject();
+  }
+  if (!value || value.purpose !== purpose || value.mocked !== true ||
+      value.emailVerified !== true ||
+      typeof value.email !== 'string' || value.email !== value.email.toLowerCase() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email) ||
+      typeof value.subject !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(value.subject)) reject();
+  return Object.freeze({
+    issuer: GOOGLE_ISSUER,
+    subject: value.subject,
+    email: value.email,
+    emailVerified: true,
+    mocked: true,
+    mode: 'mock',
+  });
 }
 
 function decodeSegment(segment) {
@@ -162,6 +248,7 @@ export async function exchangeGoogleCode({
 } = {}) {
   try {
     const config = googleOidcConfig(env, purpose);
+    if (config?.mode === 'mock') return decodeGoogleMockCode(code, purpose, env);
     if (!config || typeof code !== 'string' || !code || code.length > 2048 ||
         /[\s\x00-\x1f]/.test(code) || !opaque(verifier) || !opaque(nonce) ||
         typeof fetchImpl !== 'function') reject();
@@ -184,6 +271,52 @@ export async function exchangeGoogleCode({
       keys = await googleJwks(fetchImpl, { force: true });
     }
     return verifyGoogleIdToken(tokenResponse.id_token, { keys, clientId: config.clientId, nonce });
+  } catch {
+    reject();
+  }
+}
+
+export async function exchangeGoogleBusinessCode({
+  code, verifier, nonce, env = process.env, fetchImpl = globalThis.fetch,
+} = {}) {
+  try {
+    const config = googleOidcConfig(env, 'business');
+    if (!config || typeof code !== 'string' || !code || code.length > 2048 ||
+        /[\s\x00-\x1f]/.test(code) || !opaque(verifier) || !opaque(nonce) ||
+        typeof fetchImpl !== 'function') reject();
+    const body = new URLSearchParams({
+      code, client_id: config.clientId, client_secret: config.secret,
+      redirect_uri: config.redirectUri, grant_type: 'authorization_code',
+      code_verifier: verifier,
+    });
+    const tokenResponse = await boundedJson(await fetchImpl(
+      'https://oauth2.googleapis.com/token',
+      {
+        method: 'POST', body, redirect: 'error', cache: 'no-store',
+        headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(7000),
+      },
+    ));
+    const scopes = typeof tokenResponse.scope === 'string' ? tokenResponse.scope.split(/\s+/) : [];
+    if (typeof tokenResponse.id_token !== 'string' ||
+        typeof tokenResponse.access_token !== 'string' || !tokenResponse.access_token ||
+        typeof tokenResponse.refresh_token !== 'string' || !tokenResponse.refresh_token ||
+        !Number.isSafeInteger(tokenResponse.expires_in) ||
+        tokenResponse.expires_in < 60 || tokenResponse.expires_in > 3600 ||
+        !scopes.includes('https://www.googleapis.com/auth/business.manage')) reject();
+    const tokenHeader = decodeSegment(tokenResponse.id_token.split('.')[0]);
+    let keys = await googleJwks(fetchImpl);
+    if (!keys.some((key) => key?.kid === tokenHeader.kid)) {
+      keys = await googleJwks(fetchImpl, { force: true });
+    }
+    const identity = verifyGoogleIdToken(tokenResponse.id_token, {
+      keys, clientId: config.clientId, nonce,
+    });
+    return Object.freeze({
+      identity,
+      accessToken: tokenResponse.access_token,
+      refreshToken: tokenResponse.refresh_token,
+      expiresIn: tokenResponse.expires_in,
+    });
   } catch {
     reject();
   }

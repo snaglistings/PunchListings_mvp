@@ -237,7 +237,32 @@ export async function searchPlaces(query, {
   const normalized = normalizeLookupQuery(query);
   if (!['address', 'business'].includes(kind)) fail('PLACES_INVALID_QUERY', 400);
   const config = placesConfig(env);
-  if (config.mode === 'mock') return mockPlacesLookup(normalized, { kind, env });
+  if (config.mode === 'mock') {
+    const mock = mockPlacesLookup(normalized, { kind, env });
+    if (!D || !accountId) return mock;
+    const places = await requestWithReservation({
+      accountId, env, D, reservationRunner,
+      path: 'places:searchText',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: { textQuery: normalized },
+      fetchImpl: async (url) => {
+        if (url !== 'https://places.googleapis.com/v1/places:searchText') {
+          fail('PLACES_UNAVAILABLE', 502);
+        }
+        return Response.json({
+          places: mock.places.map((place) => ({
+            id: place.id,
+            displayName: { text: place.name },
+            formattedAddress: place.address,
+            googleMapsUri: place.googleMapsUri,
+          })),
+        });
+      },
+      normalize: normalizePlacesLookup,
+    });
+    return Object.freeze({ mocked: true, places });
+  }
   const textQuery = kind === 'address' ? normalized : normalized;
   const responsePlaces = await requestWithReservation({
     accountId, env, D, fetchImpl, reservationRunner,
@@ -257,19 +282,34 @@ export async function fetchPlacesReviews(placeId, {
   const id = validatePlaceId(placeId);
   const config = placesConfig(env);
   if (config.mode === 'mock') {
+    const mockPayload = {
+      id: `synthetic-${id}`,
+      displayName: { text: 'Synthetic fixture business' },
+      googleMapsUri: '',
+      reviews: [{
+        authorAttribution: { displayName: 'Synthetic test reviewer' },
+        rating: 4,
+        text: { text: 'Synthetic fixture; not a customer review.', languageCode: 'en' },
+        relativePublishTimeDescription: 'Synthetic fixture',
+      }],
+    };
+    if (D && accountId) {
+      const result = await requestWithReservation({
+        accountId, env, D, reservationRunner,
+        path: `places/${encodeURIComponent(id)}`,
+        fetchImpl: async (url) => {
+          if (url !== `https://places.googleapis.com/v1/places/${encodeURIComponent(id)}`) {
+            fail('PLACES_UNAVAILABLE', 502);
+          }
+          return Response.json(mockPayload);
+        },
+        normalize: normalizePlacesReviews,
+      });
+      return Object.freeze({ mocked: true, ...result });
+    }
     return Object.freeze({
       mocked: true,
-      ...normalizePlacesReviews({
-        id: `synthetic-${id}`,
-        displayName: { text: 'Synthetic fixture business' },
-        googleMapsUri: '',
-        reviews: [{
-          authorAttribution: { displayName: 'Synthetic test reviewer' },
-          rating: 4,
-          text: { text: 'Synthetic fixture; not a customer review.', languageCode: 'en' },
-          relativePublishTimeDescription: 'Synthetic fixture',
-        }],
-      }),
+      ...normalizePlacesReviews(mockPayload),
     });
   }
   const result = await requestWithReservation({

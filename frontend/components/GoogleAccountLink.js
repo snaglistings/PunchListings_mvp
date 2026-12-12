@@ -6,6 +6,7 @@ export default function GoogleAccountLink() {
   const [linkEnabled, setLinkEnabled] = useState(false);
   const [unlinkEnabled, setUnlinkEnabled] = useState(false);
   const [linked, setLinked] = useState(false);
+  const [mocked, setMocked] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -20,6 +21,7 @@ export default function GoogleAccountLink() {
         setLinkEnabled(data?.linkEnabled === true);
         setUnlinkEnabled(data?.unlinkEnabled === true);
         setLinked(data?.linked === true);
+        setMocked(data?.mockedIdentity === true);
       }
     } catch {}
   }
@@ -44,8 +46,13 @@ export default function GoogleAccountLink() {
       setPassword('');
       if (!response.ok || typeof data?.authorizationUrl !== 'string') throw new Error();
       const authorizationUrl = new URL(data.authorizationUrl);
-      if (authorizationUrl.origin !== 'https://accounts.google.com' ||
-          authorizationUrl.pathname !== '/o/oauth2/v2/auth') throw new Error();
+      const mockRedirect = data.mode === 'mock' &&
+        authorizationUrl.origin === window.location.origin &&
+        authorizationUrl.pathname === '/api/auth/google/mock/authorize';
+      const liveRedirect = data.mode === 'live' &&
+        authorizationUrl.origin === 'https://accounts.google.com' &&
+        authorizationUrl.pathname === '/o/oauth2/v2/auth';
+      if (!mockRedirect && !liveRedirect) throw new Error();
       window.location.assign(authorizationUrl.href);
     } catch {
       setError('Could not start linking. Check your password and verified email, then retry.');
@@ -82,6 +89,9 @@ export default function GoogleAccountLink() {
     <section className="my-4 rounded-xl border bg-card p-4 space-y-3" data-testid="google-account-link">
       <div>
         <h3 className="font-semibold">Google sign-in</h3>
+        {mocked && <p role="status" className="text-xs font-medium text-muted-foreground">
+          SYNTHETIC TEST DATA — no Google account is linked.
+        </p>}
         <p className="text-sm text-muted-foreground">
           {linked
             ? 'A Google account is linked to your verified email.'

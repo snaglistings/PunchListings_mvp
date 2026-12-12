@@ -76,18 +76,21 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   const allAccepted=isValidPolicyList(policies)&&policies.every(p=>agreements[p.slug]===p.version);
   const [loading, setLoading] = useState(false);
   const [googleEnabled,setGoogleEnabled]=useState(false);
+  const [googleMock,setGoogleMock]=useState(false);
   const [googleBusy,setGoogleBusy]=useState(false);
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   useEffect(() => setMounted(true), []);
   useEffect(() => {
     setGoogleEnabled(false);
+    setGoogleMock(false);
     if (!['login', 'signup'].includes(mode) || !['client', 'pro'].includes(role)) return;
     const controller = new AbortController();
     fetch('/api/auth/google/status', { cache: 'no-store', signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (!controller.signal.aborted) {
+          setGoogleMock(data?.mockedProvider === true);
           setGoogleEnabled(mode === 'login'
             ? data?.loginEnabled === true
             : data?.signupEnabled === true);
@@ -162,8 +165,13 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
         throw new Error(data?.error || 'Google sign-in is unavailable.');
       }
       const authorizationUrl = new URL(data.authorizationUrl);
-      if (authorizationUrl.origin !== 'https://accounts.google.com' ||
-          authorizationUrl.pathname !== '/o/oauth2/v2/auth') throw new Error();
+      const mockRedirect = data.mode === 'mock' &&
+        authorizationUrl.origin === window.location.origin &&
+        authorizationUrl.pathname === '/api/auth/google/mock/authorize';
+      const liveRedirect = data.mode === 'live' &&
+        authorizationUrl.origin === 'https://accounts.google.com' &&
+        authorizationUrl.pathname === '/o/oauth2/v2/auth';
+      if (!mockRedirect && !liveRedirect) throw new Error();
       window.location.assign(authorizationUrl.href);
     } catch (error) {
       toast.error(error.message || 'Google sign-in could not be started.');
@@ -329,6 +337,9 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
                   <span aria-hidden="true" className="mr-2 font-bold text-base text-blue-600">G</span>
                   {googleBusy ? 'Connecting…' : mode === 'login' ? 'Continue with Google' : 'Sign up with Google'}
                 </Button>
+                {googleMock && <p role="status" className="text-xs text-muted-foreground">
+                  Isolated synthetic provider; no Google account is contacted.
+                </p>}
               </div>}
             </form>
 

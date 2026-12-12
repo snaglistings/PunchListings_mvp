@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Edit2, Save } from 'lucide-react';
 import AutoMatchSettings from '@/components/pro-dashboard/AutoMatchSettings';
 import GoogleReviewsImporter from '@/components/pro-dashboard/GoogleReviewsImporter';
+import GoogleBusinessProfileSettings from '@/components/pro-dashboard/GoogleBusinessProfileSettings';
 import ShareButton from '@/components/ShareButton';
 
 function scoreBreakdown(profile) {
@@ -118,6 +119,7 @@ export default function ProfileTab({ profile, services, analytics, profileEdit, 
         </div>
         <GoogleReviewsImporter proId={profile.id} />
       </Card>
+      <GoogleBusinessProfileSettings />
     </>
   );
 }

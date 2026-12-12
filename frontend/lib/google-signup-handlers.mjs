@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   createOidcChallenge, exchangeGoogleCode, googleAuthorizationUrl, googleOidcConfig,
+  googleOAuthMockEnabled,
 } from './google-oidc.mjs';
 import { assertGoogleAuthIndexes } from './google-auth-schema.mjs';
 import {
@@ -19,6 +20,7 @@ const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-r
 const json = (body, status = 200) => Response.json(body, { status, headers });
 
 export function googleSignupConfig(env = process.env) {
+  if (googleOAuthMockEnabled(env, 'signup')) return googleOidcConfig(env, 'signup');
   if (env.GOOGLE_OAUTH_SIGNUP_APPROVED !== 'true' ||
       env.GOOGLE_OAUTH_LOGIN_APPROVED !== 'true' ||
       env.GOOGLE_OAUTH_STORAGE_QUALIFIED !== 'true' ||
@@ -77,6 +79,7 @@ export function createGoogleSignupHandlers({
       });
       const response = json({
         authorizationUrl: googleAuthorizationUrl(config, challenge, 'signup'),
+        mode: config.mode,
       });
       response.headers.append('Set-Cookie', oauthCookie(challenge.browserBinding));
       return response;

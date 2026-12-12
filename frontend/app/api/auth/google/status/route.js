@@ -1,4 +1,5 @@
 import { googleLoginConfig } from '@/lib/google-login-handlers.mjs';
+import { googleOAuthMockEnabled } from '@/lib/google-oidc.mjs';
 import { googleSignupConfig } from '@/lib/google-signup-handlers.mjs';
 import { googleLinkConfig } from '@/lib/google-link-handlers.mjs';
 import { googleUnlinkConfig } from '@/lib/google-unlink.mjs';
@@ -15,6 +16,7 @@ export async function GET(req) {
     signupEnabled: enabled(googleSignupConfig),
     linkEnabled: enabled(googleLinkConfig),
     unlinkEnabled: enabled(googleUnlinkConfig),
+    mockedProvider: googleOAuthMockEnabled(process.env, 'login'),
     linked: false,
   };
   if (extractToken(req)) {
@@ -24,8 +26,10 @@ export async function GET(req) {
       if (user && ['client', 'pro'].includes(user.role)) {
         const link = await D.collection('google_auth_identities').findOne({
           userId: user.id, status: 'linked', revokedAt: null,
+          ...(!googleOAuthMockEnabled(process.env, 'login') ? { mocked: { $ne: true } } : {}),
         }, { projection: { _id: 1 } });
         result.linked = Boolean(link);
+        result.mockedIdentity = link?.mocked === true;
       }
     } catch {
       // Provider availability is independent of an optional status lookup.

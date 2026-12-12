@@ -1,4 +1,4 @@
-import { googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode } from './google-oidc.mjs';
+import { googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode, googleOAuthMockEnabled } from './google-oidc.mjs';
 import {
   assertGoogleAuthIndexes,
 } from './google-auth-schema.mjs';
@@ -13,6 +13,7 @@ const json = (body, status = 200) => Response.json(body, { status, headers });
 const deny = () => { throw new Error('GOOGLE_LOGIN_REJECTED'); };
 
 export function googleLoginConfig(env = process.env) {
+  if (googleOAuthMockEnabled(env, 'login')) return googleOidcConfig(env, 'login');
   if (env.GOOGLE_OAUTH_LOGIN_APPROVED !== 'true' ||
       env.GOOGLE_OAUTH_STORAGE_QUALIFIED !== 'true') return null;
   return googleOidcConfig(env, 'login');
@@ -50,6 +51,7 @@ export function createGoogleLoginHandlers({
       });
       const response = json({
         authorizationUrl: googleAuthorizationUrl(config, challenge, 'login'),
+        mode: config.mode,
       });
       response.headers.append('Set-Cookie', oauthCookie(challenge.browserBinding));
       return response;
@@ -90,7 +92,9 @@ export function createGoogleLoginHandlers({
         code: params.get('code'), verifier: state.verifier,
         nonce: state.nonce, purpose: 'login', env,
       });
-      const user = await resolveLinkedGoogleAccount(D, identity, state.role);
+      const user = await resolveLinkedGoogleAccount(D, identity, state.role, {
+        allowMock: config.mode === 'mock',
+      });
       const cookies = await issueCookies(user);
       if (!Array.isArray(cookies) || cookies.length !== 2 ||
           cookies.some((cookie) => typeof cookie !== 'string' || !cookie.includes('HttpOnly'))) deny();

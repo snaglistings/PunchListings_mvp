@@ -2,8 +2,8 @@
 import os
 import re
 from urllib.parse import urlsplit, parse_qsl, unquote
-STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v4'
-STAGING_READINESS_VERSION = 4
+STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v5'
+STAGING_READINESS_VERSION = 5
 STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1'
 PRODUCTION_READINESS_CLAIM_ID = 'production-readiness-v1'
 PRODUCTION_READINESS_VERSION = 1

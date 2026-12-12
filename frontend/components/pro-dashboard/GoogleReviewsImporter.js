@@ -14,10 +14,15 @@ const errorCopy = {
   PLACES_USAGE_UNQUALIFIED: 'Google Places usage controls are unavailable. No request was sent.',
   PLACES_UNAVAILABLE: 'Google Places could not complete the request. Please try again later.',
   PLACES_INVALID_ID: 'Enter a valid Google Place ID.',
+  PLACES_INVALID_QUERY: 'Enter a business name or address to search.',
 };
 
 export default function GoogleReviewsImporter({ proId }) {
   const [placeId, setPlaceId] = useState('');
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState('business');
+  const [matches, setMatches] = useState([]);
+  const [matchesMocked, setMatchesMocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -46,8 +51,88 @@ export default function GoogleReviewsImporter({ proId }) {
     }
   };
 
+  const search = async () => {
+    setBusy(true);
+    setError('');
+    setMatches([]);
+    setMatchesMocked(false);
+    setResult(null);
+    try {
+      const response = await fetch('/api/google/places/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ query, kind }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(errorCopy[data.code] || 'Google place search failed. Please try again later.');
+        return;
+      }
+      setMatches(data.places || []);
+      setMatchesMocked(data.mocked === true);
+      if (!data.places?.length) setError('Google did not return a matching place.');
+    } catch {
+      setError('Google place search failed. Please check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+        <div>
+          <Label htmlFor="google-place-search">Find a business or address</Label>
+          <Input
+            id="google-place-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Business name or street address"
+            maxLength={256}
+            autoComplete="off"
+            data-testid="google-place-search"
+          />
+        </div>
+        <div>
+          <Label htmlFor="google-place-search-kind">Search type</Label>
+          <select
+            id="google-place-search-kind"
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            value={kind}
+            onChange={(event) => setKind(event.target.value)}
+            data-testid="google-place-search-kind"
+          >
+            <option value="business">Business</option>
+            <option value="address">Address</option>
+          </select>
+        </div>
+      </div>
+      <Button onClick={search} disabled={busy || !query.trim()} variant="outline" data-testid="google-place-search-btn">
+        <Search className="mr-1 h-4 w-4" />
+        {busy ? 'Searching…' : 'Search Google Maps'}
+      </Button>
+      {matches.length > 0 && (
+        <div className="space-y-2" aria-label="Google place search results">
+          {matchesMocked && <Badge variant="outline">SYNTHETIC TEST DATA</Badge>}
+          {matches.map((place) => (
+            <article key={place.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+              <div className="min-w-0">
+                <p className="font-medium">{place.name}</p>
+                <p className="text-xs text-muted-foreground">{place.address}</p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => { setPlaceId(place.id); setMatches([]); setError(''); }}
+                data-testid={`google-place-select-${place.id}`}
+              >
+                Use this place
+              </Button>
+            </article>
+          ))}
+        </div>
+      )}
       <div>
         <Label htmlFor="google-place-id">Google Place ID</Label>
         <Input

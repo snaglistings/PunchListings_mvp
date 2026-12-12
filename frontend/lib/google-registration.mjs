@@ -71,9 +71,9 @@ export function registrationRecords(input, identity, {
   const lastName = lastParts.join(' ');
   const common = {
     email: identity.email,
-    verifiedEmail: true,
-    verifiedEmailAt: verifiedAt,
-    verifiedEmailDestination: identity.email,
+    verifiedEmail: identity.mocked !== true,
+    verifiedEmailAt: identity.mocked === true ? null : verifiedAt,
+    verifiedEmailDestination: identity.mocked === true ? null : identity.email,
   };
   const user = {
     id: userId, name: displayName, ...common, password: passwordHash,
@@ -150,6 +150,7 @@ export async function registerGoogleAccount(D, session, {
     userId: records.user.id, userRecordId: userResult.insertedId,
     accountTokenVersion: 0, status: 'linked', revokedAt: null,
     linkedAt: new Date(now),
+    ...(identity.mocked === true ? { mocked: true, mode: 'mock' } : {}),
   }, { session });
 
   if (form.role === 'pro') {

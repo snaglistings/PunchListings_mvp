@@ -13,6 +13,8 @@ const PUBLIC_GOOGLE_AUTH = new Map([
   ['/api/auth/google/callback', new Set(['GET'])],
   ['/api/auth/google/signup/start', new Set(['POST'])],
   ['/api/auth/google/signup/callback', new Set(['GET'])],
+  ['/api/auth/google/mock/authorize', new Set(['GET'])],
+  ['/api/auth/google/business/callback', new Set(['GET'])],
 ]);
 const PUBLIC_READS = [
   /^\/api\/(?:health|ready|stats|cms|settings|industries|services|skills|trades|search|landing-media|leads|jobs|reviews|forum\/posts|pros|pro\/spotlight|map\/jobs|credits\/packages)$/,

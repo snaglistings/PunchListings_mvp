@@ -8,7 +8,7 @@ import { registerGoogleAccount } from '../lib/google-registration.mjs';
 import { POLICY_SLUGS, policyView } from '../lib/legal-policies.mjs';
 import { GOOGLE_ISSUER } from '../lib/google-oidc.mjs';
 
-const uri = 'mongodb://127.0.0.1:27097/?directConnection=true&replicaSet=pl_disposable';
+const uri = 'mongodb://127.0.0.1:27097/?directConnection=true&replicaSet=pl_places_disposable';
 const enabled = process.env.GOOGLE_AUTH_DISPOSABLE_MONGO === 'true';
 
 test('disposable Mongo replica set atomically consumes state and rolls back registration', {
@@ -29,7 +29,7 @@ test('disposable Mongo replica set atomically consumes state and rolls back regi
   try {
     await client.connect();
     const hello = await client.db('admin').command({ hello: 1 });
-    assert.equal(hello.setName, 'pl_disposable');
+    assert.equal(hello.setName, 'pl_places_disposable');
     assert.equal(hello.isWritablePrimary, true);
     assert.ok(hello.hosts?.includes('127.0.0.1:27097'));
     assert.equal((await D.listCollections().toArray()).length, 0);

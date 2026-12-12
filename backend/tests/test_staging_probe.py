@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from staging_probe import run_probe, staging_config
 
 
-MANIFEST = '9a62d8fd02ef3e9d1eb2dd875f0af2eedc880b40e1d2b0ccb1d7e88d147082fa'
+MANIFEST = 'e1cc95145e83d61ff2b308cdc887a7afd73e0821f49632b5b8e3a98736db2ed9'
 ENV = {
     'APP_ENV': 'staging',
     'DB_NAME': 'punchlistings_staging',
@@ -64,11 +64,11 @@ class FakeDatabase:
                 'database': self.name,
                 'instance': 'pl-staging-01-v1',
             },
-            'synthetic-readiness-v4': {
+            'synthetic-readiness-v5': {
                 'state': 'completed',
                 'instance': 'pl-staging-01-v1',
                 'planVersion': 1,
-                'readinessVersion': 4,
+                'readinessVersion': 5,
                 'fixtureSet': 'pl-staging-acceptance-v1',
                 'manifestHash': MANIFEST,
             },
@@ -162,7 +162,7 @@ def test_wrong_target_is_rejected_before_client_factory():
 
 def test_mismatched_readiness_manifest_fails_without_mutations():
     client = FakeClient()
-    client.database.infrastructure_checks.docs['synthetic-readiness-v4']['manifestHash'] = '0' * 64
+    client.database.infrastructure_checks.docs['synthetic-readiness-v5']['manifestHash'] = '0' * 64
     output = []
     result = asyncio.run(run_probe(
         ENV,

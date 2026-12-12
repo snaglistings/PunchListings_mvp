@@ -19,12 +19,14 @@ async function unique(D, collection, query) {
   return rows.length === 1 ? rows[0] : null;
 }
 
-export async function resolveLinkedGoogleAccount(D, identity, role) {
+export async function resolveLinkedGoogleAccount(D, identity, role, { allowMock = false } = {}) {
   if (!['client', 'pro'].includes(role)) deny();
   const key = googleIdentityKey(identity);
   const link = await unique(D, 'google_auth_identities', { _id: key });
   if (!link || link.issuer !== identity.issuer || link.subject !== identity.subject ||
       link.status !== 'linked' || !validId(link.userId) || link.revokedAt !== null) deny();
+  if ((link.mocked === true || identity.mocked === true) &&
+      (!allowMock || link.mocked !== true || identity.mocked !== true)) deny();
   const accountLink = await unique(D, 'google_auth_identities', {
     userId: link.userId, status: 'linked',
   });

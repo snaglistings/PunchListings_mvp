@@ -119,9 +119,44 @@ const appSpecs = {
   google_auth_identities: spec([], {
     issuer:text,subject:text,userId:text,userRecordId:{bsonType:['objectId','string']},
     accountTokenVersion:number,status:{enum:['linked','revoked']},revokedAt:{bsonType:['date','null']},
-    linkedAt:dateOrText,revocationReason:text,
+    linkedAt:dateOrText,revocationReason:text,mode:{enum:['live','mock']},mocked:{bsonType:'bool'},
   }, [
     idx({userId:1},{unique:true,name:'google_identity_one_per_user'}),
+  ]),
+  google_business_associations: spec([], {
+    _id:{bsonType:'string'},userId:text,userRecordId:{bsonType:['objectId','string']},
+    profileId:text,profileRecordId:{bsonType:['objectId','string']},googleSubject:text,
+    googleEmail:text,accountName:text,locationName:text,locationTitle:text,placeId:text,
+    mode:{enum:['live','mock']},mocked:{bsonType:'bool'},
+    status:{enum:['active','revocation_pending','revoked']},
+    linkedAt:{bsonType:'date'},associationExpiresAt:{bsonType:'date'},
+    revokedAt:{bsonType:['date','null']},revocationRequestedAt:{bsonType:['date','null']},
+    refreshTokenEncrypted:text,refreshTokenIv:text,refreshTokenTag:text,
+    refreshTokenKeyVersion:{bsonType:['int','long'],minimum:1},
+  }, [
+    idx({userId:1,status:1},{name:'google_business_user_status'}),
+    idx({status:1,associationExpiresAt:1},{name:'google_business_expiry_review'}),
+  ]),
+  google_business_pending: spec([], {
+    _id:{bsonType:'string'},pendingId:{bsonType:'string'},
+    userId:text,userRecordId:{bsonType:['objectId','string']},
+    profileId:text,profileRecordId:{bsonType:['objectId','string']},
+    googleSubject:text,googleEmail:text,mode:{enum:['live','mock']},
+    mocked:{bsonType:'bool'},status:{enum:['pending']},
+    locations:{bsonType:'array',maxItems:300,items:{
+      bsonType:'object',additionalProperties:false,
+      required:['accountName','accountTitle','locationName','locationTitle','mocked'],
+      properties:{
+        accountName:{bsonType:'string'},accountTitle:{bsonType:'string'},
+        locationName:{bsonType:'string'},locationTitle:{bsonType:'string'},
+        placeId:text,mocked:{bsonType:'bool'},
+      },
+    }},
+    refreshTokenEncrypted:text,refreshTokenIv:text,refreshTokenTag:text,
+    refreshTokenKeyVersion:{bsonType:['int','long'],minimum:1},
+    createdAt:{bsonType:'date'},expiresAt:{bsonType:'date'},
+  }, [
+    idx({expiresAt:1},{expireAfterSeconds:0,name:'google_business_pending_expiry'}),
   ]),
   google_oauth_states: spec([], {
     purpose:{enum:['login','signup','link','business']},role:{enum:['client','pro']},
@@ -397,6 +432,6 @@ export const STAGING_METADATA_COLLECTIONS = Object.freeze([
   'infrastructure_checks',
 ]);
 
-export const STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v4';
-export const STAGING_READINESS_VERSION = 4;
+export const STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v5';
+export const STAGING_READINESS_VERSION = 5;
 export const STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1';

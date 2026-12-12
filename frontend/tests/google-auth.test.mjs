@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import {
-  GOOGLE_ISSUER, createOidcChallenge, exchangeGoogleCode,
-  googleAuthorizationUrl, googleOidcConfig, verifyGoogleIdToken,
+  GOOGLE_ISSUER, createOidcChallenge, createGoogleMockCode, exchangeGoogleCode,
+  googleAuthorizationUrl, googleOAuthMockEnabled, googleOidcConfig, verifyGoogleIdToken,
 } from '../lib/google-oidc.mjs';
 import { GOOGLE_AUTH_INDEXES } from '../lib/google-auth-schema.mjs';
 import { googleIdentityKey, resolveLinkedGoogleAccount } from '../lib/google-linked-account.mjs';
@@ -14,6 +14,7 @@ import { createGoogleSignupHandlers } from '../lib/google-signup-handlers.mjs';
 import { validSessionRecord, validSessionVersion } from '../lib/session-record-binding.mjs';
 import { DEFAULT_PAGES, POLICY_SLUGS, policyView } from '../lib/legal-policies.mjs';
 import { registrationRecords } from '../lib/google-registration.mjs';
+import { createGoogleMockAuthorizationHandler } from '../lib/google-mock-handlers.mjs';
 
 const env = {
   APP_ENV: 'production',
@@ -149,6 +150,87 @@ test('Google OAuth stays disabled outside explicitly approved production', () =>
   assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(url.searchParams.get('redirect_uri'), `${env.APP_ORIGIN}/api/auth/google/callback`);
   assert.equal(url.href.includes(env.GOOGLE_OAUTH_CLIENT_SECRET), false);
+});
+
+test('isolated mock OAuth uses a browser-bound local redirect and never claims verified email', async () => {
+  const mockEnv = {
+    APP_ENV: 'isolated',
+    NODE_ENV: 'development',
+    APP_ORIGIN: 'http://127.0.0.1:5001',
+    CONFIRM_ISOLATED_STAGING: 'true',
+    GOOGLE_OAUTH_MODE: 'mock',
+    GOOGLE_OAUTH_MOCK_ENABLED: 'true',
+    GOOGLE_OAUTH_LIVE_APPROVED: 'false',
+  };
+  assert.equal(googleOAuthMockEnabled(mockEnv, 'login'), true);
+  assert.equal(googleOAuthMockEnabled({ ...mockEnv, APP_ENV: 'production' }, 'login'), false);
+  assert.equal(googleOAuthMockEnabled({ ...mockEnv, GOOGLE_OAUTH_CLIENT_SECRET: 'unexpected' }, 'login'), false);
+  assert.equal(googleOidcConfig({ ...mockEnv, APP_ORIGIN: 'http://example.invalid' }, 'login'), null);
+
+  const stateValue = 'A'.repeat(43);
+  const browserBinding = 'B'.repeat(43);
+  const D = new MemoryDatabase({
+    google_oauth_states: [{
+      _id: createHash('sha256').update(stateValue).digest('hex'),
+      purpose: 'signup',
+      role: 'client',
+      input: { role: 'client' },
+      browserHash: createHash('sha256').update(browserBinding).digest('hex'),
+      expiresAt: new Date(Date.now() + 60_000),
+    }],
+  });
+  const authorize = createGoogleMockAuthorizationHandler({ getDb: async () => D, env: mockEnv });
+  const denied = await authorize(new Request(
+    `http://127.0.0.1:5001/api/auth/google/mock/authorize?purpose=signup&state=${stateValue}`,
+  ));
+  assert.equal(denied.status, 503, 'the local provider requires the state browser binding');
+
+  const response = await authorize(new Request(
+    `http://127.0.0.1:5001/api/auth/google/mock/authorize?purpose=signup&state=${stateValue}`,
+    { headers: { cookie: `__Host-pl_google_state=${browserBinding}` } },
+  ));
+  assert.equal(response.status, 303);
+  const callback = new URL(response.headers.get('location'));
+  assert.equal(callback.pathname, '/api/auth/google/signup/callback');
+  assert.equal(callback.searchParams.get('state'), stateValue);
+  const mockedIdentity = await exchangeGoogleCode({
+    env: mockEnv,
+    purpose: 'signup',
+    code: callback.searchParams.get('code'),
+    nonce: 'unused',
+    verifier: 'unused',
+    fetchImpl: async () => { throw new Error('mock OAuth must not make network requests'); },
+  });
+  assert.equal(mockedIdentity.mocked, true);
+  assert.equal(mockedIdentity.emailVerified, true, 'the synthetic provider claim is marked as test-only');
+  assert.match(mockedIdentity.email, /^google-mock-[a-f0-9]+@example\.invalid$/);
+
+  const agreements = Object.fromEntries(POLICY_SLUGS.map((slug) => [slug, 'a'.repeat(64)]));
+  const records = registrationRecords({
+    role: 'client', agreements, name: 'Synthetic Browser Client',
+  }, mockedIdentity, { passwordHash: '$2b$12$synthetic-fixture' });
+  assert.equal(records.user.verifiedEmail, false, 'mocked OAuth must not become product email verification evidence');
+
+  const linkedUser = {
+    _id: 'mock-user-record', id: 'mock-user', email: mockedIdentity.email,
+    role: 'client', status: 'active', tokenVersion: 0,
+  };
+  const linkedIdentity = {
+    _id: googleIdentityKey(mockedIdentity), issuer: mockedIdentity.issuer,
+    subject: mockedIdentity.subject, userId: linkedUser.id,
+    userRecordId: linkedUser._id, accountTokenVersion: 0,
+    status: 'linked', revokedAt: null, mocked: true, mode: 'mock',
+  };
+  const linkedDb = new MemoryDatabase({
+    users: [linkedUser],
+    google_auth_identities: [linkedIdentity],
+    client_profiles: [{ id: 'mock-profile', userId: linkedUser.id }],
+  });
+  await assert.rejects(resolveLinkedGoogleAccount(linkedDb, mockedIdentity, 'client'));
+  assert.equal(
+    await resolveLinkedGoogleAccount(linkedDb, mockedIdentity, 'client', { allowMock: true }),
+    linkedUser,
+  );
 });
 
 test('OIDC accepts only a valid RSA signature, audience, nonce, issuer, and verified email', () => {

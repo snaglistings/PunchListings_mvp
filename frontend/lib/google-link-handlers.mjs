@@ -1,5 +1,5 @@
 // Linking is an explicit, reauthenticated action. Email alone never links identities.
-import { googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode } from './google-oidc.mjs';
+import { googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode, googleOAuthMockEnabled } from './google-oidc.mjs';
 import { googleIdentityKey } from './google-linked-account.mjs';
 import { assertGoogleAuthIndexes } from './google-auth-schema.mjs';
 import {
@@ -15,6 +15,7 @@ const json = (body, status = 200) => Response.json(body, { status, headers });
 const deny = () => { throw new Error('GOOGLE_LINK_REJECTED'); };
 
 export function googleLinkConfig(env = process.env) {
+  if (googleOAuthMockEnabled(env, 'link')) return googleOidcConfig(env, 'link');
   if (env.GOOGLE_OAUTH_LINK_APPROVED !== 'true' ||
       env.GOOGLE_OAUTH_STORAGE_QUALIFIED !== 'true') return null;
   return googleOidcConfig(env, 'link');
@@ -73,6 +74,7 @@ export function createGoogleLinkHandlers({
       });
       const response = json({
         authorizationUrl: googleAuthorizationUrl(config, challenge, 'link'),
+        mode: config.mode,
       });
       response.headers.append('Set-Cookie', oauthCookie(challenge.browserBinding));
       return response;
@@ -147,6 +149,7 @@ export function createGoogleLinkHandlers({
             userId: current.id, userRecordId: current._id,
             accountTokenVersion: current.tokenVersion ?? 0,
             status: 'linked', revokedAt: null, linkedAt: new Date(),
+            ...(identity.mocked === true ? { mocked: true, mode: 'mock' } : {}),
           }, { session });
         }
       });

@@ -26,6 +26,7 @@ import EstimateDialog from '@/components/pro-dashboard/EstimateDialog';
 import RecurringDialog from '@/components/pro-dashboard/RecurringDialog';
 import BatchInvoiceDialog from '@/components/pro-dashboard/BatchInvoiceDialog';
 import GoogleReviewsImporter from '@/components/pro-dashboard/GoogleReviewsImporter';
+import GoogleBusinessProfileSettings from '@/components/pro-dashboard/GoogleBusinessProfileSettings';
 import AddSlotForm from '@/components/pro-dashboard/AddSlotForm';
 import AutoMatchSettings from '@/components/pro-dashboard/AutoMatchSettings';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
@@ -1113,6 +1114,7 @@ export default function ProDashboard() {
               </div>
               <GoogleReviewsImporter proId={profile.id} />
             </Card>
+            <GoogleBusinessProfileSettings />
           </TabsContent>
         </Tabs>
       </div>
