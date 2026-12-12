@@ -1,7 +1,24 @@
-# Controlled External Provider Qualification Matrix (PROD-05, PROD-06, PROD-07)
+# Controlled External Provider Qualification Matrix (Eight Integrations)
 
 Status: **HOLD (Owner Authorization Required)**.
-This document specifies the exact configuration, preflight checks, and acceptance evidence required before enabling Stripe test-mode, Resend designated-inbox delivery, or a separate Object Storage bucket. No external provider call is authorized by this document.
+This document records the current candidate’s source coverage and owner holds for all eight provider integrations. No external provider call is authorized by this document. Exact configuration names and shared production runtime checks are listed in `docs/quality/production-configuration-matrix.md`.
+
+## Current-candidate status — source `217ca818`
+
+| Integration | Current source and offline evidence | External qualification | Production activation |
+|---|---|---|---|
+| Stripe | Checkout, webhook, ledger, and fail-closed preflight tests exist; the prior cumulative run covered these checks. | Not run. | Not authorized. |
+| Resend email | Mock transport, outbox, scheduler, and designated-inbox preflight tests exist. | Not run. | Not authorized. |
+| Replit Object Storage | Local isolated media upload/playback/cleanup and separate-bucket preflight checks exist. | Not run. | Not authorized. |
+| Groq classification | Staging is guarded off; disabled-provider and synthetic mock qualification checks exist. Staging secret-name compatibility now accepts both configured spellings. | Not run. | Not authorized. |
+| Twilio SMS | Mock transport and provider-denial checks exist. | Not run. | Not authorized. |
+| Google OAuth/OIDC | Routes and configuration are absent from this candidate. A separate release branch contains an isolated implementation, but its evidence is branch-specific and is not transferable. | Not run. | Not authorized. |
+| Google Places | Current code has a direct Google review import only; no current quota reservation or provider qualification adapter is present. | Not run. | Not authorized. |
+| Google Business Profile | Routes and configuration are absent from this candidate. A separate branch’s implementation is not integrated or qualified here. | Not run. | Not authorized. |
+
+The separate `origin/release/google-integrated-beta-candidate` ref is not merged: it shares base `344f26f1` but has 161 unique commits versus 134 unique commits on the current candidate. Its own qualification notes retain a HOLD and document unresolved semantic overlap and a non-green cumulative corrective run. Earlier dedicated Google OAuth/Places test results belong to that branch’s exact source, not this candidate. Do not merge it wholesale or copy credentials/flags. The next eligible engineering action is a focused semantic reconciliation of the Google routes, session binding, database manifest, and current account/security changes, followed by candidate-specific disposable tests.
+
+No live provider calls, object uploads, inbox deliveries, SMS sends, Google requests, production database access, or spend-record queries occurred in this qualification.
 
 ## PROD-05 — Stripe Test-Mode Qualification
 
