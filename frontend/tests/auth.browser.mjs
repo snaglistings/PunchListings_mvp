@@ -29,6 +29,73 @@ async function clearSession(){
  await page.evaluate(()=>localStorage.clear());
 }
 
+async function reviewPolicyDisclosuresWithKeyboard(){
+ const summaries=page.locator('[data-testid="policy-checks"] summary');
+ const links=page.locator('[data-testid="policy-checks"] a');
+ const checkboxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+ await checkboxes.nth(2).waitFor();
+ assert.equal(await summaries.count(),3);
+ assert.equal(await links.count(),3);
+ assert.equal(await checkboxes.count(),3);
+ await page.locator('#auth-password').focus();
+
+ for(let i=0;i<3;i++){
+  const summary=summaries.nth(i);
+  const details=summary.locator('xpath=..');
+  const link=links.nth(i);
+  const checkbox=checkboxes.nth(i);
+
+  await page.keyboard.press('Tab');
+  assert.equal(await summary.evaluate(element=>document.activeElement===element),true);
+  await page.keyboard.press('Enter');
+  assert.equal(await details.evaluate(element=>element.open),true);
+  assert.equal(await details.locator('.whitespace-pre-wrap').isVisible(),true);
+
+  let reachedLink=false;
+  for(let tab=0;tab<4;tab++){
+   await page.keyboard.press('Tab');
+   if(await link.evaluate(element=>document.activeElement===element)){
+    reachedLink=true;
+    break;
+   }
+   assert.equal(await checkbox.evaluate(element=>document.activeElement===element),false);
+   assert.equal(await details.evaluate(element=>element.contains(document.activeElement)),true);
+  }
+  assert.equal(reachedLink,true,'The full-policy link should be reachable after reviewing the expanded text');
+  assert.equal(await link.getAttribute('href'),`/${['terms','privacy','guidelines'][i]}`);
+  await page.keyboard.press('Tab');
+  assert.equal(await checkbox.evaluate(element=>document.activeElement===element),true);
+
+  let reachedSummary=false,reachedLinkInReverse=false;
+  for(let tab=0;tab<4;tab++){
+   await page.keyboard.press('Shift+Tab');
+   if(await summary.evaluate(element=>document.activeElement===element)){
+    reachedSummary=true;
+    break;
+   }
+   if(await link.evaluate(element=>document.activeElement===element)){
+    reachedLinkInReverse=true;
+    continue;
+   }
+   assert.equal(await details.evaluate(element=>element.contains(document.activeElement)),true);
+  }
+  assert.equal(reachedSummary,true,'The disclosure summary should remain keyboard reachable in reverse order');
+  assert.equal(reachedLinkInReverse,true,'The full-policy link should be between the disclosure and checkbox');
+  await page.keyboard.press('Space');
+  assert.equal(await details.evaluate(element=>element.open),false);
+  await page.keyboard.press('Space');
+  assert.equal(await details.evaluate(element=>element.open),true);
+  await page.keyboard.press('Enter');
+  assert.equal(await details.evaluate(element=>element.open),false);
+
+  await page.keyboard.press('Tab');
+  assert.equal(await link.evaluate(element=>document.activeElement===element),true);
+  await page.keyboard.press('Tab');
+  assert.equal(await checkbox.evaluate(element=>document.activeElement===element),true);
+ }
+ checks.push('keyboard users can expand and collapse all three policy disclosures with Enter and Space, then reach each full-policy link before its checkbox');
+}
+
 async function signIn(account,path,destination,redirect,expectedSearch=''){
  const loginUrl=new URL(path,base);
  if(redirect)loginUrl.searchParams.set('redirect',redirect);
@@ -107,6 +174,7 @@ try{
  await clearSession();
  assert.equal(await page.getByTestId('auth-business-input').count(),1);
  assert.equal(await page.getByTestId('auth-zip-input').count(),1);
+ await reviewPolicyDisclosuresWithKeyboard();
  await acceptPolicies();
  await page.getByTestId('auth-submit-btn').click();
  await page.getByText('Email & password required',{exact:true}).waitFor();
