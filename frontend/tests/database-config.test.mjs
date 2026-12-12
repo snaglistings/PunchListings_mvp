@@ -108,3 +108,8 @@ test('frontend staging config refuses each configured live provider credential',
  assert.throws(()=>databaseConfig({...base,GROQ_API_KEY:'fixture-only',GROQ_ENABLED:'true'}),undefined,'Groq not explicitly disabled');
  assert.throws(()=>databaseConfig({...base,'PunchListings-Staging-Groq':'',GROQ_API_KEY:'fixture-only'}),undefined,'dedicated staging key missing');
 });
+test('frontend staging accepts the Replit underscore spelling for its dedicated Groq secret',()=>{
+ const env={...cases[0].env,'PunchListings_Staging_Groq':cases[0].env['PunchListings-Staging-Groq']};
+ delete env['PunchListings-Staging-Groq'];
+ assert.equal(databaseConfig(env).mode,'staging');
+});

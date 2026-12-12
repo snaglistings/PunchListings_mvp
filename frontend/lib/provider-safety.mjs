@@ -35,7 +35,8 @@ export function configuredLiveProviderKeys(env = process.env) {
 // until the separate provider qualification is approved. The shared credential
 // must not be required or selected by staging runtime configuration.
 export function hasIsolatedStagingGroqConfiguration(env = process.env) {
-  return Boolean(env['PunchListings-Staging-Groq']?.trim()) &&
+  const dedicatedKey = env['PunchListings-Staging-Groq'] || env['PunchListings_Staging_Groq'];
+  return typeof dedicatedKey === 'string' && Boolean(dedicatedKey.trim()) &&
     env.GROQ_ENABLED === 'false' &&
     env.GROQ_LIVE_APPROVED === 'false';
 }

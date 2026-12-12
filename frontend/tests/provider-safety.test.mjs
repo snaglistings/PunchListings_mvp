@@ -20,13 +20,15 @@ test('provider safety preserves development and production behavior',()=>{
 });
 
 test('dedicated staging Groq secret is accepted only while Groq stays disabled',()=>{
- const base={'PunchListings-Staging-Groq':'fixture-only',GROQ_API_KEY:'shared-fixture',APP_ENV:'staging',GROQ_ENABLED:'false',GROQ_LIVE_APPROVED:'false'};
- assert.equal(hasIsolatedStagingGroqConfiguration(base),true);
- assert.equal(isLiveProviderAllowed(base),false);
- assert.throws(()=>assertLiveProviderAllowed('Groq',base),/disabled in this environment/);
- assert.equal(hasIsolatedStagingGroqConfiguration({...base,GROQ_ENABLED:'true'}),false);
- assert.equal(hasIsolatedStagingGroqConfiguration({...base,GROQ_LIVE_APPROVED:'true'}),false);
- assert.equal(hasIsolatedStagingGroqConfiguration({...base,'PunchListings-Staging-Groq':''}),false);
+ for(const secretName of ['PunchListings-Staging-Groq','PunchListings_Staging_Groq']){
+  const base={[secretName]:'fixture-only',GROQ_API_KEY:'shared-fixture',APP_ENV:'staging',GROQ_ENABLED:'false',GROQ_LIVE_APPROVED:'false'};
+  assert.equal(hasIsolatedStagingGroqConfiguration(base),true);
+  assert.equal(isLiveProviderAllowed(base),false);
+  assert.throws(()=>assertLiveProviderAllowed('Groq',base),/disabled in this environment/);
+  assert.equal(hasIsolatedStagingGroqConfiguration({...base,GROQ_ENABLED:'true'}),false);
+  assert.equal(hasIsolatedStagingGroqConfiguration({...base,GROQ_LIVE_APPROVED:'true'}),false);
+  assert.equal(hasIsolatedStagingGroqConfiguration({...base,[secretName]:''}),false);
+ }
 });
 
 test('Google Places route checks environment before database and provider access',()=>{

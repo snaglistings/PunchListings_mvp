@@ -11,7 +11,7 @@ PROVIDERS = ('RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHO
 
 def has_isolated_staging_groq_configuration(env):
     """Recognize the dedicated staging secret only while Groq is explicitly off."""
-    key = env.get('PunchListings-Staging-Groq')
+    key = env.get('PunchListings-Staging-Groq') or env.get('PunchListings_Staging_Groq')
     return bool(isinstance(key, str) and key.strip()) and env.get('GROQ_ENABLED') == 'false' and env.get('GROQ_LIVE_APPROVED') == 'false'
 
 def database_config(env=None):

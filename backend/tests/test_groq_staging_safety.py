@@ -14,7 +14,7 @@ class GroqStagingSafetyTests(unittest.TestCase):
             'GROQ_ENABLED': 'true',
             'GROQ_LIVE_APPROVED': 'true',
             'GROQ_API_KEY': 'fixture-only',
-            'PunchListings-Staging-Groq': 'fixture-staging-only',
+            'PunchListings_Staging_Groq': 'fixture-staging-only',
         }
         self.assertEqual(groq_classification.selected_api_key(env), 'fixture-staging-only')
         with self.assertRaisesRegex(groq_classification.ClassificationError, 'AI_NOT_CONFIGURED'):
@@ -26,7 +26,7 @@ class GroqStagingSafetyTests(unittest.TestCase):
             'GROQ_ENABLED': 'true',
             'GROQ_LIVE_APPROVED': 'true',
             'GROQ_API_KEY': 'fixture-only',
-            'PunchListings-Staging-Groq': 'fixture-staging-only',
+            'PunchListings_Staging_Groq': 'fixture-staging-only',
         }
         def forbidden(**kwargs):
             raise AssertionError('provider client must not be constructed')

@@ -22,7 +22,7 @@ class ClassificationError(Exception):
 def selected_api_key(env):
     """Use only the dedicated staging credential in staging; production keeps its own key."""
     if env.get("APP_ENV") == "staging":
-        return env.get("PunchListings-Staging-Groq", "").strip()
+        return (env.get("PunchListings-Staging-Groq") or env.get("PunchListings_Staging_Groq") or "").strip()
     return env.get("GROQ_API_KEY", "").strip()
 
 def config(env):

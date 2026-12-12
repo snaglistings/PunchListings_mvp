@@ -154,6 +154,9 @@ class ConfigParity(unittest.TestCase):
 
     def test_staging_refuses_each_configured_live_provider_key_and_sms_approval(self):
         base=json.loads((Path(__file__).resolve().parents[2]/'frontend/tests/database-config-cases.json').read_text())[0]['env']
+        underscore_alias={**base,'PunchListings_Staging_Groq':base['PunchListings-Staging-Groq']}
+        underscore_alias.pop('PunchListings-Staging-Groq')
+        self.assertEqual(database_config(underscore_alias)['mode'],'staging')
         provider_keys=(
             'RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
             'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GROQ_API_KEY',
