@@ -7,23 +7,26 @@ import { resolve } from 'node:path';
 const helper = resolve(new URL('../../scripts/staging-groq-environment.sh', import.meta.url).pathname);
 
 function run(env) {
-  return spawnSync('bash', ['-c', `source "$1"; punchlistings_select_staging_groq || exit $?; printf 'shared=%s dedicated=%s\\n' "\${GROQ_API_KEY+x}" "$(printenv 'PunchListings-Staging-Groq' >/dev/null && echo x)"`, 'test', helper], {
+  return spawnSync('bash', ['-c', `source "$1"; punchlistings_select_staging_groq || exit $?; if printenv 'PunchListings-Staging-Groq' >/dev/null || printenv 'PunchListings_Staging_Groq' >/dev/null; then dedicated=x; else dedicated=; fi; printf 'shared=%s dedicated=%s\\n' "\${GROQ_API_KEY+x}" "$dedicated"`, 'test', helper], {
     env: { PATH: process.env.PATH, ...env },
     encoding: 'utf8',
   });
 }
 
-test('staging selects dedicated Groq context without retaining the shared key', () => {
-  const result = run({
-    APP_ENV: 'staging',
-    GROQ_API_KEY: 'shared-fixture',
-    'PunchListings-Staging-Groq': 'dedicated-fixture',
-    GROQ_ENABLED: 'false',
-    GROQ_LIVE_APPROVED: 'false',
-  });
-  assert.equal(result.status, 0);
-  assert.equal(result.stdout.trim(), 'shared= dedicated=x');
-  assert.equal(result.stderr, '');
+test('staging accepts either dedicated Groq secret spelling without retaining the shared key', () => {
+  for (const secretName of ['PunchListings-Staging-Groq', 'PunchListings_Staging_Groq']) {
+    const result = run({
+      APP_ENV: 'staging',
+      GROQ_API_KEY: 'shared-fixture',
+      [secretName]: 'dedicated-fixture',
+      GROQ_ENABLED: 'false',
+      GROQ_LIVE_APPROVED: 'false',
+    });
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.trim(), 'shared= dedicated=x');
+    assert.equal(result.stderr, '');
+    assert.doesNotMatch(result.stdout + result.stderr, /shared-fixture|dedicated-fixture/);
+  }
 });
 
 test('staging startup refuses missing dedicated key or enabled Groq flags', () => {
