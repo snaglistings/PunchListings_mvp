@@ -45,6 +45,26 @@ async function restoreProfessionalVerificationProfile(D,profile,channel,field,de
   throw new Error('Professional verification profile changed before rollback');
  }
 }
+async function restoreProfessionalVerificationUser(D,user,channel,field,destination,verifiedAt){
+ const fields=[field,field+'At',field+'Destination',...(channel==='phone'?['phone']:[])];
+ const filter={_id:user._id,id:user.id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null};
+ filter[field]=true;
+ filter[field+'At']=verifiedAt;
+ filter[field+'Destination']=destination;
+ if(channel==='phone')filter.phone=destination;
+ const set={},unset={};
+ for(const key of fields){
+  if(Object.hasOwn(user,key))set[key]=user[key];
+  else unset[key]='';
+ }
+ const restored=await D.collection('users').updateOne(filter,{...(Object.keys(set).length?{$set:set}:{}),...(Object.keys(unset).length?{$unset:unset}:{})});
+ if(!restored.matchedCount){
+  const current=await D.collection('users').findOne({_id:user._id});
+  const unchanged=current&&fields.every(key=>Object.hasOwn(current,key)===Object.hasOwn(user,key)&&(!Object.hasOwn(user,key)||sameStoredValue(current[key],user[key])));
+  if(unchanged)return;
+  throw new Error('Professional verification user changed before rollback');
+ }
+}
 export async function GET(req){
  try{
  const D=await db(),actor=await getUserFromRequest(req,D),user=await verificationAccount(D,actor);
@@ -121,9 +141,29 @@ export async function POST(req){
  }
  const profile=await verificationProfile(D,user);
  if(user.role==='pro'&&!profile)return json({error:'Professional profile requires review'},409);
+ const userBeforeVerification={...user},profileBeforeVerification=profile?{...profile}:null;
  const clientPhoneProfile=user.role==='client'&&channel==='phone'&&profile;
  const verifiedAt=new Date();
  const professionalProfilePatch=user.role==='pro'?{[channel]:record.destination,[field]:true,[field+'At']:verifiedAt,[field+'Destination']:record.destination}:null;
+ const filter={_id:userBeforeVerification._id,id:userBeforeVerification.id,role:userBeforeVerification.role,email:userBeforeVerification.email,status:userBeforeVerification.status??null,tokenVersion:userBeforeVerification.tokenVersion??null,...(channel==='phone'?{phone:userBeforeVerification.phone??null}:{})};
+ if(professionalProfilePatch){
+  filter[field]=userBeforeVerification[field]??null;
+  filter[field+'At']=userBeforeVerification[field+'At']??null;
+  filter[field+'Destination']=userBeforeVerification[field+'Destination']??null;
+ }
+ const patch={[field]:true,[field+'At']:verifiedAt,[field+'Destination']:record.destination,...(channel==='phone'?{phone:record.destination}:{})};
+ let professionalUserChanged=false;
+ if(professionalProfilePatch){
+  let saved;
+  try{saved=await D.collection('users').updateOne(filter,{$set:patch});}
+  catch{
+   try{await restoreProfessionalVerificationUser(D,userBeforeVerification,channel,field,record.destination,verifiedAt);}
+   catch{console.error('Could not reconcile professional account after verification save failed');return json({error:'Could not safely complete verification. Please contact support before retrying.'},500);}
+   return json({error:'Could not save your verification. Your code is still valid; retry with the same code.'},503);
+  }
+  if(!saved.matchedCount)return json({error:'Account changed. Request another code.'},409);
+  professionalUserChanged=true;
+ }
  let professionalProfileChanged=false;
  if(clientPhoneProfile){
   // Keep the challenge unclaimed until the profile store accepts the phone.
@@ -135,13 +175,25 @@ export async function POST(req){
  }
  if(professionalProfilePatch){
   let changed;
-  try{changed=await D.collection('pro_profiles').updateOne(professionalVerificationFilter(profile,channel,field),{$set:professionalProfilePatch});}
+  try{changed=await D.collection('pro_profiles').updateOne(professionalVerificationFilter(profileBeforeVerification,channel,field),{$set:professionalProfilePatch});}
   catch{
-   try{await restoreProfessionalVerificationProfile(D,profile,channel,field,record.destination,professionalProfilePatch[field+'At']);}
-   catch{console.error('Could not reconcile professional profile after verification save failed');return json({error:'Could not safely complete verification'},500);}
+   let reconciliationFailed=false;
+   try{await restoreProfessionalVerificationProfile(D,profileBeforeVerification,channel,field,record.destination,professionalProfilePatch[field+'At']);}
+   catch{reconciliationFailed=true;}
+   if(professionalUserChanged){
+    try{await restoreProfessionalVerificationUser(D,userBeforeVerification,channel,field,record.destination,verifiedAt);}
+    catch{reconciliationFailed=true;}
+   }
+   if(reconciliationFailed){console.error('Could not reconcile professional verification after profile save failed');return json({error:'Could not safely complete verification. Please contact support before retrying.'},500);}
    return json({error:'Could not save your verification. Your code is still valid; retry with the same code.'},503);
   }
-  if(!changed.matchedCount)return json({error:'Profile changed; reload verification status'},409);
+  if(!changed.matchedCount){
+   if(professionalUserChanged){
+    try{await restoreProfessionalVerificationUser(D,userBeforeVerification,channel,field,record.destination,verifiedAt);}
+    catch{console.error('Could not restore professional account after profile changed');return json({error:'Could not safely complete verification. Please contact support before retrying.'},500);}
+   }
+   return json({error:'Profile changed; reload verification status'},409);
+  }
   professionalProfileChanged=true;
  }
  const claimed=await col.updateOne({_id:id,nonce:record.nonce,state:'ready',attempts:record.attempts,expiresAt:{$gt:new Date(Date.now())}},{$set:{state:'used'},$unset:{hash:''}});
@@ -153,10 +205,16 @@ export async function POST(req){
     return json({error:'Could not safely complete phone verification'},500);
    }
   }
+  let reconciliationFailed=false;
   if(professionalProfileChanged){
-   try{await restoreProfessionalVerificationProfile(D,profile,channel,field,record.destination,professionalProfilePatch[field+'At']);}
-   catch{console.error('Could not restore professional profile after verification claim failed');return json({error:'Could not safely complete verification'},500);}
+   try{await restoreProfessionalVerificationProfile(D,profileBeforeVerification,channel,field,record.destination,professionalProfilePatch[field+'At']);}
+   catch{reconciliationFailed=true;}
   }
+  if(professionalUserChanged){
+   try{await restoreProfessionalVerificationUser(D,userBeforeVerification,channel,field,record.destination,verifiedAt);}
+   catch{reconciliationFailed=true;}
+  }
+  if(reconciliationFailed){console.error('Could not restore professional verification after claim failed');return json({error:'Could not safely complete verification. Please contact support before retrying.'},500);}
   return json({error:'Code already used or changed. Request another code.'},409);
  }
  if(!(new Date(record.expiresAt).getTime()>Date.now())){
@@ -167,40 +225,38 @@ export async function POST(req){
     return json({error:'Could not safely complete phone verification'},500);
    }
   }
+  let reconciliationFailed=false;
   if(professionalProfileChanged){
-   try{await restoreProfessionalVerificationProfile(D,profile,channel,field,record.destination,professionalProfilePatch[field+'At']);}
-   catch{console.error('Could not restore professional profile after verification expired');return json({error:'Could not safely complete verification'},500);}
+   try{await restoreProfessionalVerificationProfile(D,profileBeforeVerification,channel,field,record.destination,professionalProfilePatch[field+'At']);}
+   catch{reconciliationFailed=true;}
   }
+  if(professionalUserChanged){
+   try{await restoreProfessionalVerificationUser(D,userBeforeVerification,channel,field,record.destination,verifiedAt);}
+   catch{reconciliationFailed=true;}
+  }
+  if(reconciliationFailed){console.error('Could not restore professional verification after expiration');return json({error:'Could not safely complete verification. Please contact support before retrying.'},500);}
   return json({error:'Code expired or unavailable. Request a new code.'},400);
  }
- const filter={_id:user._id,id:user.id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null,...(channel==='phone'?{phone:user.phone??null}:{})};
- const patch={[field]:true,[field+'At']:verifiedAt,[field+'Destination']:record.destination,...(channel==='phone'?{phone:record.destination}:{})};
- let saved;
- try{saved=await D.collection('users').updateOne(filter,{$set:patch});}
- catch(error){
-  if(clientPhoneProfile){
-   try{await restoreClientPhoneProfile(D,profile,record.destination);}
-   catch{console.error('Could not restore client profile after phone confirmation failed');}
-  }
-  if(professionalProfileChanged){
-   try{await restoreProfessionalVerificationProfile(D,profile,channel,field,record.destination,professionalProfilePatch[field+'At']);}
-   catch{console.error('Could not restore professional profile after user confirmation failed');}
-  }
-  throw error;
- }
- if(!saved.matchedCount){
-  if(clientPhoneProfile){
-   try{await restoreClientPhoneProfile(D,profile,record.destination);}
-   catch{
-    console.error('Could not restore client profile after phone confirmation failed');
-    return json({error:'Could not safely complete phone verification'},500);
+ if(!professionalProfilePatch){
+  let saved;
+  try{saved=await D.collection('users').updateOne(filter,{$set:patch});}
+  catch(error){
+   if(clientPhoneProfile){
+    try{await restoreClientPhoneProfile(D,profile,record.destination);}
+    catch{console.error('Could not restore client profile after phone confirmation failed');}
    }
+   throw error;
   }
-  if(professionalProfileChanged){
-   try{await restoreProfessionalVerificationProfile(D,profile,channel,field,record.destination,professionalProfilePatch[field+'At']);}
-   catch{console.error('Could not restore professional profile after account changed');return json({error:'Could not safely complete verification'},500);}
+  if(!saved.matchedCount){
+   if(clientPhoneProfile){
+    try{await restoreClientPhoneProfile(D,profile,record.destination);}
+    catch{
+     console.error('Could not restore client profile after phone confirmation failed');
+     return json({error:'Could not safely complete phone verification'},500);
+    }
+   }
+   return json({error:'Account changed. Request another code.'},409);
   }
-  return json({error:'Account changed. Request another code.'},409);
  }
  return json({ok:true,verified:true});
  }catch{return json({error:'Could not complete verification. Please retry.'},500);}

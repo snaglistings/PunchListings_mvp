@@ -17,9 +17,9 @@ async function fixture({replacement=false,duplicate=false,legacy=false,stale=fal
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/auth/verification/route.js',import.meta.url),'utf8'),{context:ctx});await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context:ctx}));await m.evaluate();
  return {writes,user:u,profile:p,confirm:()=>m.namespace.POST({json:async()=>({channel:'email',action:'confirm',code:challenge.code})})};
 }
-test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));if(options.stale){assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,2,'a stale account write should roll back the pre-claimed profile update');}else assert.equal(f.writes.length,0);}});
+test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));if(options.stale){assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,0,'a stale account must not update the professional profile');}else assert.equal(f.writes.length,0);}});
 test('verification updates only exact account and professional documents',async()=>{const f=await fixture();assert.equal((await f.confirm()).status,200);const user=f.writes.find(w=>w.n==='users'),profile=f.writes.find(w=>w.n==='pro_profiles');assert.equal(user.q._id,'user-doc');assert.equal(user.q.tokenVersion,2);assert.equal(profile.q._id,'p-doc');assert.equal(profile.q.userId,'u');});
-test('email confirmation rejects an account change before the user write without changing verification fields',async()=>{
+test('email confirmation rejects an account change before the conditional user write',async()=>{
  const f=await fixture({changeAccountBeforeUserWrite:true});
  const response=await f.confirm();
  assert.equal(response.status,409,'the account change should invalidate the pending confirmation');
@@ -27,10 +27,7 @@ test('email confirmation rejects an account change before the user write without
  assert.ok(userUpdate,'the route should attempt its conditional user update');
  assert.equal(userUpdate.q.tokenVersion,2,'the user update must remain conditional on the validated token version');
  const profileWrites=f.writes.filter(write=>write.n==='pro_profiles');
- assert.equal(profileWrites.length,2,'the temporary profile update must be rolled back when the user update fails');
- assert.equal(profileWrites[0].v.$set.verifiedEmail,true,'the professional profile must be updated before the user');
- assert.equal(profileWrites[1].v.$set.verifiedEmail,false,'the professional profile must be restored after the stale user write');
- assert.equal(profileWrites[1].v.$set.verifiedEmailAt.getTime(),new Date('2024-01-01T00:00:00.000Z').getTime(),'the profile rollback must preserve its prior timestamp');
+ assert.equal(profileWrites.length,0,'the professional profile must not be written if the account changed');
  assert.equal(f.user.tokenVersion,3,'the concurrent account change should be retained');
  assert.deepEqual([f.user.verifiedEmail,f.user.verifiedEmailAt,f.user.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
  assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
@@ -107,7 +104,12 @@ test('professional profile outage preserves each code for one successful retry o
   assert.match((await failed.json()).error,/code is still valid; retry with the same code/i);
   assert.equal(f.records.get(f.challengeId).state,'ready',`${channel}: failed profile save must not consume the challenge`);
   assert.ok(f.records.get(f.challengeId).hash,`${channel}: failed profile save must retain the code hash`);
-  assert.equal(f.writes.some(write=>write.name==='users'&&write.update.$set?.[f.field]===true),false,`${channel}: user must not update before the profile save`);
+  const userVerificationWrites=f.writes.filter(write=>write.name==='users'&&write.update.$set?.[f.field]!==undefined);
+  assert.equal(userVerificationWrites[0]?.update.$set?.[f.field],true,`${channel}: user should be updated before the professional profile write`);
+  assert.equal(userVerificationWrites[1]?.update.$set?.[f.field],false,`${channel}: failed profile write should roll back the user verification flag`);
+  const failedProfileWriteIndex=f.writes.findIndex(write=>write.name==='pro_profiles'&&write.update.$set?.[f.field]===true);
+  assert.ok(f.writes.indexOf(userVerificationWrites[0])<failedProfileWriteIndex,`${channel}: simulated profile failure should happen after the user update`);
+  assert.ok(f.writes.indexOf(userVerificationWrites[1])>failedProfileWriteIndex,`${channel}: the user rollback should happen after the failed profile write`);
   assert.deepEqual([f.user[f.field],f.user[f.field+'At'],f.user[f.field+'Destination']],[false,f.previousVerifiedAt,f.originalDestination],`${channel}: user verification must stay unchanged`);
   assert.deepEqual([f.profile[f.field],f.profile[f.field+'At'],f.profile[f.field+'Destination']],[false,f.previousVerifiedAt,f.originalDestination],`${channel}: failed profile write must leave profile unchanged`);
 
