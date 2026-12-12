@@ -12,7 +12,14 @@ async function login(a,path){
 }
 try{
  await mongo.connect();const D=mongo.db(dbName),catalog=await (await fetch(base+'/api/trades')).json(),trade=catalog.find(t=>t.name==='Plumbing & Pipefitting');
- assert.ok(trade?.skills?.length);const skill=trade.skills[0],owner=fixture.accounts.client;
+ assert.ok(trade?.skills?.length);const skill=trade.skills[0],owner=fixture.accounts.client,pro=fixture.accounts.pro;
+ const proProfile=await D.collection('pro_profiles').findOne({userId:pro.id});
+ assert.ok(proProfile,'isolated professional profile exists');
+ const preparedProfile=await D.collection('pro_profiles').updateOne(
+  {userId:pro.id,id:proProfile.id},
+  {$set:{taxonomyVersion:1,qualifications:[{tradeId:trade.id,skillIds:[skill.id]}],autoMatch:{enabled:true,radiusMiles:10,maxCreditCost:5,selections:[{tradeId:trade.id,skillIds:[skill.id]}]}}},
+ );
+ assert.equal(preparedProfile.matchedCount,1,'isolated profile fixture has canonical matching data');
  await D.collection('users').updateOne({id:owner.id,email:owner.email},{$set:{verifiedEmail:true,verifiedEmailAt:new Date(),verifiedEmailDestination:owner.email}});
  await login(fixture.accounts.admin,'/admin/login');
  await page.getByRole('tab',{name:'All Leads'}).click();
@@ -24,17 +31,18 @@ try{
  assert.equal(draft.status,'draft');assert.equal(draft.creditCost,9);assert.deepEqual(draft.requiredSkillIds,[skill.id]);assert.equal(await D.collection('lead_purchase_claims').countDocuments({leadId:draft.id}),0);
  assert.equal(await page.evaluate(async id=>(await fetch('/api/leads/'+id+'/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent:true,expectedUpdatedAt:null})})).status,draft.id),403);
  await context.clearCookies();await page.evaluate(()=>localStorage.clear());
- await login({email:'pro1@example.com',password:'pro123'},'/pro/login');
+ await login(pro,'/pro/login');
  assert.equal(await page.evaluate(async id=>(await (await fetch('/api/leads')).json()).some(l=>l.id===id),draft.id),false);
  assert.equal(await page.evaluate(async id=>(await fetch('/api/leads/'+id+'/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent:true,expectedUpdatedAt:null})})).status,draft.id),403);
  await page.goto(base+'/pro/dashboard?tab=profile');await page.getByTestId('automatch-card').waitFor({timeout:30000});
  const card=page.getByTestId('automatch-card'),toggle=card.getByTestId('automatch-toggle');await toggle.uncheck();
  const save=page.waitForResponse(r=>r.url().includes('/api/pros/')&&r.request().method()==='PUT');await card.getByTestId('automatch-save').click();assert.equal((await save).status(),200);
+ assert.equal((await D.collection('pro_profiles').findOne({userId:pro.id})).autoMatch.enabled,false);
  await context.clearCookies();await page.evaluate(()=>localStorage.clear());
  await login(owner,'/login');await page.getByTestId('tab-requests').click();
  const publish=page.getByTestId('publish-draft-'+draft.id);await publish.waitFor({timeout:30000});
  page.once('dialog',d=>d.accept());const published=page.waitForResponse(r=>r.url().endsWith('/api/leads/'+draft.id+'/publish')&&r.request().method()==='POST');await publish.click();assert.equal((await published).status(),200);
  const l=await D.collection('leads').findOne({id:draft.id});assert.equal(l.status,'active');assert.equal(l.publicationEvidence.customerId,owner.id);assert.equal(l.leadEmailIntentVersion,1);assert.equal(l.creditCost,9);assert.equal(await D.collection('lead_purchase_claims').countDocuments({leadId:draft.id}),0);
  assert.equal(await page.evaluate(async id=>(await fetch('/api/leads/'+id+'/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent:true,expectedUpdatedAt:null})})).status,draft.id),409);
- console.log('PASS marketplace browser: administrator draft and skill/price, private draft, denied admin/pro publication, professional matching toggle, verified customer confirmation, durable intent, no automatic charge, repeat denied');
+ console.log('PASS marketplace browser: administrator draft and skill/price, private draft, denied admin/pro publication, qualified professional matching preference saved, verified customer confirmation, durable intent, no automatic charge, repeat denied');
 }finally{await browser.close();await mongo.close();}
