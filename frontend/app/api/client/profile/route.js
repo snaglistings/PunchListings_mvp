@@ -41,18 +41,21 @@ export async function PUT(req){
   const current=clientProfileView(user,existing),merged={...current,...patch};
   const name=[merged.firstName,merged.lastName].filter(Boolean).join(' ');
   if(!name)return json({error:'Enter your name'},400);
+  const profileWritePatch=('firstName'in patch||'lastName'in patch)
+   ?{...patch,firstName:merged.firstName,lastName:merged.lastName}
+   :patch;
   const now=new Date();
   let expected;
   if(existing){
    expected=identity(existing);
-   const changed=await profiles.updateOne({...expected,updatedAt:existing.updatedAt??null},{$set:{...patch,updatedAt:now}});
+   const changed=await profiles.updateOne({...expected,updatedAt:existing.updatedAt??null},{$set:{...profileWritePatch,updatedAt:now}});
    if(!changed.matchedCount)return json({error:'Profile changed; reload and retry'},409);
   }else{
    const id='client-profile:'+actor.id;
    expected={_id:id,id,userId:actor.id};
    // Insert only; never overwrite a pre-existing deterministic ID belonging to another account.
    if(await profiles.findOne({$or:[{_id:id},{id},{userId:actor.id}]}))return json({error:'Profile identity changed; reload'},409);
-   try{await profiles.insertOne({...expected,...patch,createdAt:now,updatedAt:now});}
+   try{await profiles.insertOne({...expected,...profileWritePatch,createdAt:now,updatedAt:now});}
    catch(e){if(e.code===11000)return json({error:'Profile changed; reload and retry'},409);throw e;}
   }
   const verified=await currentProfile(D,actor.id);

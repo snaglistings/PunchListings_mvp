@@ -86,6 +86,35 @@ test('homeowner changing one profile field preserves saved details after reload'
   {...savedFields,city:'Decatur'}
  );
 });
+test('homeowner changing one name keeps account and profile names aligned after reload',async()=>{
+ for(const options of [{profile:{firstName:'Jane',lastName:'Smith'}},{missing:true}]){
+  const f=await routeFixture(options);
+  const saved=await f.save({firstName:'Janet'});
+  assert.equal(saved.status,200);
+  const savedBody=await saved.json();
+  assert.deepEqual(
+   {firstName:f.storedProfile().firstName,lastName:f.storedProfile().lastName},
+   {firstName:'Janet',lastName:'Smith'}
+  );
+  assert.equal(f.account().firstName,'Janet');
+  assert.equal(f.account().lastName,'Smith');
+  assert.equal(f.account().name,'Janet Smith');
+  assert.deepEqual(
+   {firstName:savedBody.profile.firstName,lastName:savedBody.profile.lastName},
+   {firstName:'Janet',lastName:'Smith'}
+  );
+  assert.equal(savedBody.user.name,'Janet Smith');
+
+  const reloaded=await f.read();
+  assert.equal(reloaded.status,200);
+  const reloadedBody=await reloaded.json();
+  assert.deepEqual(
+   {firstName:reloadedBody.profile.firstName,lastName:reloadedBody.profile.lastName},
+   {firstName:'Janet',lastName:'Smith'}
+  );
+  assert.equal(f.account().name,'Janet Smith');
+ }
+});
 test('missing homeowner profile refuses deterministic identity collision and creates only a fresh record',async()=>{
  const f=await routeFixture({missing:true,collision:true});assert.equal((await f.save({city:'Atlanta'})).status,409);assert.equal(f.writes.length,0);
  const fresh=await routeFixture({missing:true});assert.equal((await fresh.save({city:'Atlanta'})).status,200);assert.equal(fresh.writes[0].row.userId,'u');

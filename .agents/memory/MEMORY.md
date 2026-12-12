@@ -17,3 +17,4 @@
 - [Next 16 bundler compatibility](next16-bundler.md) — explicitly select Webpack for Next 16 until the app's Turbopack development path is qualified.
 - [Google storage UUID patch](google-storage-uuid-patch.md) — retain the post-install crypto.randomUUID patch for gaxios and teeny-request until upstream drops UUID 9.
 - [React Day Picker API alignment](react-day-picker-api.md) — keep the shared calendar component and react-day-picker on the same major version.
+- [Client name synchronization](client-name-synchronization.md) — name edits must persist the complete merged first/last pair to both client profile and account.
