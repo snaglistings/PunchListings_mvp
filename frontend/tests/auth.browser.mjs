@@ -776,6 +776,42 @@ try{
    .filter(field=>Object.hasOwn(created,field))
    .map(field=>[field,created[field]]));
   await verificationCard.getByText('Email address — Not verified',{exact:true}).waitFor();
+  let failedEmailSendRequests=0;
+  await page.route('**/api/auth/verification',async route=>{
+   if(route.request().method()==='POST'&&route.request().postDataJSON()?.channel==='email'&&route.request().postDataJSON()?.action==='send'){
+    failedEmailSendRequests++;
+    return route.fulfill({
+     status:503,
+     contentType:'application/json',
+     body:JSON.stringify({error:'Email delivery is temporarily unavailable.',code:'EMAIL_PROVIDER_UNAVAILABLE'}),
+    });
+   }
+   return route.continue();
+  });
+  const failedEmailRequest=page.waitForResponse(response=>
+   response.url().endsWith('/api/auth/verification')&&
+   response.request().method()==='POST'&&
+   response.request().postDataJSON()?.channel==='email'&&
+   response.request().postDataJSON()?.action==='send',
+  );
+  const emailControls=verificationCard.locator('#verify-email').locator('xpath=..');
+  await emailControls.getByRole('button',{name:'Send verification code'}).click();
+  assert.equal((await failedEmailRequest).status(),503);
+  await verificationCard.getByRole('alert').filter({hasText:'Email delivery is temporarily unavailable.'}).waitFor();
+  await verificationCard.getByText('Email address — Not verified',{exact:true}).waitFor();
+  assert.equal(await verificationCard.locator('#code-email').count(),0);
+  assert.equal(await verificationCard.getByRole('status').count(),0);
+  assert.equal(failedEmailSendRequests,1);
+  const failedRequestUser=await D.collection('users').findOne({_id:created._id});
+  assert.equal(failedRequestUser?.verifiedEmail??false,false);
+  assert.equal(failedRequestUser?.email,created.email);
+  assert.deepEqual(Object.fromEntries(emailFields
+   .filter(field=>Object.hasOwn(failedRequestUser,field))
+   .map(field=>[field,failedRequestUser[field]])),originalEmailFields);
+  assert.equal(await D.collection('account_verifications').countDocuments({accountEmail:created.email}),0);
+  await page.unroute('**/api/auth/verification');
+  checks.push('failed email code request shows the API error, leaves the address unverified, and does not reveal a code field or call email delivery');
+
   let phoneVerificationCode,interceptedEmailSends=0,interceptedEmailConfirms=0;
   const normalizedPhone='+14045550199';
   // Isolated delivery sink: seed the real challenge without calling an SMS provider.
@@ -820,7 +856,6 @@ try{
     body:JSON.stringify({ok:true,expiresIn:600}),
    });
   });
-  const emailControls=verificationCard.locator('#verify-email').locator('xpath=..');
   await emailControls.getByRole('button',{name:'Send verification code'}).click();
   await verificationCard.getByRole('status').filter({hasText:'Code requested.'}).waitFor();
   await verificationCard.locator('#code-email').fill('123456');

@@ -22,6 +22,10 @@ export default function AccountVerification({onVerified}){
    if(action==='confirm'||d.alreadyVerified){setSent(s=>({...s,[channel]:false}));setCodes(s=>({...s,[channel]:''}));const fresh=await load();if(fresh){setMessage(channel==='email'?(fresh.role==='pro'?'Professional account email verified.':'Email verified. Your professional can now deliver estimates and invoices to your account.'):'Phone verified.');onVerified?.(fresh);}}
    else{setSent(s=>({...s,[channel]:true}));setCodes(s=>({...s,[channel]:''}));setMessage('Code requested. Check your '+(channel==='email'?'inbox and junk folder':'text messages')+'. It expires in 10 minutes.');}
   }catch(e){
+   if(action==='send'){
+    setSent(s=>({...s,[channel]:false}));
+    setCodes(s=>({...s,[channel]:''}));
+   }
    if(action==='confirm'&&channel==='phone'){
     setPhone(status?.phone||'');
     setSent(s=>({...s,phone:false}));
