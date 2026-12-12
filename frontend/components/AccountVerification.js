@@ -21,7 +21,14 @@ export default function AccountVerification({onVerified}){
    const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Verification failed');
    if(action==='confirm'||d.alreadyVerified){setSent(s=>({...s,[channel]:false}));setCodes(s=>({...s,[channel]:''}));const fresh=await load();if(fresh){setMessage(channel==='email'?(fresh.role==='pro'?'Professional account email verified.':'Email verified. Your professional can now deliver estimates and invoices to your account.'):'Phone verified.');onVerified?.(fresh);}}
    else{setSent(s=>({...s,[channel]:true}));setCodes(s=>({...s,[channel]:''}));setMessage('Code requested. Check your '+(channel==='email'?'inbox and junk folder':'text messages')+'. It expires in 10 minutes.');}
-  }catch(e){setError(e.message);}
+  }catch(e){
+   if(action==='confirm'&&channel==='phone'){
+    setPhone(status?.phone||'');
+    setSent(s=>({...s,phone:false}));
+    setCodes(s=>({...s,phone:''}));
+   }
+   setError(e.message);
+  }
   finally{setBusy('');}
  }
  return <Card className="p-4 space-y-4 mb-5" data-testid="account-verification">

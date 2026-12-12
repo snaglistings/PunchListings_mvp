@@ -776,6 +776,48 @@ try{
  const phoneClientProfile=await mongo.db(dbName).collection('client_profiles').findOne({userId:phoneCreated.id});
  assert.ok(phoneClientProfile);
  assert.equal(phoneClientProfile.phone,signupPhone);
+ const phoneVerificationCard=page.getByTestId('account-verification');
+ await phoneVerificationCard.getByText('Phone number — Not verified',{exact:true}).waitFor();
+ assert.equal(await phoneVerificationCard.locator('#verify-phone').inputValue(),signupPhone);
+ let verificationPostCount=0;
+ await page.route('**/api/auth/verification',async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  const body=route.request().postDataJSON();
+  assert.equal(body.channel,'phone');
+  verificationPostCount++;
+  if(body.action==='send'){
+   return route.fulfill({
+    status:200,
+    contentType:'application/json',
+    body:JSON.stringify({ok:true,expiresIn:600}),
+   });
+  }
+  assert.equal(body.action,'confirm');
+  return route.fulfill({
+   status:500,
+   contentType:'application/json',
+   body:JSON.stringify({ok:false,error:'Phone verification could not be saved.'}),
+  });
+ });
+ const phoneControls=phoneVerificationCard.locator('#verify-phone').locator('xpath=..');
+ await phoneVerificationCard.locator('#verify-phone').fill('+1 (404) 555-0100');
+ await phoneControls.getByRole('button',{name:'Send verification code'}).click();
+ await phoneVerificationCard.getByRole('status').filter({hasText:'Code requested.'}).waitFor();
+ await phoneVerificationCard.locator('#code-phone').fill('123456');
+ await phoneControls.getByRole('button',{name:'Verify phone'}).click();
+ await phoneVerificationCard.getByRole('alert')
+  .filter({hasText:'Phone verification could not be saved.'}).waitFor();
+ assert.equal(await phoneVerificationCard.locator('#verify-phone').inputValue(),signupPhone);
+ await phoneVerificationCard.getByText('Phone number — Not verified',{exact:true}).waitFor();
+ assert.equal(await phoneVerificationCard.locator('#code-phone').count(),0);
+ assert.equal(verificationPostCount,2);
+ const failedSaveUser=await mongo.db(dbName).collection('users').findOne({id:phoneCreated.id});
+ const failedSaveProfile=await mongo.db(dbName).collection('client_profiles').findOne({userId:phoneCreated.id});
+ assert.equal(failedSaveUser?.phone,signupPhone);
+ assert.equal(failedSaveUser?.verifiedPhone,false);
+ assert.equal(failedSaveProfile?.phone,signupPhone);
+ await page.unroute('**/api/auth/verification');
+ checks.push('failed phone verification shows the API error, restores the saved number, stays unverified, and does not change isolated account data or call SMS');
  checks.push('client signup stores the submitted phone number on the created client profile');
 
  assert.deepEqual(errors,[]);
