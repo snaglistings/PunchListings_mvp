@@ -894,6 +894,105 @@ try{
  checks.push('failed phone verification shows the API error, restores the saved number, stays unverified, and does not change isolated account data or call SMS');
  checks.push('client signup stores the submitted phone number on the created client profile');
 
+  await clearSession();
+  const proUser=await D.collection('users').findOne({id:fixture.accounts.pro.id,role:'pro'});
+  const proProfile=await D.collection('pro_profiles').findOne({userId:fixture.accounts.pro.id});
+  assert.ok(proUser);
+  assert.ok(proProfile);
+  assert.ok(proProfile.businessPhone);
+  assert.ok(proProfile.businessEmail);
+  const businessContacts={businessPhone:proProfile.businessPhone,businessEmail:proProfile.businessEmail};
+  const phoneFields=['phone','verifiedPhone','verifiedPhoneAt','verifiedPhoneDestination'];
+  const snapshotPhoneFields=document=>Object.fromEntries(phoneFields
+   .filter(field=>Object.hasOwn(document,field))
+   .map(field=>[field,document[field]]));
+  const originalUserPhoneFields=snapshotPhoneFields(proUser);
+  const originalProfilePhoneFields=snapshotPhoneFields(proProfile);
+  const proChallengeId=`pro:${proUser.id}:phone`;
+  const personalPhone='+14045550177';
+  let phoneCode,interceptedSmsSends=0,verificationRouteInstalled=false;
+  try{
+   await page.goto(base+'/pro/login');
+   await page.locator('#auth-email').fill(fixture.accounts.pro.email);
+   await page.locator('#auth-password').fill(fixture.accounts.pro.password);
+   await page.getByTestId('auth-submit-btn').click();
+   await page.waitForURL(url=>new URL(url).pathname==='/pro/dashboard',{timeout:30000});
+   await page.goto(base+'/pro/dashboard?tab=profile');
+
+   const verificationCard=page.getByTestId('account-verification');
+   await verificationCard.getByText('Phone number — Not verified',{exact:true}).waitFor();
+   await verificationCard.getByText(/personal phone number/).waitFor();
+   await verificationCard.getByText(/Separate business contact details are not verified by this process/).waitFor();
+   assert.equal(await verificationCard.locator('#verify-phone').inputValue(),proUser.phone);
+
+   await page.route('**/api/auth/verification',async route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    const body=route.request().postDataJSON();
+    assert.equal(body.channel,'phone');
+    if(body.action==='send'){
+     const destination=normalizePhone(body.phone);
+     assert.equal(destination,personalPhone);
+     const challenge=newChallenge(process.env.JWT_SECRET,proChallengeId,destination,Date.now());
+     phoneCode=challenge.code;
+     await D.collection('account_verifications').deleteOne({_id:proChallengeId});
+     await D.collection('account_verifications').insertOne({
+      _id:proChallengeId,
+      ...challenge.record,
+      state:'ready',
+      accountDocumentId:proUser._id,
+      accountEmail:proUser.email,
+      accountRole:'pro',
+      accountTokenVersion:proUser.tokenVersion??0,
+     });
+     interceptedSmsSends++;
+     return route.fulfill({
+      status:200,
+      contentType:'application/json',
+      body:JSON.stringify({ok:true,expiresIn:600}),
+     });
+    }
+    if(body.action==='confirm')return route.continue();
+    return route.abort();
+   });
+   verificationRouteInstalled=true;
+   await verificationCard.locator('#verify-phone').fill('+1 (404) 555-0177');
+   const phoneControls=verificationCard.locator('#verify-phone').locator('xpath=..');
+   await phoneControls.getByRole('button',{name:'Send verification code'}).click();
+   await verificationCard.getByRole('status').filter({hasText:'Code requested.'}).waitFor();
+   assert.match(phoneCode,/^\d{6}$/);
+   await verificationCard.locator('#code-phone').fill(phoneCode);
+   const confirmation=page.waitForResponse(response=>
+    response.url().endsWith('/api/auth/verification')&&
+    response.request().method()==='POST'&&
+    response.request().postDataJSON()?.action==='confirm',
+   );
+   await phoneControls.getByRole('button',{name:'Verify phone'}).click();
+   assert.equal((await confirmation).status(),200);
+   await verificationCard.getByRole('status').filter({hasText:'Phone verified.'}).waitFor();
+   await verificationCard.getByText('Phone number — Verified',{exact:true}).waitFor();
+   assert.equal(interceptedSmsSends,1);
+
+   const verifiedUser=await D.collection('users').findOne({_id:proUser._id});
+   const verifiedProfile=await D.collection('pro_profiles').findOne({_id:proProfile._id});
+   assert.equal(verifiedUser?.phone,personalPhone);
+   assert.equal(verifiedProfile?.phone,personalPhone);
+   assert.equal(verifiedProfile?.businessPhone,businessContacts.businessPhone);
+   assert.equal(verifiedProfile?.businessEmail,businessContacts.businessEmail);
+   checks.push('professional verifies a personal phone, sees its status, and keeps separate business phone and email contacts unchanged without SMS delivery');
+  }finally{
+   if(verificationRouteInstalled)await page.unroute('**/api/auth/verification');
+   await D.collection('account_verifications').deleteOne({_id:proChallengeId});
+   const restoreFields=(original)=>({
+    ...(Object.keys(original).length?{$set:original}:{}),
+    ...(phoneFields.some(field=>!Object.hasOwn(original,field))
+     ?{$unset:Object.fromEntries(phoneFields.filter(field=>!Object.hasOwn(original,field)).map(field=>[field,'']))}
+     :{}),
+   });
+   await D.collection('users').updateOne({_id:proUser._id},restoreFields(originalUserPhoneFields));
+   await D.collection('pro_profiles').updateOne({_id:proProfile._id},restoreFields(originalProfilePhoneFields));
+   await clearSession();
+  }
+
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({checks,errors},null,2));
 }finally{
