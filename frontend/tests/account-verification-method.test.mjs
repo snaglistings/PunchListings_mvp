@@ -18,3 +18,62 @@ async function fixture({replacement=false,duplicate=false,legacy=false,stale=fal
 }
 test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,0);if(!options.stale)assert.equal(f.writes.length,0);}});
 test('verification updates only exact account and professional documents',async()=>{const f=await fixture();assert.equal((await f.confirm()).status,200);const user=f.writes.find(w=>w.n==='users'),profile=f.writes.find(w=>w.n==='pro_profiles');assert.equal(user.q._id,'user-doc');assert.equal(user.q.tokenVersion,2);assert.equal(profile.q._id,'p-doc');assert.equal(profile.q.userId,'u');});
+
+async function clientPhoneFixture(){
+ const secret='fixture-secret',originalPhone='+14155550123',requestedPhone='+14155550124';
+ const user={_id:'client-user-doc',id:'client-u',role:'client',email:'client@example.test',tokenVersion:3,status:'active',phone:originalPhone,verifiedPhone:false};
+ const actor={...user},profile={_id:'client-profile-doc',id:'client-p',userId:user.id,phone:originalPhone};
+ const records=new Map(),writes=[],sentMessages=[];
+ const matches=(query,document)=>Object.entries(query).every(([key,expected])=>{
+  const actual=document?.[key];
+  if(expected&&typeof expected==='object'&&!Array.isArray(expected)){
+   if('$ne'in expected)return actual!==expected.$ne;
+   if('$gt'in expected)return actual>expected.$gt;
+  }
+  return actual===expected;
+ });
+ const D={collection:n=>({
+  findOne:async query=>{
+   if(n==='users')return matches(query,user)?user:null;
+   if(n==='client_profiles')return matches(query,profile)?profile:null;
+   if(n==='account_verifications')return records.get(query._id)||null;
+   return null;
+  },
+  insertOne:async document=>{records.set(document._id,document);return {insertedId:document._id};},
+  updateOne:async(query,update)=>{
+   const document=n==='account_verifications'?records.get(query._id):n==='users'?user:n==='client_profiles'?profile:null;
+   if(!matches(query,document))return {matchedCount:0};
+   writes.push({n,q:query,v:update});
+   if(update.$set)Object.assign(document,update.$set);
+   if(update.$unset)for(const key of Object.keys(update.$unset))delete document[key];
+   return {matchedCount:1};
+  }
+ })};
+ const ctx=vm.createContext({Date,Response,process:{env:{JWT_SECRET:secret}}});
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/core-integrity.mjs':{uniqueProfile},'@/lib/account-verification.mjs':av,'@/lib/email':{sendEmail:async()=>{throw Error('email provider must not run');}},'@/lib/sms':{sendSms:async message=>{sentMessages.push(message);return {status:'sent',sid:'mock-sms-message'};}}};
+ const route=new vm.SourceTextModule(await readFile(new URL('../app/api/auth/verification/route.js',import.meta.url),'utf8'),{context:ctx});
+ await route.link(specifier=>new vm.SyntheticModule(Object.keys(deps[specifier]),function(){for(const [key,value] of Object.entries(deps[specifier]))this.setExport(key,value);},{context:ctx}));
+ await route.evaluate();
+ const post=body=>route.namespace.POST({json:async()=>body});
+ return {user,profile,writes,sentMessages,records,post,requestedPhone,originalPhone};
+}
+
+test('client phone challenge is rejected after email or token version changes without updating either phone',async()=>{
+ for(const changedField of ['email','tokenVersion']){
+  const f=await clientPhoneFixture();
+  const issued=await f.post({channel:'phone',action:'send',phone:f.requestedPhone});
+  assert.equal(issued.status,200,`${changedField}: challenge should be issued`);
+  assert.equal(f.sentMessages.length,1,`${changedField}: only the mocked SMS sender should receive the code`);
+  const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+  assert.ok(code,`${changedField}: mocked sender should capture the challenge code`);
+  assert.equal(f.records.get('client:client-u:phone').state,'ready',`${changedField}: challenge should be ready for confirmation`);
+
+  f.user[changedField]=changedField==='email'?'changed@example.test':f.user.tokenVersion+1;
+  const confirmed=await f.post({channel:'phone',action:'confirm',code});
+  assert.equal(confirmed.status,401,`${changedField}: changed account must be rejected`);
+  assert.equal(f.user.phone,f.originalPhone,`${changedField}: user phone must remain unchanged`);
+  assert.equal(f.profile.phone,f.originalPhone,`${changedField}: client profile phone must remain unchanged`);
+  assert.equal(f.user.verifiedPhone,false,`${changedField}: user phone verification must remain unchanged`);
+  assert.equal(f.writes.some(write=>write.n==='users'||write.n==='client_profiles'),false,`${changedField}: rejection must not write either phone document`);
+ }
+});
