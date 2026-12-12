@@ -100,17 +100,28 @@ export async function POST(req){
  }
  const profile=await verificationProfile(D,user);
  if(user.role==='pro'&&!profile)return json({error:'Professional profile requires review'},409);
- const claimed=await col.updateOne({_id:id,nonce:record.nonce,state:'ready',attempts:record.attempts,expiresAt:{$gt:new Date(now)}},{$set:{state:'used'},$unset:{hash:''}});
- if(!claimed.matchedCount)return json({error:'Code already used or changed. Request another code.'},409);
- const filter={_id:user._id,id:user.id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null,...(channel==='phone'?{phone:user.phone??null}:{})};
- const patch={[field]:true,[field+'At']:new Date(),[field+'Destination']:record.destination,...(channel==='phone'?{phone:record.destination}:{})};
  const clientPhoneProfile=user.role==='client'&&channel==='phone'&&profile;
  if(clientPhoneProfile){
-  // Save the profile first so a profile-store failure cannot leave the user marked verified.
+  // Keep the challenge unclaimed until the profile store accepts the phone.
   const profileFilterBeforeWrite={...profileFilter(profile),phone:profile.phone??null};
-  const changed=await D.collection('client_profiles').updateOne(profileFilterBeforeWrite,{$set:{phone:record.destination}});
+  let changed;
+  try{changed=await D.collection('client_profiles').updateOne(profileFilterBeforeWrite,{$set:{phone:record.destination}});}
+  catch{return json({error:'Could not save your phone number. Your verification code is still valid; retry with the same code.'},503);}
   if(!changed.matchedCount)return json({error:'Profile changed; reload verification status'},409);
  }
+ const claimed=await col.updateOne({_id:id,nonce:record.nonce,state:'ready',attempts:record.attempts,expiresAt:{$gt:new Date(now)}},{$set:{state:'used'},$unset:{hash:''}});
+ if(!claimed.matchedCount){
+  if(clientPhoneProfile){
+   try{await restoreClientPhoneProfile(D,profile,record.destination);}
+   catch{
+    console.error('Could not restore client profile after phone confirmation failed');
+    return json({error:'Could not safely complete phone verification'},500);
+   }
+  }
+  return json({error:'Code already used or changed. Request another code.'},409);
+ }
+ const filter={_id:user._id,id:user.id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null,...(channel==='phone'?{phone:user.phone??null}:{})};
+ const patch={[field]:true,[field+'At']:new Date(),[field+'Destination']:record.destination,...(channel==='phone'?{phone:record.destination}:{})};
  let saved;
  try{saved=await D.collection('users').updateOne(filter,{$set:patch});}
  catch(error){
