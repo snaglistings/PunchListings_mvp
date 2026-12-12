@@ -18,6 +18,12 @@ async function verificationProfile(D,user){
 }
 const profileFilter=p=>({_id:p._id,id:p.id,userId:p.userId});
 const boundChallenge=(r,u)=>r?.accountDocumentId!=null&&String(r.accountDocumentId)===String(u._id)&&r.accountEmail===u.email&&r.accountRole===u.role&&r.accountTokenVersion===(u.tokenVersion??0);
+async function restoreClientPhoneProfile(D,profile,destination){
+ const filter={...profileFilter(profile),phone:destination};
+ const patch=Object.hasOwn(profile,'phone')?{$set:{phone:profile.phone}}:{$unset:{phone:''}};
+ const restored=await D.collection('client_profiles').updateOne(filter,patch);
+ if(!restored.matchedCount)throw new Error('Client phone profile changed before rollback');
+}
 export async function GET(req){
  try{
  const D=await db(),actor=await getUserFromRequest(req,D),user=await verificationAccount(D,actor);
@@ -49,7 +55,7 @@ export async function POST(req){
    if(user.role==='pro'){
     const p=await verificationProfile(D,user);if(!p)return json({error:'Professional profile requires review'},409);
     const changed=await D.collection('pro_profiles').updateOne(profileFilter(p),{$set:{[channel]:destination,[field]:true,[field+'At']:user[field+'At'],[field+'Destination']:destination}});if(!changed.matchedCount)return json({error:'Profile changed'},409);
-   }
+  }
    return json({ok:true,alreadyVerified:true});
   }
   const previous=await col.findOne({_id:id});
@@ -98,11 +104,35 @@ export async function POST(req){
  if(!claimed.matchedCount)return json({error:'Code already used or changed. Request another code.'},409);
  const filter={_id:user._id,id:user.id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null,...(channel==='phone'?{phone:user.phone??null}:{})};
  const patch={[field]:true,[field+'At']:new Date(),[field+'Destination']:record.destination,...(channel==='phone'?{phone:record.destination}:{})};
- const saved=await D.collection('users').updateOne(filter,{$set:patch});
- if(!saved.matchedCount)return json({error:'Account changed. Request another code.'},409);
+ const clientPhoneProfile=user.role==='client'&&channel==='phone'&&profile;
+ if(clientPhoneProfile){
+  // Save the profile first so a profile-store failure cannot leave the user marked verified.
+  const profileFilterBeforeWrite={...profileFilter(profile),phone:profile.phone??null};
+  const changed=await D.collection('client_profiles').updateOne(profileFilterBeforeWrite,{$set:{phone:record.destination}});
+  if(!changed.matchedCount)return json({error:'Profile changed; reload verification status'},409);
+ }
+ let saved;
+ try{saved=await D.collection('users').updateOne(filter,{$set:patch});}
+ catch(error){
+  if(clientPhoneProfile){
+   try{await restoreClientPhoneProfile(D,profile,record.destination);}
+   catch{console.error('Could not restore client profile after phone confirmation failed');}
+  }
+  throw error;
+ }
+ if(!saved.matchedCount){
+  if(clientPhoneProfile){
+   try{await restoreClientPhoneProfile(D,profile,record.destination);}
+   catch{
+    console.error('Could not restore client profile after phone confirmation failed');
+    return json({error:'Could not safely complete phone verification'},500);
+   }
+  }
+  return json({error:'Account changed. Request another code.'},409);
+ }
  if(user.role==='pro'){
   const changed=await D.collection('pro_profiles').updateOne(profileFilter(profile),{$set:{[channel]:record.destination,[field]:true,[field+'At']:patch[field+'At'],[field+'Destination']:record.destination}});if(!changed.matchedCount)return json({error:'Profile changed; reload verification status'},409);
- }else if(channel==='phone'&&profile){const changed=await D.collection('client_profiles').updateOne(profileFilter(profile),{$set:{phone:record.destination}});if(!changed.matchedCount)return json({error:'Profile changed; reload verification status'},409);}
+  }
  return json({ok:true,verified:true});
  }catch{return json({error:'Could not complete verification. Please retry.'},500);}
 }

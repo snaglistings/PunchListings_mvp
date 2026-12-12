@@ -19,7 +19,7 @@ async function fixture({replacement=false,duplicate=false,legacy=false,stale=fal
 test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,0);if(!options.stale)assert.equal(f.writes.length,0);}});
 test('verification updates only exact account and professional documents',async()=>{const f=await fixture();assert.equal((await f.confirm()).status,200);const user=f.writes.find(w=>w.n==='users'),profile=f.writes.find(w=>w.n==='pro_profiles');assert.equal(user.q._id,'user-doc');assert.equal(user.q.tokenVersion,2);assert.equal(profile.q._id,'p-doc');assert.equal(profile.q.userId,'u');});
 
-async function clientPhoneFixture(){
+async function clientPhoneFixture({failProfilePhoneWrite=false,failUserPhoneWrite=false}={}){
  const secret='fixture-secret',originalPhone='+14155550123',requestedPhone='+14155550124';
  const user={_id:'client-user-doc',id:'client-u',role:'client',email:'client@example.test',tokenVersion:3,status:'active',phone:originalPhone,verifiedPhone:false};
  const actor={...user},profile={_id:'client-profile-doc',id:'client-p',userId:user.id,phone:originalPhone};
@@ -35,7 +35,7 @@ async function clientPhoneFixture(){
  const D={collection:n=>({
   findOne:async query=>{
    if(n==='users')return matches(query,user)?user:null;
-   if(n==='client_profiles')return matches(query,profile)?profile:null;
+    if(n==='client_profiles')return matches(query,profile)?{...profile}:null;
    if(n==='account_verifications')return records.get(query._id)||null;
    return null;
   },
@@ -44,6 +44,8 @@ async function clientPhoneFixture(){
    const document=n==='account_verifications'?records.get(query._id):n==='users'?user:n==='client_profiles'?profile:null;
    if(!matches(query,document))return {matchedCount:0};
    writes.push({n,q:query,v:update});
+    if(n==='client_profiles'&&failProfilePhoneWrite&&update.$set?.phone===requestedPhone)throw new Error('simulated client profile write failure');
+    if(n==='users'&&failUserPhoneWrite&&update.$set?.verifiedPhone===true)throw new Error('simulated user write failure');
    if(update.$set)Object.assign(document,update.$set);
    if(update.$unset)for(const key of Object.keys(update.$unset))delete document[key];
    return {matchedCount:1};
@@ -76,4 +78,52 @@ test('client phone challenge is rejected after email or token version changes wi
   assert.equal(f.user.verifiedPhone,false,`${changedField}: user phone verification must remain unchanged`);
   assert.equal(f.writes.some(write=>write.n==='users'||write.n==='client_profiles'),false,`${changedField}: rejection must not write either phone document`);
  }
+});
+
+test('client phone verification updates the profile before confirming the user',async()=>{
+ const f=await clientPhoneFixture();
+ const issued=await f.post({channel:'phone',action:'send',phone:f.requestedPhone});
+ assert.equal(issued.status,200);
+ const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+ assert.ok(code);
+ const confirmed=await f.post({channel:'phone',action:'confirm',code});
+ assert.equal(confirmed.status,200);
+ assert.equal(f.user.phone,f.requestedPhone);
+ assert.equal(f.user.verifiedPhone,true);
+ assert.equal(f.profile.phone,f.requestedPhone);
+ assert.deepEqual(f.writes.filter(write=>['client_profiles','users'].includes(write.n)).map(write=>write.n),[
+  'client_profiles',
+  'users',
+ ]);
+});
+
+test('client profile phone write failure leaves the user phone and verification unchanged',async()=>{
+ const f=await clientPhoneFixture({failProfilePhoneWrite:true});
+ const issued=await f.post({channel:'phone',action:'send',phone:f.requestedPhone});
+ assert.equal(issued.status,200);
+ const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+ assert.ok(code);
+ const confirmed=await f.post({channel:'phone',action:'confirm',code});
+ assert.equal(confirmed.status,500);
+ assert.equal(f.user.phone,f.originalPhone);
+ assert.equal(f.user.verifiedPhone,false);
+ assert.equal(f.profile.phone,f.originalPhone);
+ assert.equal(f.writes.filter(write=>write.n==='users').length,0,'user must not be updated before the client profile save succeeds');
+});
+
+test('client profile phone is restored when the user save fails',async()=>{
+ const f=await clientPhoneFixture({failUserPhoneWrite:true});
+ const issued=await f.post({channel:'phone',action:'send',phone:f.requestedPhone});
+ assert.equal(issued.status,200);
+ const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+ assert.ok(code);
+ const confirmed=await f.post({channel:'phone',action:'confirm',code});
+ assert.equal(confirmed.status,500);
+ assert.equal(f.user.phone,f.originalPhone);
+ assert.equal(f.user.verifiedPhone,false);
+ assert.equal(f.profile.phone,f.originalPhone);
+ assert.deepEqual(f.writes.filter(write=>write.n==='client_profiles').map(write=>write.v.$set.phone),[
+  f.requestedPhone,
+  f.originalPhone,
+ ]);
 });
