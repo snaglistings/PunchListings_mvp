@@ -32,12 +32,18 @@ test('email confirmation rejects an account change before the user write without
  assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
 });
 
-async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=false,changeAccountBeforeUserWrite=false,loseVerificationClaim=false,previous=null,simultaneousReads=0}={}){
+async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=false,changeAccountBeforeUserWrite=false,loseVerificationClaim=false,previous=null,simultaneousReads=0,expireDuring=''}={}){
  const secret='fixture-secret',originalPhone='+14155550123',requestedPhone='+14155550124';
- const user={_id:'client-user-doc',id:'client-u',role:'client',email:'client@example.test',tokenVersion:3,status:'active',phone:originalPhone,verifiedPhone:false};
+ const previousVerifiedPhoneAt=new Date('2024-01-01T00:00:00.000Z');
+ const user={_id:'client-user-doc',id:'client-u',role:'client',email:'client@example.test',tokenVersion:3,status:'active',phone:originalPhone,verifiedPhone:false,verifiedPhoneAt:previousVerifiedPhoneAt,verifiedPhoneDestination:originalPhone};
  const actor={...user},profile={_id:'client-profile-doc',id:'client-p',userId:user.id,phone:originalPhone};
  const challengeId='client:client-u:phone';
  const records=new Map(previous?[[challengeId,{...structuredClone(previous),_id:challengeId}]]:[]),writes=[],sentMessages=[];
+ let clockNow=Date.now();
+ class FixtureDate extends Date{
+  static now(){return clockNow;}
+  constructor(...args){super(...(args.length?args:[clockNow]));}
+ }
  let verificationReads=0,releaseVerificationReads;
  const verificationReadBarrier=simultaneousReads?new Promise(resolve=>{releaseVerificationReads=resolve;}):null;
  const matches=(query,document)=>Object.entries(query).every(([key,expected])=>{
@@ -80,16 +86,18 @@ async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=f
     if(n==='account_verifications'&&loseVerificationClaim&&update.$set?.state==='used'){document.state='used';delete document.hash;return {matchedCount:0};}
    if(update.$set)Object.assign(document,update.$set);
    if(update.$unset)for(const key of Object.keys(update.$unset))delete document[key];
+    if(expireDuring==='profile-write'&&n==='client_profiles'&&update.$set?.phone===requestedPhone)clockNow=new Date(records.get(challengeId).expiresAt).getTime()+1;
+    if(expireDuring==='claim'&&n==='account_verifications'&&update.$set?.state==='used')clockNow=new Date(document.expiresAt).getTime()+1;
    return {matchedCount:1};
   }
  })};
- const ctx=vm.createContext({Date,Response,process:{env:{JWT_SECRET:secret}}});
+  const ctx=vm.createContext({Date:FixtureDate,Response,process:{env:{JWT_SECRET:secret}}});
  const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/core-integrity.mjs':{uniqueProfile},'@/lib/account-verification.mjs':av,'@/lib/email':{sendEmail:async()=>{throw Error('email provider must not run');}},'@/lib/sms':{sendSms:async message=>{sentMessages.push(message);return {status:'sent',sid:'mock-sms-message'};}}};
  const route=new vm.SourceTextModule(await readFile(new URL('../app/api/auth/verification/route.js',import.meta.url),'utf8'),{context:ctx});
  await route.link(specifier=>new vm.SyntheticModule(Object.keys(deps[specifier]),function(){for(const [key,value] of Object.entries(deps[specifier]))this.setExport(key,value);},{context:ctx}));
  await route.evaluate();
  const post=body=>route.namespace.POST({json:async()=>body});
- return {user,profile,writes,sentMessages,records,post,requestedPhone,originalPhone,challengeId};
+  return {user,profile,writes,sentMessages,records,post,requestedPhone,originalPhone,challengeId,previousVerifiedPhoneAt};
 }
 
 test('client phone challenge is rejected after email or token version changes without updating either phone',async()=>{
@@ -127,6 +135,27 @@ test('client phone verification updates the profile before confirming the user',
   'client_profiles',
   'users',
  ]);
+});
+
+test('client phone confirmation rejects a challenge that expires during processing',async()=>{
+ for(const expireDuring of ['profile-write','claim']){
+  const f=await clientPhoneFixture({expireDuring});
+  const issued=await f.post({channel:'phone',action:'send',phone:f.requestedPhone});
+  assert.equal(issued.status,200);
+  const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+  assert.ok(code);
+
+  const confirmed=await f.post({channel:'phone',action:'confirm',code});
+  assert.notEqual(confirmed.status,200,`${expireDuring}: an expired challenge must not confirm`);
+  assert.equal(f.user.phone,f.originalPhone,`${expireDuring}: the user phone must remain unchanged`);
+  assert.deepEqual(
+   [f.user.verifiedPhone,f.user.verifiedPhoneAt,f.user.verifiedPhoneDestination],
+   [false,f.previousVerifiedPhoneAt,f.originalPhone],
+   `${expireDuring}: user verification fields must remain unchanged`,
+  );
+  assert.equal(f.profile.phone,f.originalPhone,`${expireDuring}: the client profile phone must be restored`);
+  assert.equal(f.writes.some(write=>write.n==='users'&&write.v.$set?.verifiedPhone===true),false,`${expireDuring}: no user verification write may occur`);
+ }
 });
 
 test('client phone confirmation rejects an account change before the user write and restores the profile phone',async()=>{

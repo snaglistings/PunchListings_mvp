@@ -109,7 +109,7 @@ export async function POST(req){
   catch{return json({error:'Could not save your phone number. Your verification code is still valid; retry with the same code.'},503);}
   if(!changed.matchedCount)return json({error:'Profile changed; reload verification status'},409);
  }
- const claimed=await col.updateOne({_id:id,nonce:record.nonce,state:'ready',attempts:record.attempts,expiresAt:{$gt:new Date(now)}},{$set:{state:'used'},$unset:{hash:''}});
+ const claimed=await col.updateOne({_id:id,nonce:record.nonce,state:'ready',attempts:record.attempts,expiresAt:{$gt:new Date(Date.now())}},{$set:{state:'used'},$unset:{hash:''}});
  if(!claimed.matchedCount){
   if(clientPhoneProfile){
    try{await restoreClientPhoneProfile(D,profile,record.destination);}
@@ -119,6 +119,16 @@ export async function POST(req){
    }
   }
   return json({error:'Code already used or changed. Request another code.'},409);
+ }
+ if(!(new Date(record.expiresAt).getTime()>Date.now())){
+  if(clientPhoneProfile){
+   try{await restoreClientPhoneProfile(D,profile,record.destination);}
+   catch{
+    console.error('Could not restore client profile after phone confirmation failed');
+    return json({error:'Could not safely complete phone verification'},500);
+   }
+  }
+  return json({error:'Code expired or unavailable. Request a new code.'},400);
  }
  const filter={_id:user._id,id:user.id,role:user.role,email:user.email,status:user.status??null,tokenVersion:user.tokenVersion??null,...(channel==='phone'?{phone:user.phone??null}:{})};
  const patch={[field]:true,[field+'At']:new Date(),[field+'Destination']:record.destination,...(channel==='phone'?{phone:record.destination}:{})};
