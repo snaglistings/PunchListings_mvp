@@ -16,7 +16,8 @@ test('document link loopback exception requires isolated fixture and mock delive
  for(const origin of ['http://127.0.0.1:5000','http://127.0.0.1:5001']){
   const env={...base,APP_ORIGIN:origin};
   assert.equal(documentLinkOrigin(origin,'production',env),origin);
-  for(const bad of [{APP_ENV:'production'},{APP_ORIGIN:'http://127.0.0.1:5000'},{CONFIRM_ISOLATED_STAGING:'false'},{DB_NAME:'punchlistings'},{MONGO_URL:'mongodb://127.0.0.1:27017/policy_staging_fixture'},{TWILIO_MODE:'live'},{SMS_LIVE_APPROVED:'true'},{RESEND_API_KEY:'fixture'}])assert.equal(documentLinkOrigin(origin,'production',{...env,...bad}),null);
+  const otherOrigin=origin==='http://127.0.0.1:5000'?'http://127.0.0.1:5001':'http://127.0.0.1:5000';
+  for(const bad of [{APP_ENV:'production'},{APP_ORIGIN:otherOrigin},{CONFIRM_ISOLATED_STAGING:'false'},{DB_NAME:'punchlistings'},{MONGO_URL:'mongodb://127.0.0.1:27017/policy_staging_fixture'},{TWILIO_MODE:'live'},{SMS_LIVE_APPROVED:'true'},{RESEND_API_KEY:'fixture'}])assert.equal(documentLinkOrigin(origin,'production',{...env,...bad}),null);
  }
  for(const origin of ['http://127.0.0.1:5002','http://localhost:5001','http://external.test'])assert.equal(documentLinkOrigin(origin,'production',{...base,APP_ORIGIN:origin}),null);
  assert.equal(passwordResetOrigin('http://127.0.0.1:5001','production'),null);
