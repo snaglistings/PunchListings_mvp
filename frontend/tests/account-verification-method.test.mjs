@@ -19,11 +19,14 @@ async function fixture({replacement=false,duplicate=false,legacy=false,stale=fal
 test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,0);if(!options.stale)assert.equal(f.writes.length,0);}});
 test('verification updates only exact account and professional documents',async()=>{const f=await fixture();assert.equal((await f.confirm()).status,200);const user=f.writes.find(w=>w.n==='users'),profile=f.writes.find(w=>w.n==='pro_profiles');assert.equal(user.q._id,'user-doc');assert.equal(user.q.tokenVersion,2);assert.equal(profile.q._id,'p-doc');assert.equal(profile.q.userId,'u');});
 
-async function clientPhoneFixture({failProfilePhoneWrite=false,failUserPhoneWrite=false}={}){
+async function clientPhoneFixture({failProfilePhoneWrite=false,failUserPhoneWrite=false,previous=null,simultaneousReads=0}={}){
  const secret='fixture-secret',originalPhone='+14155550123',requestedPhone='+14155550124';
  const user={_id:'client-user-doc',id:'client-u',role:'client',email:'client@example.test',tokenVersion:3,status:'active',phone:originalPhone,verifiedPhone:false};
  const actor={...user},profile={_id:'client-profile-doc',id:'client-p',userId:user.id,phone:originalPhone};
- const records=new Map(),writes=[],sentMessages=[];
+ const challengeId='client:client-u:phone';
+ const records=new Map(previous?[[challengeId,{...structuredClone(previous),_id:challengeId}]]:[]),writes=[],sentMessages=[];
+ let verificationReads=0,releaseVerificationReads;
+ const verificationReadBarrier=simultaneousReads?new Promise(resolve=>{releaseVerificationReads=resolve;}):null;
  const matches=(query,document)=>Object.entries(query).every(([key,expected])=>{
   const actual=document?.[key];
   if(expected&&typeof expected==='object'&&!Array.isArray(expected)){
@@ -35,11 +38,23 @@ async function clientPhoneFixture({failProfilePhoneWrite=false,failUserPhoneWrit
  const D={collection:n=>({
   findOne:async query=>{
    if(n==='users')return matches(query,user)?user:null;
-    if(n==='client_profiles')return matches(query,profile)?{...profile}:null;
-   if(n==='account_verifications')return records.get(query._id)||null;
+   if(n==='client_profiles')return matches(query,profile)?{...profile}:null;
+   if(n==='account_verifications'){
+    const snapshot=records.get(query._id);
+    if(verificationReadBarrier){
+     verificationReads++;
+     if(verificationReads===simultaneousReads)releaseVerificationReads();
+     await verificationReadBarrier;
+    }
+    return snapshot?structuredClone(snapshot):null;
+   }
    return null;
   },
-  insertOne:async document=>{records.set(document._id,document);return {insertedId:document._id};},
+  insertOne:async document=>{
+   if(records.has(document._id))throw Object.assign(Error('duplicate verification id'),{code:11000});
+   records.set(document._id,structuredClone(document));
+   return {insertedId:document._id};
+  },
   updateOne:async(query,update)=>{
    const document=n==='account_verifications'?records.get(query._id):n==='users'?user:n==='client_profiles'?profile:null;
    if(!matches(query,document))return {matchedCount:0};
@@ -57,7 +72,7 @@ async function clientPhoneFixture({failProfilePhoneWrite=false,failUserPhoneWrit
  await route.link(specifier=>new vm.SyntheticModule(Object.keys(deps[specifier]),function(){for(const [key,value] of Object.entries(deps[specifier]))this.setExport(key,value);},{context:ctx}));
  await route.evaluate();
  const post=body=>route.namespace.POST({json:async()=>body});
- return {user,profile,writes,sentMessages,records,post,requestedPhone,originalPhone};
+ return {user,profile,writes,sentMessages,records,post,requestedPhone,originalPhone,challengeId};
 }
 
 test('client phone challenge is rejected after email or token version changes without updating either phone',async()=>{
@@ -126,4 +141,32 @@ test('client profile phone is restored when the user save fails',async()=>{
   f.requestedPhone,
   f.originalPhone,
  ]);
+});
+
+test('concurrent first phone-code requests create one challenge and send one SMS',async()=>{
+ const requestCount=8,f=await clientPhoneFixture({simultaneousReads:requestCount});
+ const responses=await Promise.all(Array.from({length:requestCount},()=>f.post({channel:'phone',action:'send',phone:f.requestedPhone})));
+ const statuses=responses.map(response=>response.status);
+ assert.equal(statuses.filter(status=>status===200).length,1,'only one request should claim the initial challenge');
+ assert.equal(statuses.filter(status=>status===429).length,requestCount-1,'requests that lose the insert race should be told to retry');
+ assert.equal(f.records.size,1,'all requests should share one challenge record');
+ assert.equal(f.records.get(f.challengeId).state,'ready','the winning challenge should become active');
+ assert.equal(f.records.get(f.challengeId).sendCount,1,'the initial hourly send count should be one');
+ assert.equal(f.sentMessages.length,1,'losing requests must not call the SMS provider');
+});
+
+test('concurrent phone-code requests cannot exceed the hourly send limit',async()=>{
+ const now=Date.now(),{record}=av.newChallenge('fixture-secret','client:client-u:phone','+14155550124',now-av.COOLDOWN_MS-1000);
+ record.windowStart=now-15*60*1000;
+ record.sendCount=av.MAX_SENDS-1;
+ const f=await clientPhoneFixture({previous:record,simultaneousReads:2});
+ const responses=await Promise.all(Array.from({length:2},()=>f.post({channel:'phone',action:'send',phone:f.requestedPhone})));
+ assert.deepEqual(responses.map(response=>response.status).sort(),[200,429],'one concurrent request should reach the limit and the other should be rejected');
+ assert.equal(f.records.get(f.challengeId).sendCount,av.MAX_SENDS,'the successful request should raise the count to, but not above, the limit');
+ assert.equal(f.sentMessages.length,1,'the losing request must not call the SMS provider');
+
+ const afterLimit=await f.post({channel:'phone',action:'send',phone:f.requestedPhone});
+ assert.equal(afterLimit.status,429,'later requests in the same hour should be rate limited');
+ assert.equal(f.records.get(f.challengeId).sendCount,av.MAX_SENDS,'rate-limited requests must not increase the hourly count');
+ assert.equal(f.sentMessages.length,1,'rate-limited requests must not call the SMS provider');
 });
