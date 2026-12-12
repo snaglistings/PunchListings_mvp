@@ -33,7 +33,7 @@ test('email confirmation rejects an account change before the conditional user w
  assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
 });
 
-async function professionalFixture(channel,{failProfileWrites=0,simultaneousChallengeReads=0}={}){
+async function professionalFixture(channel,{failProfileWrites=0,failProfileWritesAfterCommit=0,simultaneousChallengeReads=0}={}){
  const secret='professional-fixture-secret',field=channel==='email'?'verifiedEmail':'verifiedPhone';
  const destination=channel==='email'?'pro@example.test':'+14155550124';
  const originalDestination=channel==='email'?'previous@example.test':'+14155550123';
@@ -80,12 +80,18 @@ async function professionalFixture(channel,{failProfileWrites=0,simultaneousChal
    const document=name==='users'?user:name==='pro_profiles'?profile:name==='account_verifications'?records.get(query._id):null;
    if(!matches(query,document))return {matchedCount:0};
    writes.push({name,query,update});
+   let failAfterCommit=false;
    if(name==='pro_profiles'&&update.$set?.[field]===true&&failProfileWrites>0){
     failProfileWrites--;
     throw new Error('simulated professional profile write failure');
    }
+   if(name==='pro_profiles'&&update.$set?.[field]===true&&failProfileWritesAfterCommit>0){
+    failProfileWritesAfterCommit--;
+    failAfterCommit=true;
+   }
    if(update.$set)Object.assign(document,update.$set);
    if(update.$unset)for(const key of Object.keys(update.$unset))delete document[key];
+   if(failAfterCommit)throw new Error('simulated professional profile write failure after commit');
    return {matchedCount:1};
   },
  })};
@@ -98,9 +104,13 @@ async function professionalFixture(channel,{failProfileWrites=0,simultaneousChal
  return {user,profile,writes,sentMessages,records,post,channel,field,destination,originalDestination,challengeId,previousVerifiedAt};
 }
 
-test('professional profile outage preserves each code for one successful retry only',async()=>{
+test('professional profile outages preserve each code for one successful retry only',async()=>{
  for(const channel of ['email','phone']){
-  const f=await professionalFixture(channel,{failProfileWrites:1});
+  for(const failureMode of ['before-write','after-write']){
+  const f=await professionalFixture(channel,{
+   failProfileWrites:failureMode==='before-write'?1:0,
+   failProfileWritesAfterCommit:failureMode==='after-write'?1:0,
+  });
   const issued=await f.post({channel,action:'send',...(channel==='phone'?{phone:f.destination}:{})});
   assert.equal(issued.status,200,`${channel}: mocked provider should accept the challenge`);
   assert.equal(f.sentMessages.length,1,`${channel}: only the mocked provider should receive the code`);
@@ -108,10 +118,10 @@ test('professional profile outage preserves each code for one successful retry o
   assert.ok(code,`${channel}: mocked provider should capture the challenge code`);
 
   const failed=await f.post({channel,action:'confirm',code});
-  assert.equal(failed.status,503,`${channel}: profile outage should be retryable`);
+  assert.equal(failed.status,503,`${channel} ${failureMode}: profile outage should be retryable`);
   assert.match((await failed.json()).error,/code is still valid; retry with the same code/i);
-  assert.equal(f.records.get(f.challengeId).state,'ready',`${channel}: failed profile save must not consume the challenge`);
-  assert.ok(f.records.get(f.challengeId).hash,`${channel}: failed profile save must retain the code hash`);
+  assert.equal(f.records.get(f.challengeId).state,'ready',`${channel} ${failureMode}: failed profile save must not consume the challenge`);
+  assert.ok(f.records.get(f.challengeId).hash,`${channel} ${failureMode}: failed profile save must retain the code hash`);
   const userVerificationWrites=f.writes.filter(write=>write.name==='users'&&write.update.$set?.[f.field]!==undefined);
   assert.equal(userVerificationWrites[0]?.update.$set?.[f.field],true,`${channel}: user should be updated before the professional profile write`);
   assert.equal(userVerificationWrites[1]?.update.$set?.[f.field],false,`${channel}: failed profile write should roll back the user verification flag`);
@@ -136,6 +146,7 @@ test('professional profile outage preserves each code for one successful retry o
   assert.notEqual(reused.status,200,`${channel}: a consumed code cannot verify twice`);
   assert.equal(f.writes.length,writesAfterSuccess,`${channel}: reusing a consumed code must not update either profile`);
   assert.equal(f.sentMessages.length,1,`${channel}: retrying confirmation must not send another code`);
+  }
  }
 });
 
