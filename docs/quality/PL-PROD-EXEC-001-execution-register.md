@@ -9,6 +9,26 @@ Production configuration matrix: `docs/quality/production-configuration-matrix.m
 Release gate status: **HOLD** (`docs/quality/production-release-gates.md`). No production/original DB access, no live/test external provider activation, no remote push/PR/merge, and no deployment occurred.
 Execution status: **STAGE A4 FREE-MODE CORRECTION RECORDED; RELEASE HOLD REMAINS**. The managed `Start application` workflow is **FAILED** after its own FastAPI readiness retries were exhausted. It had been running when observed; no manual workflow start/stop/restart command was issued.
 
+## PL-RELEASE-EXEC-001 Deadline Tracker
+
+- **Baseline:** `2026-12-12T04:53:10Z`. **Target window:** 24h `2026-12-13T04:53:10Z` to 48h `2026-12-14T04:53:10Z`.
+- **Last update:** `2026-12-12T06:29Z`; elapsed **1h36m**; remaining to 24h target **22h24m**.
+- **Exact HEAD:** `38ce3309de6ca9a5d5fa88ee9e36100d13ec718c` on `staging/active-pl-dev-exec-001` (local only; no fetch/push/PR/merge).
+- **Forecast:** eligible engineering work is about **5–6 productive hours** and fits the 24h window. **Status: ON TRACK for eligible engineering / AT RISK for release** because R3, R5 and R8 need owner action before they can start.
+- **Critical-path blocker:** the owner must confirm the managed database target, mode, manifest hash and network allowlist. Minimum corrective action: provide those confirmations and authorize one managed workflow restart with a read-only readiness check.
+- **Next action:** R4: run the full corrected cumulative isolated acceptance on the exact HEAD.
+
+| ID | Requirement | Status | Measured time | Est. remaining | Deadline | Tested commit | Terminal evidence | Blocking dependency | Owner action |
+|---|---|---|---|---|---|---|---|---|---|
+| R1 | Task #115 failed email confirmation browser regression | **DONE** | Rebuild ~3 min; isolated browser run ~1 min | 0 | 24h | `38ce330` | Isolated auth browser exit 0: **19/19 checks**, 0 page errors. The new check confirms a 503 error is shown and the account stays "Not verified" in the UI and database (`verifiedEmail=false`). Email send/confirm were intercepted, so no provider was contacted. Ports were released; no isolated processes remain. | None. The first run failed because the saved production build predated the policy-link change; a sanitized rebuild fixed it. | None |
+| R2 | Confirm latest product/documentation revisions | **DONE** | <1 min | 0 | 24h | `38ce330` | `git status` clean before this register edit | None | None |
+| R3 | Controlled managed staging recovery | **BLOCKED** | — | 30 min after approval | 24h | — | Managed workflow FAILED (external DB connection errors, restart budget exhausted). Not restarted. | Unconfirmed DB target, mode, manifest hash and allowlist | Confirm target/config; authorize restart + read-only readiness |
+| R4 | Corrected cumulative acceptance runner on exact HEAD | **ELIGIBLE — NOT RUN** | — | 45 min | 24h | — | Latest full pass is on older source `959fe79`; not current-source evidence | None (isolated, mock providers) | None |
+| R5 | Payment scheduler and recovery qualification | **HOLD OWNER** | — | 120 min after approval | 48h | — | Runner records `DEFERRED`; isolated mode keeps recovery disabled | Scheduler/recovery authorization | Authorize the scheduler/recovery qualification scope |
+| R6 | Release-blocking security findings | **OPEN** | — | 120–180 min | 24h | — | Free audit: 0 critical / 7 high / 11 moderate (scanner records). Not yet dispositioned. | None for triage; dependency upgrades may need network/package access | Approve any dependency version changes |
+| R7 | Provider-independent integration requirements | **PASS ON OLDER SOURCE / RE-VERIFY VIA R4** | — | Included in R4 | 24h | `959fe79` | Mock acceptance passed for all 8 integrations on `959fe79` | R4 | None |
+| R8 | Exact-candidate hosted acceptance, rollback, production config | **HOLD OWNER** | — | 180 min after approval | 48h | — | Config matrix drafted; no hosted run | R3, R4, owner approvals | Authorize hosted acceptance and rollback test |
+
 ## PROD-01 through PROD-12 Disposition Matrix
 
 | Item | Scope | Disposition | Evidence & Notes |
