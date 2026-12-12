@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   createOidcChallenge, exchangeGoogleCode, googleAuthorizationUrl, googleOidcConfig,
-  googleOAuthMockEnabled,
+  googleOAuthMockEnabled, googleRequestMatchesOrigin,
 } from './google-oidc.mjs';
 import { assertGoogleAuthIndexes } from './google-auth-schema.mjs';
 import {
@@ -106,7 +106,8 @@ export function createGoogleSignupHandlers({
       const params = url.searchParams;
       const stateValue = params.get('state');
       const browserBinding = readOAuthCookie(req);
-      if (url.origin !== config.origin || url.pathname !== '/api/auth/google/signup/callback' ||
+      if (!googleRequestMatchesOrigin(req, config.origin) ||
+          url.pathname !== '/api/auth/google/signup/callback' ||
           params.getAll('state').length !== 1 || params.getAll('code').length !== 1 ||
           params.has('error') || !browserBinding) deny();
       const D = await getDb();

@@ -6,7 +6,7 @@ export default function GoogleAccountLink() {
   const [linkEnabled, setLinkEnabled] = useState(false);
   const [unlinkEnabled, setUnlinkEnabled] = useState(false);
   const [linked, setLinked] = useState(false);
-  const [mocked, setMocked] = useState(false);
+  const [mockedProvider, setMockedProvider] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -21,7 +21,7 @@ export default function GoogleAccountLink() {
         setLinkEnabled(data?.linkEnabled === true);
         setUnlinkEnabled(data?.unlinkEnabled === true);
         setLinked(data?.linked === true);
-        setMocked(data?.mockedIdentity === true);
+        setMockedProvider(data?.mockedProvider === true);
       }
     } catch {}
   }
@@ -89,8 +89,10 @@ export default function GoogleAccountLink() {
     <section className="my-4 rounded-xl border bg-card p-4 space-y-3" data-testid="google-account-link">
       <div>
         <h3 className="font-semibold">Google sign-in</h3>
-        {mocked && <p role="status" className="text-xs font-medium text-muted-foreground">
-          SYNTHETIC TEST DATA — no Google account is linked.
+        {mockedProvider && <p role="status" className="text-xs font-medium text-muted-foreground">
+          {linked
+            ? 'SYNTHETIC TEST DATA — linked identity only; no Google account is contacted.'
+            : 'SYNTHETIC TEST DATA — no Google account is linked.'}
         </p>}
         <p className="text-sm text-muted-foreground">
           {linked

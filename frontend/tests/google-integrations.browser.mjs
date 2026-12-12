@@ -14,9 +14,8 @@ const parsedOrigin = new URL(base);
 const parsedDb = new URL(uri);
 assert.equal(parsedOrigin.hostname, '127.0.0.1');
 assert.equal(parsedDb.hostname, '127.0.0.1');
-assert.equal(parsedDb.port, '27097');
+assert.equal(parsedDb.port, '42491');
 assert.equal(parsedDb.pathname, `/${dbName}`);
-assert.equal(parsedDb.searchParams.get('replicaSet'), 'pl_places_disposable');
 
 const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 3000 });
 const browser = await chromium.launch({
@@ -91,6 +90,9 @@ async function signOut() {
 try {
   await mongo.connect();
   const D = mongo.db(dbName);
+  const replica = await mongo.db('admin').command({ hello: 1 });
+  assert.equal(replica.setName, 'pl_google_browser');
+  assert.equal(replica.isWritablePrimary, true);
   const proAccount = await D.collection('users').findOne({
     email: 'pro1@example.com', role: 'pro',
   });
@@ -179,7 +181,7 @@ try {
   const placesUsage = await D.collection('google_places_usage').findOne({
     scope: 'account', accountKey: placesBudgetKey,
   });
-  assert.equal(placesUsage?.totalRequests, 6);
+  assert.equal(placesUsage?.totalRequests, 3, 'only the three actual mock attempts are charged');
   assert.equal(await D.collection('reviews').countDocuments(), originalReviewCount);
   assert.equal(await D.collection('google_auth_identities').countDocuments(), originalNativeIdentityCount + 2);
   assert.equal(await D.collection('google_business_associations').countDocuments({ userId: newPro.id }), 0);
@@ -189,11 +191,14 @@ try {
   await page.goto(`${base}/pro/dashboard?tab=profile`);
   const linkPanel = page.getByTestId('google-account-link');
   await linkPanel.waitFor({ timeout: 30000 });
-  await page.getByLabel('Current password').fill('pro123');
-  await page.getByRole('button', { name: 'Link Google account', exact: true }).click();
-  await page.waitForURL((url) => url.pathname === '/pro/dashboard', { timeout: 30000 });
-  await page.goto(`${base}/pro/dashboard?tab=profile`);
   await page.getByText('SYNTHETIC TEST DATA — no Google account is linked.').waitFor();
+  await page.getByLabel('Current password').fill('pro123');
+  const linkNavigation = page.waitForNavigation({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Link Google account', exact: true }).click();
+  await linkNavigation;
+  assert.equal(new URL(page.url()).pathname, '/pro/dashboard');
+  await page.goto(`${base}/pro/dashboard?tab=profile`);
+  await page.getByText('SYNTHETIC TEST DATA — linked identity only; no Google account is contacted.').waitFor();
   const linkedProIdentity = await D.collection('google_auth_identities').findOne({
     userId: proAccount.id, status: 'linked', mocked: true, mode: 'mock',
   });

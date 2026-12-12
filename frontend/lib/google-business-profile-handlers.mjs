@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { googleAuthorizationUrl, googleOidcConfig, exchangeGoogleBusinessCode } from './google-oidc.mjs';
+import {
+  googleAuthorizationUrl, googleOidcConfig, exchangeGoogleBusinessCode,
+  googleRequestMatchesOrigin, googleRequestOrigin,
+} from './google-oidc.mjs';
 import {
   consumeGoogleState, createGoogleState, oauthCookie, readOAuthCookie,
   readOAuthJson, reserveOAuthCallback, reserveOAuthStart,
@@ -32,12 +35,17 @@ const unique = async (D, collection, query, session) => {
 
 function originMatches(req, config) {
   const origin = req.headers.get('origin');
-  let requestOrigin;
-  try { requestOrigin = new URL(req.url).origin; } catch { return false; }
-  if (!origin || origin !== requestOrigin) return false;
-  if (config?.mode === 'live') return origin === config.origin;
+  const requestOrigin = googleRequestOrigin(req);
+  if (!config || !requestOrigin) return false;
+  if (origin) {
+    if (origin !== requestOrigin || !googleRequestMatchesOrigin(req, origin)) return false;
+    if (config.mode === 'live') return origin === config.origin;
+  } else {
+    if (req.headers.get('sec-fetch-site') !== 'same-origin') return false;
+    if (config.mode === 'live' && requestOrigin !== config.origin) return false;
+  }
   try {
-    const parsed = new URL(origin);
+    const parsed = new URL(requestOrigin);
     return parsed.protocol === 'https:' ||
       (parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname));
   } catch {
@@ -221,7 +229,8 @@ export function createGoogleBusinessProfileHandlers({
     try {
       const url = new URL(req.url);
       const params = url.searchParams;
-      if (url.origin !== config.origin || url.pathname !== '/api/auth/google/business/callback' ||
+      if (!googleRequestMatchesOrigin(req, config.origin) ||
+          url.pathname !== '/api/auth/google/business/callback' ||
           params.getAll('state').length !== 1 || params.getAll('code').length !== 1 ||
           params.has('error')) deny();
       const browserBinding = readOAuthCookie(req);

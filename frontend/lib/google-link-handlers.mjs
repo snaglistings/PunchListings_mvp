@@ -1,5 +1,8 @@
 // Linking is an explicit, reauthenticated action. Email alone never links identities.
-import { googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode, googleOAuthMockEnabled } from './google-oidc.mjs';
+import {
+  googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode,
+  googleOAuthMockEnabled, googleRequestMatchesOrigin,
+} from './google-oidc.mjs';
 import { googleIdentityKey } from './google-linked-account.mjs';
 import { assertGoogleAuthIndexes } from './google-auth-schema.mjs';
 import {
@@ -99,7 +102,8 @@ export function createGoogleLinkHandlers({
       const url = new URL(req.url);
       const params = url.searchParams;
       const browserBinding = readOAuthCookie(req);
-      if (url.origin !== config.origin || url.pathname !== '/api/auth/google/link/callback' ||
+      if (!googleRequestMatchesOrigin(req, config.origin) ||
+          url.pathname !== '/api/auth/google/link/callback' ||
           params.getAll('state').length !== 1 || params.getAll('code').length !== 1 ||
           params.has('error') || !browserBinding) deny();
       const D = await getDb();

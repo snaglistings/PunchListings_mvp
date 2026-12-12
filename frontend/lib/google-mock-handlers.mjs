@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   createGoogleMockCode, googleOAuthMockEnabled, googleOidcConfig,
+  googleRequestMatchesOrigin,
 } from './google-oidc.mjs';
 import { assertGoogleAuthIndexes } from './google-auth-schema.mjs';
 import { readOAuthCookie } from './google-oauth-state.mjs';
@@ -26,8 +27,10 @@ async function unique(D, collection, query) {
 
 export function createGoogleMockAuthorizationHandler({ getDb, env = process.env } = {}) {
   return async function GET(req) {
+    let stage = 'request';
     try {
       const url = new URL(req.url);
+      stage = 'parameters';
       const purposeValues = url.searchParams.getAll('purpose');
       const stateValues = url.searchParams.getAll('state');
       const purpose = purposeValues[0];
@@ -35,12 +38,17 @@ export function createGoogleMockAuthorizationHandler({ getDb, env = process.env 
           !['login', 'signup', 'link'].includes(purpose) ||
           !googleOAuthMockEnabled(env, purpose)) reject();
       const config = googleOidcConfig(env, purpose);
+      stage = 'origin';
       const stateValue = stateValues[0];
-      if (url.origin !== config.origin || url.pathname !== '/api/auth/google/mock/authorize') reject();
+      if (!googleRequestMatchesOrigin(req, config.origin) ||
+          url.pathname !== '/api/auth/google/mock/authorize') reject();
+      stage = 'browser binding';
       const browserBinding = readOAuthCookie(req);
       if (!browserBinding) reject();
+      stage = 'database';
       const D = await getDb();
       await assertGoogleAuthIndexes(D);
+      stage = 'state';
       const state = await D.collection('google_oauth_states').findOne({
         _id: hash(stateValue),
         purpose,
@@ -50,6 +58,7 @@ export function createGoogleMockAuthorizationHandler({ getDb, env = process.env 
       if (!state || !['client', 'pro'].includes(state.role)) reject();
 
       let email;
+      stage = 'account selection';
       if (purpose === 'signup') {
         if (state.input?.role !== state.role) reject();
         email = `google-mock-${hash(stateValue).slice(0, 20)}@example.invalid`;
@@ -68,7 +77,8 @@ export function createGoogleMockAuthorizationHandler({ getDb, env = process.env 
             status: 'active',
           });
           if (user && user._id != null && sameId(user._id, identity.userRecordId) &&
-              user.email && user.tokenVersion === identity.accountTokenVersion) {
+              user.email && Number.isSafeInteger(user.tokenVersion ?? 0) &&
+              (user.tokenVersion ?? 0) >= 0) {
             candidates.push(user);
           }
         }
@@ -83,6 +93,7 @@ export function createGoogleMockAuthorizationHandler({ getDb, env = process.env 
         }
         email = candidates[0].email;
       }
+      stage = 'synthetic identity';
       if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) reject();
       const subject = `mock-${hash(email.toLowerCase()).slice(0, 48)}`;
       const code = createGoogleMockCode({ purpose, email, subject }, env);
@@ -93,7 +104,12 @@ export function createGoogleMockAuthorizationHandler({ getDb, env = process.env 
         status: 303,
         headers: { ...headers, Location: target.href },
       });
-    } catch {
+    } catch (error) {
+      const reason = error?.code || error?.message;
+      console.error(
+        `[google-mock] ${stage} failed:`,
+        typeof reason === 'string' && /^[A-Z0-9_]{1,80}$/.test(reason) ? reason : 'internal',
+      );
       return Response.json({ error: 'GOOGLE_MOCK_UNAVAILABLE' }, {
         status: 503, headers,
       });

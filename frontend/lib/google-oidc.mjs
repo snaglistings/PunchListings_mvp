@@ -28,6 +28,27 @@ function appOrigin(env) {
   return origin;
 }
 
+export function googleRequestOrigin(req) {
+  let request;
+  try {
+    request = new URL(req.url);
+  } catch {
+    return null;
+  }
+  const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0].trim();
+  const host = (forwardedHost || req.headers.get('host') || request.host).toLowerCase();
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0].trim();
+  const protocol = (forwardedProto || request.protocol.slice(0, -1)).toLowerCase();
+  if (!host || !['http', 'https'].includes(protocol)) return null;
+  return `${protocol}://${host}`;
+}
+
+export function googleRequestMatchesOrigin(req, origin) {
+  let expected;
+  try { expected = new URL(origin); } catch { return false; }
+  return expected.origin === googleRequestOrigin(req);
+}
+
 export function googleOAuthMockEnabled(env = process.env, purpose = 'login') {
   if (!['login', 'signup', 'link'].includes(purpose) ||
       env.APP_ENV !== 'isolated' || env.CONFIRM_ISOLATED_STAGING !== 'true' ||

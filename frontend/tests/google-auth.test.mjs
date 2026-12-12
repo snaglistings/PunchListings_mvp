@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import {
   GOOGLE_ISSUER, createOidcChallenge, createGoogleMockCode, exchangeGoogleCode,
-  googleAuthorizationUrl, googleOAuthMockEnabled, googleOidcConfig, verifyGoogleIdToken,
+  googleAuthorizationUrl, googleOAuthMockEnabled, googleOidcConfig,
+  googleRequestMatchesOrigin, verifyGoogleIdToken,
 } from '../lib/google-oidc.mjs';
 import { GOOGLE_AUTH_INDEXES } from '../lib/google-auth-schema.mjs';
 import { googleIdentityKey, resolveLinkedGoogleAccount } from '../lib/google-linked-account.mjs';
@@ -211,6 +212,40 @@ test('isolated mock OAuth uses a browser-bound local redirect and never claims v
   }, mockedIdentity, { passwordHash: '$2b$12$synthetic-fixture' });
   assert.equal(records.user.verifiedEmail, false, 'mocked OAuth must not become product email verification evidence');
 
+  const existingIdentity = {
+    issuer: GOOGLE_ISSUER, subject: 'mock-existing-subject',
+    email: 'existing-client@example.invalid', emailVerified: true, mocked: true,
+  };
+  const existingUser = {
+    _id: 'existing-user-record', id: 'existing-user',
+    email: existingIdentity.email, role: 'client', status: 'active', tokenVersion: 1,
+  };
+  const loginState = 'C'.repeat(43);
+  const loginBinding = 'D'.repeat(43);
+  const loginDb = new MemoryDatabase({
+    google_oauth_states: [{
+      _id: createHash('sha256').update(loginState).digest('hex'),
+      purpose: 'login', role: 'client',
+      browserHash: createHash('sha256').update(loginBinding).digest('hex'),
+      expiresAt: new Date(Date.now() + 60_000),
+    }],
+    users: [existingUser],
+    google_auth_identities: [{
+      _id: googleIdentityKey(existingIdentity), issuer: existingIdentity.issuer,
+      subject: existingIdentity.subject, userId: existingUser.id,
+      userRecordId: existingUser._id, accountTokenVersion: 0,
+      status: 'linked', revokedAt: null, mocked: true, mode: 'mock',
+    }],
+  });
+  const loginResponse = await createGoogleMockAuthorizationHandler({
+    getDb: async () => loginDb, env: mockEnv,
+  })(new Request(
+    `http://127.0.0.1:5001/api/auth/google/mock/authorize?purpose=login&state=${loginState}`,
+    { headers: { cookie: `__Host-pl_google_state=${loginBinding}` } },
+  ));
+  assert.equal(loginResponse.status, 303);
+  assert.equal(new URL(loginResponse.headers.get('location')).searchParams.has('error'), false);
+
   const linkedUser = {
     _id: 'mock-user-record', id: 'mock-user', email: mockedIdentity.email,
     role: 'client', status: 'active', tokenVersion: 0,
@@ -231,6 +266,19 @@ test('isolated mock OAuth uses a browser-bound local redirect and never claims v
     await resolveLinkedGoogleAccount(linkedDb, mockedIdentity, 'client', { allowMock: true }),
     linkedUser,
   );
+});
+
+test('Google callback origin validation uses the externally forwarded host', () => {
+  const request = new Request('http://localhost:5000/api/auth/google/callback', {
+    headers: {
+      host: 'app.example.invalid',
+      'x-forwarded-host': 'app.example.invalid',
+      'x-forwarded-proto': 'https',
+    },
+  });
+  assert.equal(googleRequestMatchesOrigin(request, 'https://app.example.invalid'), true);
+  assert.equal(googleRequestMatchesOrigin(request, 'https://other.example.invalid'), false);
+  assert.equal(googleRequestMatchesOrigin(new Request(request.url), 'https://app.example.invalid'), false);
 });
 
 test('OIDC accepts only a valid RSA signature, audience, nonce, issuer, and verified email', () => {

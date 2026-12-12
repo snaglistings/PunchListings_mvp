@@ -1,4 +1,7 @@
-import { googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode, googleOAuthMockEnabled } from './google-oidc.mjs';
+import {
+  googleAuthorizationUrl, googleOidcConfig, exchangeGoogleCode,
+  googleOAuthMockEnabled, googleRequestMatchesOrigin,
+} from './google-oidc.mjs';
 import {
   assertGoogleAuthIndexes,
 } from './google-auth-schema.mjs';
@@ -62,6 +65,7 @@ export function createGoogleLoginHandlers({
 
   async function callback(req) {
     let config;
+    let stage = 'configuration';
     try { config = googleLoginConfig(env); } catch {}
     if (!config) return json({ error: 'Google sign-in unavailable' }, 503);
     const redirect = (path, cookies = []) => {
@@ -76,25 +80,35 @@ export function createGoogleLoginHandlers({
     try {
       const url = new URL(req.url);
       const params = url.searchParams;
-      if (url.origin !== config.origin || url.pathname !== '/api/auth/google/callback' ||
+      stage = 'origin';
+      if (!googleRequestMatchesOrigin(req, config.origin) ||
+          url.pathname !== '/api/auth/google/callback' ||
           params.getAll('state').length !== 1 || params.getAll('code').length !== 1 ||
           params.has('error')) deny();
+      stage = 'browser binding';
       const browserBinding = readOAuthCookie(req);
       if (!browserBinding) deny();
+      stage = 'database';
       const D = await getDb();
       await assertGoogleAuthIndexes(D);
+      stage = 'session check';
       if (await getSessionUser(req, D)) deny();
+      stage = 'state';
       const state = await consumeGoogleState(D, {
         state: params.get('state'), browserBinding, purpose: 'login',
       });
+      stage = 'callback limit';
       if (!await reserveOAuthCallback(D)) deny();
+      stage = 'identity exchange';
       const identity = await exchange({
         code: params.get('code'), verifier: state.verifier,
         nonce: state.nonce, purpose: 'login', env,
       });
+      stage = 'account resolution';
       const user = await resolveLinkedGoogleAccount(D, identity, state.role, {
         allowMock: config.mode === 'mock',
       });
+      stage = 'session issuance';
       const cookies = await issueCookies(user);
       if (!Array.isArray(cookies) || cookies.length !== 2 ||
           cookies.some((cookie) => typeof cookie !== 'string' || !cookie.includes('HttpOnly'))) deny();
@@ -103,7 +117,12 @@ export function createGoogleLoginHandlers({
         state.role === 'pro' ? '/pro/dashboard' : '/client/dashboard',
       );
       return redirect(completePath(state.role, next), cookies);
-    } catch {
+    } catch (error) {
+      const reason = error?.code || error?.message;
+      console.error(
+        `[google-login] ${stage} failed:`,
+        typeof reason === 'string' && /^[A-Z0-9_]{1,80}$/.test(reason) ? reason : 'internal',
+      );
       return redirect('/login?google=unavailable');
     }
   }
