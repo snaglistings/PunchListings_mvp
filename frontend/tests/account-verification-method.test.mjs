@@ -172,7 +172,7 @@ test('concurrent professional email confirmations update the account and profile
  assert.equal(f.records.get(f.challengeId).state,'used');
 });
 
-async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=false,changeAccountBeforeUserWrite=false,loseVerificationClaim=false,previous=null,simultaneousReads=0,expireDuring=''}={}){
+async function clientPhoneFixture({failProfilePhoneWrites=0,failProfilePhoneRollbacks=0,failUserPhoneWrite=false,changeAccountBeforeUserWrite=false,loseVerificationClaim=false,previous=null,simultaneousReads=0,expireDuring=''}={}){
  const secret='fixture-secret',originalPhone='+14155550123',requestedPhone='+14155550124';
  const previousVerifiedPhoneAt=new Date('2024-01-01T00:00:00.000Z');
  const user={_id:'client-user-doc',id:'client-u',role:'client',email:'client@example.test',tokenVersion:3,status:'active',phone:originalPhone,verifiedPhone:false,verifiedPhoneAt:previousVerifiedPhoneAt,verifiedPhoneDestination:originalPhone};
@@ -222,6 +222,7 @@ async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=f
    if(!matches(query,document))return {matchedCount:0};
    writes.push({n,q:query,v:update});
     if(n==='client_profiles'&&failProfilePhoneWrites>0&&update.$set?.phone===requestedPhone){failProfilePhoneWrites--;throw new Error('simulated client profile write failure');}
+    if(n==='client_profiles'&&failProfilePhoneRollbacks>0&&update.$set?.phone===originalPhone){failProfilePhoneRollbacks--;throw new Error('simulated client profile rollback failure');}
     if(n==='users'&&failUserPhoneWrite&&update.$set?.verifiedPhone===true)throw new Error('simulated user write failure');
     if(n==='account_verifications'&&loseVerificationClaim&&update.$set?.state==='used'){document.state='used';delete document.hash;return {matchedCount:0};}
    if(update.$set)Object.assign(document,update.$set);
@@ -360,6 +361,32 @@ test('client phone verification updates the profile before confirming the user',
   'client_profiles',
   'users',
  ]);
+});
+
+test('client phone confirmation reports possible account mismatch when profile rollback fails',async()=>{
+ for(const failureMode of ['account-rejected','user-write-failed']){
+  const f=await clientPhoneFixture({
+   changeAccountBeforeUserWrite:failureMode==='account-rejected',
+   failUserPhoneWrite:failureMode==='user-write-failed',
+   failProfilePhoneRollbacks:1,
+  });
+  const issued=await f.post({channel:'phone',action:'send',phone:f.requestedPhone});
+  assert.equal(issued.status,200,`${failureMode}: challenge should be issued`);
+  const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+  assert.ok(code,`${failureMode}: mocked sender should capture the code`);
+
+  const confirmed=await f.post({channel:'phone',action:'confirm',code});
+  assert.equal(confirmed.status,500,`${failureMode}: failed rollback must never report success`);
+  assert.match(
+   (await confirmed.json()).error,
+   /phone change was not completed.*profile may not match your account.*contact support before retrying/i,
+   `${failureMode}: explain that the account records may differ and support is needed`,
+  );
+  assert.equal(f.user.phone,f.originalPhone,`${failureMode}: account phone must remain unchanged`);
+  assert.equal(f.user.verifiedPhone,false,`${failureMode}: account must remain unverified`);
+  assert.equal(f.profile.phone,f.requestedPhone,`${failureMode}: failed rollback should be represented in the fixture`);
+  assert.notEqual(f.user.phone,f.profile.phone,`${failureMode}: test must exercise the mismatched-record state`);
+ }
 });
 
 test('client phone confirmation rejects a challenge that expires during processing',async()=>{

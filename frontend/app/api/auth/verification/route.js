@@ -17,6 +17,7 @@ async function verificationProfile(D,user){
  return p?._id!=null&&!await c.findOne({userId:user.id,_id:{$ne:p._id}})?p:null;
 }
 const profileFilter=p=>({_id:p._id,id:p.id,userId:p.userId});
+const clientPhoneRollbackFailure={error:'Your phone change was not completed, and your profile may not match your account. Please contact support before retrying.'};
 const boundChallenge=(r,u)=>r?.accountDocumentId!=null&&String(r.accountDocumentId)===String(u._id)&&r.accountEmail===u.email&&r.accountRole===u.role&&r.accountTokenVersion===(u.tokenVersion??0);
 async function restoreClientPhoneProfile(D,profile,destination){
  const filter={...profileFilter(profile),phone:destination};
@@ -202,7 +203,7 @@ export async function POST(req){
    try{await restoreClientPhoneProfile(D,profile,record.destination);}
    catch{
     console.error('Could not restore client profile after phone confirmation failed');
-    return json({error:'Could not safely complete phone verification'},500);
+    return json(clientPhoneRollbackFailure,500);
    }
   }
   let reconciliationFailed=false;
@@ -222,7 +223,7 @@ export async function POST(req){
    try{await restoreClientPhoneProfile(D,profile,record.destination);}
    catch{
     console.error('Could not restore client profile after phone confirmation failed');
-    return json({error:'Could not safely complete phone verification'},500);
+    return json(clientPhoneRollbackFailure,500);
    }
   }
   let reconciliationFailed=false;
@@ -243,7 +244,10 @@ export async function POST(req){
   catch(error){
    if(clientPhoneProfile){
     try{await restoreClientPhoneProfile(D,profile,record.destination);}
-    catch{console.error('Could not restore client profile after phone confirmation failed');}
+    catch{
+     console.error('Could not restore client profile after phone confirmation failed');
+     return json(clientPhoneRollbackFailure,500);
+    }
    }
    throw error;
   }
@@ -252,7 +256,7 @@ export async function POST(req){
     try{await restoreClientPhoneProfile(D,profile,record.destination);}
     catch{
      console.error('Could not restore client profile after phone confirmation failed');
-     return json({error:'Could not safely complete phone verification'},500);
+     return json(clientPhoneRollbackFailure,500);
     }
    }
    return json({error:'Account changed. Request another code.'},409);
