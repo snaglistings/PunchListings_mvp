@@ -197,6 +197,91 @@ async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=f
   return {user,profile,writes,sentMessages,records,post,requestedPhone,originalPhone,challengeId,previousVerifiedPhoneAt};
 }
 
+async function clientEmailFixture(){
+ const secret='client-email-fixture-secret';
+ const previousVerifiedEmailAt=new Date('2024-01-01T00:00:00.000Z');
+ const previousVerifiedPhoneAt=new Date('2024-02-01T00:00:00.000Z');
+ const user={_id:'client-email-user-doc',id:'client-email-user',role:'client',email:'client-email@example.test',tokenVersion:5,status:'active',name:'Client Email',phone:'+14155550123',verifiedEmail:false,verifiedEmailAt:previousVerifiedEmailAt,verifiedEmailDestination:'previous@example.test',verifiedPhone:true,verifiedPhoneAt:previousVerifiedPhoneAt,verifiedPhoneDestination:'+14155550123'};
+ const actor={...user},profile={_id:'client-email-profile-doc',id:'client-email-profile',userId:user.id,phone:user.phone};
+ const records=new Map(),writes=[],sentMessages=[],challengeId='client:client-email-user:email';
+ const matches=(query,document)=>Object.entries(query).every(([key,expected])=>{
+  const actual=document?.[key];
+  if(expected&&typeof expected==='object'&&!Array.isArray(expected)){
+   if('$ne'in expected)return actual!==expected.$ne;
+   if('$gt'in expected)return actual>expected.$gt;
+  }
+  return expected===null?actual==null:actual===expected;
+ });
+ const D={collection:name=>({
+  findOne:async query=>{
+   if(name==='users')return matches(query,user)?user:null;
+   if(name==='client_profiles')return matches(query,profile)?{...profile}:null;
+   if(name==='account_verifications'){
+    const record=records.get(query._id);
+    return record&&matches(query,record)?structuredClone(record):null;
+   }
+   return null;
+  },
+  insertOne:async document=>{
+   if(records.has(document._id))throw Object.assign(Error('duplicate verification id'),{code:11000});
+   records.set(document._id,structuredClone(document));
+   return {insertedId:document._id};
+  },
+  updateOne:async(query,update)=>{
+   const document=name==='users'?user:name==='client_profiles'?profile:name==='account_verifications'?records.get(query._id):null;
+   if(!matches(query,document))return {matchedCount:0};
+   writes.push({name,query,update});
+   if(update.$set)Object.assign(document,update.$set);
+   if(update.$unset)for(const key of Object.keys(update.$unset))delete document[key];
+   return {matchedCount:1};
+  },
+ })};
+ const ctx=vm.createContext({Date,Response,process:{env:{JWT_SECRET:secret}}});
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/core-integrity.mjs':{uniqueProfile},'@/lib/account-verification.mjs':av,'@/lib/email':{sendEmail:async message=>{sentMessages.push(message);return {status:'sent',msgId:'mock-client-email-message'};}},'@/lib/sms':{sendSms:async()=>{throw Error('SMS provider must not run for email verification');}}};
+ const route=new vm.SourceTextModule(await readFile(new URL('../app/api/auth/verification/route.js',import.meta.url),'utf8'),{context:ctx});
+ await route.link(specifier=>new vm.SyntheticModule(Object.keys(deps[specifier]),function(){for(const [key,value] of Object.entries(deps[specifier]))this.setExport(key,value);},{context:ctx}));
+ await route.evaluate();
+ const post=body=>route.namespace.POST({json:async()=>body});
+ return {user,profile,writes,sentMessages,records,post,challengeId,previousVerifiedEmailAt,previousVerifiedPhoneAt};
+}
+
+test('client email code confirms only email verification and cannot be reused',async()=>{
+ const f=await clientEmailFixture(),before=structuredClone(f.user);
+ const issued=await f.post({channel:'email',action:'send'});
+ assert.equal(issued.status,200,'the mocked email provider should accept the challenge');
+ assert.equal(f.sentMessages.length,1,'the route should send one email challenge');
+ assert.equal(f.sentMessages[0].to,before.email,'the challenge should go to the client account email');
+ const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+ assert.ok(code,'the mocked email provider should capture the confirmation code');
+ assert.equal(f.records.get(f.challengeId).state,'ready','the sent challenge should be ready for confirmation');
+
+ const confirmed=await f.post({channel:'email',action:'confirm',code});
+ assert.equal(confirmed.status,200);
+ assert.equal(f.user.verifiedEmail,true);
+ assert.equal(f.user.verifiedEmailDestination,before.email);
+ assert.ok(f.user.verifiedEmailAt instanceof Date);
+ assert.ok(f.user.verifiedEmailAt.getTime()>f.previousVerifiedEmailAt.getTime());
+ assert.deepEqual(
+  Object.keys(f.writes.find(write=>write.name==='users').update.$set).sort(),
+  ['verifiedEmail','verifiedEmailAt','verifiedEmailDestination'],
+  'confirmation should update only the client email verification fields',
+ );
+ assert.equal(f.writes.filter(write=>write.name==='client_profiles').length,0,'client email confirmation must not write a profile');
+ assert.deepEqual(
+  [f.user.email,f.user.phone,f.user.verifiedPhone,f.user.verifiedPhoneAt,f.user.verifiedPhoneDestination,f.user.name],
+  [before.email,before.phone,before.verifiedPhone,f.previousVerifiedPhoneAt,before.verifiedPhoneDestination,before.name],
+  'email confirmation must leave account identity, phone, and unrelated data unchanged',
+ );
+ assert.equal(f.records.get(f.challengeId).state,'used');
+ assert.equal(f.records.get(f.challengeId).hash,undefined,'successful confirmation must erase the code hash');
+
+ const writesAfterSuccess=f.writes.length;
+ const reused=await f.post({channel:'email',action:'confirm',code});
+ assert.notEqual(reused.status,200,'a consumed client email code must be rejected');
+ assert.equal(f.writes.length,writesAfterSuccess,'reusing the code must not cause any further writes');
+ assert.equal(f.sentMessages.length,1,'confirming or reusing a code must not send another email');
+});
+
 test('client phone challenge is rejected after email or token version changes without updating either phone',async()=>{
  for(const changedField of ['email','tokenVersion']){
   const f=await clientPhoneFixture();
