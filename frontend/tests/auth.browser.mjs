@@ -964,15 +964,25 @@ try{
   assert.ok(proProfile.businessEmail);
   const businessContacts={businessPhone:proProfile.businessPhone,businessEmail:proProfile.businessEmail};
   const phoneFields=['phone','verifiedPhone','verifiedPhoneAt','verifiedPhoneDestination'];
+  const professionalEmailFields=['verifiedEmail','verifiedEmailAt','verifiedEmailDestination'];
+  const profileEmailFields=['email',...professionalEmailFields];
   const snapshotPhoneFields=document=>Object.fromEntries(phoneFields
+   .filter(field=>Object.hasOwn(document,field))
+   .map(field=>[field,document[field]]));
+  const snapshotFields=(document,fields)=>Object.fromEntries(fields
    .filter(field=>Object.hasOwn(document,field))
    .map(field=>[field,document[field]]));
   const originalUserPhoneFields=snapshotPhoneFields(proUser);
   const originalProfilePhoneFields=snapshotPhoneFields(proProfile);
+  const originalUserEmailFields=snapshotFields(proUser,professionalEmailFields);
+  const originalProfileEmailFields=snapshotFields(proProfile,profileEmailFields);
+  const emailChallengeId=`pro:${proUser.id}:email`;
   const proChallengeId=`pro:${proUser.id}:phone`;
   const personalPhone='+14045550177';
-  let phoneCode,interceptedSmsSends=0,verificationRouteInstalled=false;
+  let emailCode,phoneCode,interceptedProfessionalEmailSends=0,interceptedSmsSends=0,verificationRouteInstalled=false;
   try{
+   await D.collection('users').updateOne({_id:proUser._id},{$set:{verifiedEmail:false},$unset:{verifiedEmailAt:'',verifiedEmailDestination:''}});
+   await D.collection('pro_profiles').updateOne({_id:proProfile._id},{$set:{verifiedEmail:false},$unset:{verifiedEmailAt:'',verifiedEmailDestination:''}});
    await page.goto(base+'/pro/login');
    await page.locator('#auth-email').fill(fixture.accounts.pro.email);
    await page.locator('#auth-password').fill(fixture.accounts.pro.password);
@@ -981,6 +991,7 @@ try{
    await page.goto(base+'/pro/dashboard?tab=profile');
 
    const verificationCard=page.getByTestId('account-verification');
+   await verificationCard.getByText('Sign-in email — Not verified',{exact:true}).waitFor();
    await verificationCard.getByText('Phone number — Not verified',{exact:true}).waitFor();
    await verificationCard.getByText(/personal phone number/).waitFor();
    await verificationCard.getByText(/Separate business contact details are not verified by this process/).waitFor();
@@ -989,8 +1000,28 @@ try{
    await page.route('**/api/auth/verification',async route=>{
     if(route.request().method()!=='POST')return route.continue();
     const body=route.request().postDataJSON();
-    assert.equal(body.channel,'phone');
     if(body.action==='send'){
+     if(body.channel==='email'){
+      const challenge=newChallenge(process.env.JWT_SECRET,emailChallengeId,proUser.email,Date.now());
+      emailCode=challenge.code;
+      await D.collection('account_verifications').deleteOne({_id:emailChallengeId});
+      await D.collection('account_verifications').insertOne({
+       _id:emailChallengeId,
+       ...challenge.record,
+       state:'ready',
+       accountDocumentId:proUser._id,
+       accountEmail:proUser.email,
+       accountRole:'pro',
+       accountTokenVersion:proUser.tokenVersion??0,
+      });
+      interceptedProfessionalEmailSends++;
+      return route.fulfill({
+       status:200,
+       contentType:'application/json',
+       body:JSON.stringify({ok:true,expiresIn:600}),
+      });
+     }
+     assert.equal(body.channel,'phone');
      const destination=normalizePhone(body.phone);
      assert.equal(destination,personalPhone);
      const challenge=newChallenge(process.env.JWT_SECRET,proChallengeId,destination,Date.now());
@@ -1012,10 +1043,36 @@ try{
       body:JSON.stringify({ok:true,expiresIn:600}),
      });
     }
-    if(body.action==='confirm')return route.continue();
+     if(body.action==='confirm'&&['email','phone'].includes(body.channel))return route.continue();
     return route.abort();
    });
    verificationRouteInstalled=true;
+    const emailControls=verificationCard.locator('#verify-email').locator('xpath=..');
+    await emailControls.getByRole('button',{name:'Send verification code'}).click();
+    await verificationCard.getByRole('status').filter({hasText:'Code requested.'}).waitFor();
+    assert.match(emailCode,/^\d{6}$/);
+    await verificationCard.locator('#code-email').fill(emailCode);
+    const emailConfirmation=page.waitForResponse(response=>
+     response.url().endsWith('/api/auth/verification')&&
+     response.request().method()==='POST'&&
+     response.request().postDataJSON()?.channel==='email'&&
+     response.request().postDataJSON()?.action==='confirm',
+    );
+    await emailControls.getByRole('button',{name:'Verify email'}).click();
+    assert.equal((await emailConfirmation).status(),200);
+    await verificationCard.getByRole('status').filter({hasText:'Professional account email verified.'}).waitFor();
+    await verificationCard.getByText('Sign-in email — Verified',{exact:true}).waitFor();
+    assert.equal(interceptedProfessionalEmailSends,1);
+
+    const verifiedEmailUser=await D.collection('users').findOne({_id:proUser._id});
+    const verifiedEmailProfile=await D.collection('pro_profiles').findOne({_id:proProfile._id});
+    assert.equal(verifiedEmailUser?.email,proUser.email);
+    assert.equal(verifiedEmailUser?.verifiedEmail,true);
+    assert.equal(verifiedEmailUser?.verifiedEmailDestination,proUser.email);
+    assert.equal(verifiedEmailProfile?.email,proUser.email);
+    assert.equal(verifiedEmailProfile?.businessEmail,businessContacts.businessEmail);
+    assert.equal(verifiedEmailProfile?.verifiedEmail,true);
+
    await verificationCard.locator('#verify-phone').fill('+1 (404) 555-0177');
    const phoneControls=verificationCard.locator('#verify-phone').locator('xpath=..');
    await phoneControls.getByRole('button',{name:'Send verification code'}).click();
@@ -1039,18 +1096,20 @@ try{
    assert.equal(verifiedProfile?.phone,personalPhone);
    assert.equal(verifiedProfile?.businessPhone,businessContacts.businessPhone);
    assert.equal(verifiedProfile?.businessEmail,businessContacts.businessEmail);
+   checks.push('professional verifies the sign-in email with mocked delivery while keeping the business email unchanged');
    checks.push('professional verifies a personal phone, sees its status, and keeps separate business phone and email contacts unchanged without SMS delivery');
   }finally{
    if(verificationRouteInstalled)await page.unroute('**/api/auth/verification');
+   await D.collection('account_verifications').deleteOne({_id:emailChallengeId});
    await D.collection('account_verifications').deleteOne({_id:proChallengeId});
-   const restoreFields=(original)=>({
+   const restoreFields=(fields,original)=>({
     ...(Object.keys(original).length?{$set:original}:{}),
-    ...(phoneFields.some(field=>!Object.hasOwn(original,field))
-     ?{$unset:Object.fromEntries(phoneFields.filter(field=>!Object.hasOwn(original,field)).map(field=>[field,'']))}
+    ...(fields.some(field=>!Object.hasOwn(original,field))
+     ?{$unset:Object.fromEntries(fields.filter(field=>!Object.hasOwn(original,field)).map(field=>[field,'']))}
      :{}),
    });
-   await D.collection('users').updateOne({_id:proUser._id},restoreFields(originalUserPhoneFields));
-   await D.collection('pro_profiles').updateOne({_id:proProfile._id},restoreFields(originalProfilePhoneFields));
+   await D.collection('users').updateOne({_id:proUser._id},restoreFields([...phoneFields,...professionalEmailFields],{...originalUserPhoneFields,...originalUserEmailFields}));
+   await D.collection('pro_profiles').updateOne({_id:proProfile._id},restoreFields([...phoneFields,...profileEmailFields],{...originalProfilePhoneFields,...originalProfileEmailFields}));
    await clearSession();
   }
 

@@ -40,7 +40,7 @@ export default function AccountVerification({onVerified}){
  {['email','phone'].map(channel=>{
  const verified=channel==='email'?status.verifiedEmail:status.verifiedPhone&&phone===status.phone;
  return <div className="space-y-2 border rounded-lg p-3" key={channel}>
- <label className="font-medium block" htmlFor={'verify-'+channel}>{channel==='email'?'Email address':'Phone number'} — {verified?'Verified':'Not verified'}</label>
+  <label className="font-medium block" htmlFor={'verify-'+channel}>{channel==='email'?(status.role==='pro'?'Sign-in email':'Email address'):'Phone number'} — {verified?'Verified':'Not verified'}</label>
  <Input id={'verify-'+channel} type={channel==='email'?'email':'tel'} value={channel==='email'?status.email:phone} readOnly={channel==='email'} disabled={!!busy} onChange={e=>{setPhone(e.target.value);setSent(s=>({...s,phone:false}));}} placeholder="+1 404 555 0123"/>
  {!verified&&<Button variant="outline" disabled={!!busy||(channel==='phone'&&!phone.trim())} onClick={()=>submit(channel,'send')}>{sent[channel]?'Resend code':'Send verification code'}</Button>}
  {!verified&&sent[channel]&&<div className="space-y-2"><label htmlFor={'code-'+channel} className="text-sm">Six-digit code</label><Input id={'code-'+channel} autoComplete="one-time-code" inputMode="numeric" maxLength={6} value={codes[channel]} onChange={e=>setCodes(s=>({...s,[channel]:e.target.value.replace(/\D/g,'').slice(0,6)}))}/><Button disabled={!!busy||codes[channel].length!==6} onClick={()=>submit(channel,'confirm')}>Verify {channel}</Button></div>}
