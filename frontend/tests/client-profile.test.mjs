@@ -19,7 +19,7 @@ import {readFile} from 'node:fs/promises';
 async function routeFixture(options={}){
  const actor={id:'u',role:'client',name:'Jane Smith',email:'real@example.test',tokenVersion:0};
  const user={...actor,_id:'account-db',status:'active'};
- let profile=options.missing?null:{_id:'profile-db',id:'profile',userId:'u',firstName:'Jane',lastName:'Smith',paymentGrants:{retain:5}};
+ let profile=options.missing?null:{_id:'profile-db',id:'profile',userId:'u',firstName:'Jane',lastName:'Smith',paymentGrants:{retain:5},...options.profile};
  const writes=[];
  const D={collection:name=>({
   findOne:async q=>{
@@ -62,6 +62,29 @@ test('homeowner can update profile fields without adding a phone when the accoun
  const reloaded=await f.read();
  assert.equal(reloaded.status,200);
  assert.equal((await reloaded.json()).profile.phone,'');
+});
+test('homeowner changing one profile field preserves saved details after reload',async()=>{
+ const savedFields={firstName:'Jane',lastName:'Smith',street:'123 Main St',address2:'Unit 4',city:'Atlanta',state:'GA',zipcode:'30303'};
+ const f=await routeFixture({profile:savedFields});
+ const saved=await f.save({city:'Decatur'});
+ assert.equal(saved.status,200);
+ const savedBody=await saved.json();
+ assert.deepEqual(
+  Object.fromEntries(Object.keys(savedFields).map(field=>[field,f.storedProfile()[field]])),
+  {...savedFields,city:'Decatur'}
+ );
+ assert.deepEqual(
+  Object.fromEntries(Object.keys(savedFields).map(field=>[field,savedBody.profile[field]])),
+  {...savedFields,city:'Decatur'}
+ );
+
+ const reloaded=await f.read();
+ assert.equal(reloaded.status,200);
+ const reloadedBody=await reloaded.json();
+ assert.deepEqual(
+  Object.fromEntries(Object.keys(savedFields).map(field=>[field,reloadedBody.profile[field]])),
+  {...savedFields,city:'Decatur'}
+ );
 });
 test('missing homeowner profile refuses deterministic identity collision and creates only a fresh record',async()=>{
  const f=await routeFixture({missing:true,collision:true});assert.equal((await f.save({city:'Atlanta'})).status,409);assert.equal(f.writes.length,0);
