@@ -12,8 +12,12 @@ test('local HTTP reset origin is development only',()=>{
 });
 
 test('document link loopback exception requires isolated fixture and mock delivery',()=>{
- const env={CONFIRM_ISOLATED_STAGING:'true',DB_NAME:'policy_staging_fixture',MONGO_URL:'mongodb://127.0.0.1:42491/policy_staging_fixture',TWILIO_MODE:'mock',SMS_LIVE_APPROVED:'false',RESEND_API_KEY:''};
- const origin='http://127.0.0.1:5000';assert.equal(documentLinkOrigin(origin,'production',env),origin);
- for(const bad of [{CONFIRM_ISOLATED_STAGING:'false'},{DB_NAME:'punchlistings'},{MONGO_URL:'mongodb://127.0.0.1:27017/policy_staging_fixture'},{TWILIO_MODE:'live'},{SMS_LIVE_APPROVED:'true'},{RESEND_API_KEY:'fixture'}])assert.equal(documentLinkOrigin(origin,'production',{...env,...bad}),null);
- assert.equal(documentLinkOrigin('http://external.test','production',env),null);assert.equal(passwordResetOrigin(origin,'production'),null);
+ const base={APP_ENV:'isolated',CONFIRM_ISOLATED_STAGING:'true',DB_NAME:'policy_staging_fixture',MONGO_URL:'mongodb://127.0.0.1:42491/policy_staging_fixture',TWILIO_MODE:'mock',SMS_LIVE_APPROVED:'false',RESEND_API_KEY:''};
+ for(const origin of ['http://127.0.0.1:5000','http://127.0.0.1:5001']){
+  const env={...base,APP_ORIGIN:origin};
+  assert.equal(documentLinkOrigin(origin,'production',env),origin);
+  for(const bad of [{APP_ENV:'production'},{APP_ORIGIN:'http://127.0.0.1:5000'},{CONFIRM_ISOLATED_STAGING:'false'},{DB_NAME:'punchlistings'},{MONGO_URL:'mongodb://127.0.0.1:27017/policy_staging_fixture'},{TWILIO_MODE:'live'},{SMS_LIVE_APPROVED:'true'},{RESEND_API_KEY:'fixture'}])assert.equal(documentLinkOrigin(origin,'production',{...env,...bad}),null);
+ }
+ for(const origin of ['http://127.0.0.1:5002','http://localhost:5001','http://external.test'])assert.equal(documentLinkOrigin(origin,'production',{...base,APP_ORIGIN:origin}),null);
+ assert.equal(passwordResetOrigin('http://127.0.0.1:5001','production'),null);
 });

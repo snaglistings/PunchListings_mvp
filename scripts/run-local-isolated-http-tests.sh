@@ -17,9 +17,14 @@ fi
 TEST_SCOPE=${PUNCHLISTINGS_LOCAL_HTTP_TEST_SCOPE:-all}
 FAILURE_INJECTION=${PUNCHLISTINGS_LOCAL_HTTP_FAILURE_INJECTION:-}
 PAUSE_AFTER_READY=${PUNCHLISTINGS_LOCAL_HTTP_PAUSE_AFTER_READY:-}
+FRONTEND_MODE=${PUNCHLISTINGS_LOCAL_HTTP_FRONTEND_MODE:-production}
 case "$TEST_SCOPE" in
   all|share-invoice-render|media-lifecycle) ;;
   *) echo 'Unsupported local isolated HTTP test scope' >&2; exit 1 ;;
+esac
+case "$FRONTEND_MODE" in
+  production|development) ;;
+  *) echo 'Unsupported local isolated HTTP frontend mode' >&2; exit 1 ;;
 esac
 case "$PAUSE_AFTER_READY" in
   ''|true) ;;
@@ -183,7 +188,27 @@ fi
 
 # All app/test processes get a fresh allowlisted environment. No Replit
 # secrets, dotenv variables, provider credentials, or host proxy settings pass.
+NODE_BIN=${PUNCHLISTINGS_NODE22_BIN:-}
+if [[ "$FRONTEND_MODE" == production && "$FAILURE_INJECTION" != frontend-startup ]]; then
+  if [[ -z "$NODE_BIN" ]]; then
+    best=''
+    for candidate in /nix/store/*nodejs-22*/bin/node; do
+      [[ -x "$candidate" ]] || continue
+      version=$("$candidate" --version 2>/dev/null || true)
+      [[ "$version" =~ ^v22\. ]] || continue
+      if [[ -z "$best" ]] || [[ "$(printf '%s\n%s\n' "$best" "$version" | sort -V | tail -n 1)" == "$version" ]]; then
+        best=$version
+        NODE_BIN=$candidate
+      fi
+    done
+  fi
+  [[ -x "$NODE_BIN" && "$("$NODE_BIN" --version)" =~ ^v22\. ]] || {
+    echo 'Production-mode isolated HTTP acceptance requires an installed Node.js 22 binary' >&2
+    exit 1
+  }
+fi
 SAFE_PATH="$ROOT/.pythonlibs/bin:$PATH"
+if [[ -n "$NODE_BIN" ]]; then SAFE_PATH="$(dirname "$NODE_BIN"):$SAFE_PATH"; fi
 SAFE_ENV=(
   env -i
   "PATH=$SAFE_PATH"
@@ -211,6 +236,15 @@ SAFE_ENV=(
   "UV_CACHE_DIR=$ROOT/.cache/uv"
   "NEXT_TELEMETRY_DISABLED=1"
 )
+
+if [[ "$FRONTEND_MODE" == production && "$FAILURE_INJECTION" != frontend-startup ]]; then
+  echo 'Building the isolated Next.js production server with the loopback FastAPI target'
+  if ! (cd "$CHECKOUT/frontend" && "${SAFE_ENV[@]}" npm run build) >"$RUN/build.log" 2>&1; then
+    tail -n 100 "$RUN/build.log" >&2 || true
+    exit 1
+  fi
+  echo "Using isolated production frontend build $(cat "$CHECKOUT/frontend/.next/BUILD_ID")"
+fi
 
 # Check the explicit support range, lockfile, and dependency artifacts before
 # starting disposable services. Extra interpreter directories are opt-in.
@@ -330,8 +364,13 @@ if [[ "$FAILURE_INJECTION" == frontend-startup ]]; then
   fi
 fi
 
-(cd "$CHECKOUT/frontend" && exec setsid "${SAFE_ENV[@]}" npm run dev -- --webpack -H 127.0.0.1 -p 5001) \
-  >"$RUN/frontend.log" 2>&1 &
+if [[ "$FRONTEND_MODE" == production ]]; then
+  (cd "$CHECKOUT/frontend" && exec setsid "${SAFE_ENV[@]}" npm run start -- -H 127.0.0.1 -p 5001) \
+    >"$RUN/frontend.log" 2>&1 &
+else
+  (cd "$CHECKOUT/frontend" && exec setsid "${SAFE_ENV[@]}" npm run dev -- --webpack -H 127.0.0.1 -p 5001) \
+    >"$RUN/frontend.log" 2>&1 &
+fi
 FRONTEND_PID=$!
 
 ready=false

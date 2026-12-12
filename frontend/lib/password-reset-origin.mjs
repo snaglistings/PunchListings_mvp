@@ -13,6 +13,7 @@ export function passwordResetOrigin(value,environment){
 export function documentLinkOrigin(value,environment,env=process.env){
  const trusted=passwordResetOrigin(value,environment);
  if(trusted)return trusted;
- if(value==='http://127.0.0.1:5000'&&env.CONFIRM_ISOLATED_STAGING==='true'&&/^policy_staging_[A-Za-z0-9_]+$/.test(env.DB_NAME||'')&&env.MONGO_URL===`mongodb://127.0.0.1:42491/${env.DB_NAME}`&&env.TWILIO_MODE==='mock'&&env.SMS_LIVE_APPROVED==='false'&&!env.RESEND_API_KEY)return value;
+ const isolatedOrigins=['http://127.0.0.1:5000','http://127.0.0.1:5001'];
+ if(isolatedOrigins.includes(value)&&env.APP_ENV==='isolated'&&env.APP_ORIGIN===value&&env.CONFIRM_ISOLATED_STAGING==='true'&&/^policy_staging_[A-Za-z0-9_]+$/.test(env.DB_NAME||'')&&env.MONGO_URL===`mongodb://127.0.0.1:42491/${env.DB_NAME}`&&env.TWILIO_MODE==='mock'&&env.SMS_LIVE_APPROVED==='false'&&!env.RESEND_API_KEY)return value;
  return null;
 }
