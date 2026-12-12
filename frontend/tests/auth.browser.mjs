@@ -771,13 +771,29 @@ try{
   const verificationCard=page.getByTestId('account-verification');
   await verificationCard.locator('#verify-phone').waitFor();
   assert.equal(await verificationCard.locator('#verify-phone').inputValue(),'');
-  let phoneVerificationCode;
+   let phoneVerificationCode,interceptedEmailSends=0,interceptedEmailConfirms=0;
   const normalizedPhone='+14045550199';
   // Isolated delivery sink: seed the real challenge without calling an SMS provider.
   // The browser's confirmation request below continues to the real verification API.
   await page.route('**/api/auth/verification',async route=>{
    if(route.request().method()!=='POST')return route.continue();
    const body=route.request().postDataJSON();
+    if(body.channel==='email'&&body.action==='send'){
+     interceptedEmailSends++;
+     return route.fulfill({
+      status:200,
+      contentType:'application/json',
+      body:JSON.stringify({ok:true,expiresIn:600}),
+     });
+    }
+    if(body.channel==='email'&&body.action==='confirm'){
+     interceptedEmailConfirms++;
+     return route.fulfill({
+      status:503,
+      contentType:'application/json',
+      body:JSON.stringify({error:'Email verification temporarily unavailable.',code:'EMAIL_PROVIDER_UNAVAILABLE'}),
+     });
+    }
    if(body.channel!=='phone'||body.action!=='send')return route.continue();
    const destination=normalizePhone(body.phone);
    assert.equal(destination,normalizedPhone);
@@ -799,6 +815,29 @@ try{
     body:JSON.stringify({ok:true,expiresIn:600}),
    });
   });
+   const emailControls=verificationCard.locator('#verify-email').locator('xpath=..');
+   await verificationCard.getByText('Email address — Not verified',{exact:true}).waitFor();
+   await emailControls.getByRole('button',{name:'Send verification code'}).click();
+   await verificationCard.getByRole('status').filter({hasText:'Code requested.'}).waitFor();
+   await verificationCard.locator('#code-email').fill('123456');
+   const failedEmailConfirmation=page.waitForResponse(response=>
+    response.url().endsWith('/api/auth/verification')&&
+    response.request().method()==='POST'&&
+    response.request().postDataJSON()?.channel==='email'&&
+    response.request().postDataJSON()?.action==='confirm',
+   );
+   await emailControls.getByRole('button',{name:'Verify email'}).click();
+   assert.equal((await failedEmailConfirmation).status(),503);
+   await verificationCard.getByRole('alert').filter({hasText:'Email verification temporarily unavailable.'}).waitFor();
+   await verificationCard.getByText('Email address — Not verified',{exact:true}).waitFor();
+   assert.equal(await verificationCard.locator('#code-email').inputValue(),'123456');
+   assert.equal(await verificationCard.getByRole('status').count(),0);
+   assert.equal(interceptedEmailSends,1);
+   assert.equal(interceptedEmailConfirms,1);
+   const unverifiedEmailUser=await D.collection('users').findOne({_id:created._id});
+   assert.equal(unverifiedEmailUser?.verifiedEmail,false);
+   checks.push('failed email confirmation shows an error and keeps the account unverified in the browser and database');
+
   await verificationCard.locator('#verify-phone').fill('+1 (404) 555-0199');
   await verificationCard.locator('#verify-phone').locator('xpath=..')
    .getByRole('button',{name:'Send verification code'}).click();
@@ -829,12 +868,14 @@ try{
   await page.reload();
   await page.waitForURL(url=>new URL(url).pathname==='/client/dashboard',{timeout:30000});
   const reloadedVerification=page.getByTestId('account-verification');
+   await reloadedVerification.getByText('Email address — Not verified',{exact:true}).waitFor();
   await reloadedVerification.getByText('Phone number — Verified',{exact:true}).waitFor();
   assert.equal(await reloadedVerification.locator('#verify-phone').inputValue(),normalizedPhone);
   const reloadedUser=await D.collection('users').findOne({id:created.id});
   const reloadedProfile=await D.collection('client_profiles').findOne({userId:created.id});
   assert.equal(reloadedUser?.phone,normalizedPhone);
   assert.equal(reloadedUser?.verifiedPhone,true);
+   assert.equal(reloadedUser?.verifiedEmail,false);
   assert.equal(reloadedProfile?.phone,normalizedPhone);
   checks.push('client who skipped phone can add, verify, and retain the number in the account and profile after reload without live SMS');
 

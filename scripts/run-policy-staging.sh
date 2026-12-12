@@ -76,6 +76,15 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
     [[ "$dashboard_browser_status" == 0 ]]
     exit $?
   fi
+  if [[ "${RUN_ACCOUNT_VERIFICATION_BROWSER_ONLY:-}" == true ]]; then
+    set +e
+    (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/auth.browser.mjs)
+    auth_browser_status=$?
+    set -e
+    echo "Account-verification browser exit=$auth_browser_status"
+    [[ "$auth_browser_status" == 0 ]]
+    exit $?
+  fi
   if [[ "${RUN_MARKETPLACE_BROWSER_ONLY:-}" == true ]]; then
     set +e
     (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/marketplace.browser.mjs)
