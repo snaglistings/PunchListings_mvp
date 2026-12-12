@@ -3,22 +3,24 @@
 Status: **HOLD (Owner Authorization Required)**.
 This document records the current candidate’s source coverage and owner holds for all eight provider integrations. No external provider call is authorized by this document. Exact configuration names and shared production runtime checks are listed in `docs/quality/production-configuration-matrix.md`.
 
-## Current-candidate status — source `217ca818`
+## Current-candidate status — tested source `e66ed7c`
+
+Package 03 local qualification passed the production build, frontend suite, isolated backend and HTTP suites, local media/wallet checks, and cumulative browser/runtime acceptance. No external provider was called. Production activation remains unauthorized.
 
 | Integration | Current source and offline evidence | External qualification | Production activation |
 |---|---|---|---|
-| Stripe | Checkout, webhook, ledger, and fail-closed preflight tests exist; the prior cumulative run covered these checks. | Not run. | Not authorized. |
-| Resend email | Mock transport, outbox, scheduler, and designated-inbox preflight tests exist. | Not run. | Not authorized. |
-| Replit Object Storage | Local isolated media upload/playback/cleanup and separate-bucket preflight checks exist. | Not run. | Not authorized. |
-| Groq classification | Staging is guarded off; disabled-provider and synthetic mock qualification checks exist. Staging secret-name compatibility now accepts both configured spellings. | Not run. | Not authorized. |
-| Twilio SMS | Mock transport and provider-denial checks exist. | Not run. | Not authorized. |
-| Google OAuth/OIDC | Routes and configuration are absent from this candidate. A separate release branch contains an isolated implementation, but its evidence is branch-specific and is not transferable. | Not run. | Not authorized. |
-| Google Places | Current code has a direct Google review import only; no current quota reservation or provider qualification adapter is present. | Not run. | Not authorized. |
+| Stripe | Checkout, webhook, ledger, financial recovery, and fail-closed preflight tests passed in current-source isolated acceptance. No Stripe request occurred. | Not run. | Not authorized. |
+| Resend email | Mock transport, outbox, scheduler and designated-inbox preflight coverage passed; external delivery was not attempted. Six npm moderate advisory records remain in its major-only transitive formatter chain. | Not run. | Not authorized. |
+| Replit Object Storage | Current-source local image/video upload, validation, playback/ranges, replacement, access control and cleanup passed against isolated local storage. No bucket was used. | Not run. | Not authorized. |
+| Groq classification | Staging remains guarded off; mock/disabled classification and current isolated admin usage checks passed without a provider call. Both dedicated secret-name spellings remain accepted. | Not run. | Not authorized. |
+| Twilio SMS | Mock transport and provider-denial checks passed; no SMS was sent. | Not run. | Not authorized. |
+| Google OAuth/OIDC | Routes and configuration are absent from this candidate. A separate release branch contains an implementation, but its tests and evidence belong only to that branch. | Not run. | Not authorized. |
+| Google Places | Current code has a direct Google review-import route only; quota reservation, provider adapter, and candidate-specific quota/failure qualification are absent. | Not run. | Not authorized. |
 | Google Business Profile | Routes and configuration are absent from this candidate. A separate branch’s implementation is not integrated or qualified here. | Not run. | Not authorized. |
 
-The separate `origin/release/google-integrated-beta-candidate` ref is not merged: it shares base `344f26f1` but has 161 unique commits versus 134 unique commits on the current candidate. Its own qualification notes retain a HOLD and document unresolved semantic overlap and a non-green cumulative corrective run. Earlier dedicated Google OAuth/Places test results belong to that branch’s exact source, not this candidate. Do not merge it wholesale or copy credentials/flags. The next eligible engineering action is a focused semantic reconciliation of the Google routes, session binding, database manifest, and current account/security changes, followed by candidate-specific disposable tests.
+The separate `origin/release/google-integrated-beta-candidate` ref remains unmerged. From common base `344f26f1ad6cb3c6261b0dacd93a0c4a5a35981d`, this candidate is 148 commits ahead and the Google branch is 161 commits ahead. A structural inventory found 24 paths changed on both sides with different contents, including auth/session, database configuration/schema, provider safety, and review-import surfaces. This is not a semantic review; no implementation or test evidence transfers between branches. Do not merge the branch wholesale or copy credentials/flags. The next engineering step is a focused semantic reconciliation and candidate-specific disposable tests for OAuth, Places quota/failure handling, and Business Profile.
 
-No live provider calls, object uploads, inbox deliveries, SMS sends, Google requests, production database access, or spend-record queries occurred in this qualification.
+No provider calls, live Object Storage uploads, inbox deliveries, SMS sends, Google requests, production database access, or spend-record queries occurred in this qualification. The media checks used isolated local storage only.
 
 ## PROD-05 — Stripe Test-Mode Qualification
 
