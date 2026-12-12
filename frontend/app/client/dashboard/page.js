@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import ServiceRequestModal from '@/components/ServiceRequestModal';
 import ClientDocuments from '@/components/ClientDocuments';
 import AccountVerification from '@/components/AccountVerification';
+import GoogleAccountLink from '@/components/GoogleAccountLink';
 import ClientProfile from '@/components/ClientProfile';
 import ClientMapTab from '@/components/ClientMapTab';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
@@ -231,7 +232,7 @@ export default function ClientDashboard() {
           </div>
         </div>
 
-        {tab!=='profile'&&<AccountVerification />}
+        {tab!=='profile'&&<><AccountVerification /><GoogleAccountLink /></>}
         {/* Quick stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
           {[

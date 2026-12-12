@@ -75,9 +75,31 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
   useEffect(()=>{if(mode==='signup')loadPolicies();},[mode]);
   const allAccepted=isValidPolicyList(policies)&&policies.every(p=>agreements[p.slug]===p.version);
   const [loading, setLoading] = useState(false);
+  const [googleEnabled,setGoogleEnabled]=useState(false);
+  const [googleBusy,setGoogleBusy]=useState(false);
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    setGoogleEnabled(false);
+    if (!['login', 'signup'].includes(mode) || !['client', 'pro'].includes(role)) return;
+    const controller = new AbortController();
+    fetch('/api/auth/google/status', { cache: 'no-store', signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setGoogleEnabled(mode === 'login'
+            ? data?.loginEnabled === true
+            : data?.signupEnabled === true);
+        }
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [mode, role]);
+  useEffect(() => {
+    if (searchParams?.get('google') === 'unavailable') {
+      toast.error('Google sign-in could not be completed. Please retry.');
+    }
+  }, [searchParams]);
   // Pre-fill referral code from ?ref=PRO-XXXX
   useEffect(() => {
     const ref = searchParams?.get('ref');
@@ -111,6 +133,42 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
       const redirectTarget = searchParams?.get('redirect');
       router.push(getSafeInternalRedirect(redirectTarget) || meta.dest);
     } catch (e) { toast.error(e.message); } finally { setLoading(false); }
+  };
+
+  const startGoogle = async () => {
+    if (!googleEnabled || loading || googleBusy ||
+        (mode === 'signup' && (!allAccepted || policyLoading))) return;
+    setGoogleBusy(true);
+    try {
+      const redirect = getSafeInternalRedirect(searchParams?.get('redirect')) || meta.dest;
+      const path = mode === 'signup'
+        ? '/api/auth/google/signup/start'
+        : '/api/auth/google/start';
+      const body = mode === 'signup'
+        ? {
+          role, agreements, name: form.name, phone: form.phone,
+          businessName: role === 'pro' ? form.businessName : '',
+          zip: form.zip, referralCode: role === 'pro' ? form.referralCode : '',
+          redirect,
+        }
+        : { role, redirect };
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await response.json();
+      if (!response.ok || typeof data?.authorizationUrl !== 'string') {
+        throw new Error(data?.error || 'Google sign-in is unavailable.');
+      }
+      const authorizationUrl = new URL(data.authorizationUrl);
+      if (authorizationUrl.origin !== 'https://accounts.google.com' ||
+          authorizationUrl.pathname !== '/o/oauth2/v2/auth') throw new Error();
+      window.location.assign(authorizationUrl.href);
+    } catch (error) {
+      toast.error(error.message || 'Google sign-in could not be started.');
+      setGoogleBusy(false);
+    }
   };
 
   const otherMode = mode === 'login' ? 'signup' : 'login';
@@ -261,6 +319,17 @@ export default function AuthForm({ mode = 'login', role = 'client' }) {
               <Button type="submit" disabled={loading||(mode==='signup'&&(!allAccepted||policyLoading))} className="w-full btn-primary h-11 font-semibold text-base" data-testid="auth-submit-btn">
                 <Lock className="h-4 w-4 mr-2" />{loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
               </Button>
+              {googleEnabled && <div className="space-y-3 pt-1">
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" /><span>or</span><span className="h-px flex-1 bg-border" />
+                </div>
+                <Button type="button" variant="outline" onClick={startGoogle}
+                  disabled={loading||googleBusy||(mode==='signup'&&(!allAccepted||policyLoading))}
+                  className="w-full h-11" data-testid="google-auth-btn">
+                  <span aria-hidden="true" className="mr-2 font-bold text-base text-blue-600">G</span>
+                  {googleBusy ? 'Connecting…' : mode === 'login' ? 'Continue with Google' : 'Sign up with Google'}
+                </Button>
+              </div>}
             </form>
 
             {meta.up && (

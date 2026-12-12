@@ -4,9 +4,9 @@ import {readFileSync} from 'node:fs';
 import {assertLiveProviderAllowed,configuredLiveProviderKeys,isLiveProviderAllowed,hasIsolatedStagingGroqConfiguration} from '../lib/provider-safety.mjs';
 
 test('live provider operations fail closed in staging even when keys exist',()=>{
- const env={APP_ENV:'staging',GROQ_API_KEY:'fixture-only',GOOGLE_PLACES_API_KEY:'fixture-only'};
+ const env={APP_ENV:'staging',GROQ_API_KEY:'fixture-only',GOOGLE_PLACES_API_KEY:'fixture-only',GOOGLE_OAUTH_CLIENT_SECRET:'fixture-only'};
  assert.equal(isLiveProviderAllowed(env),false);
- assert.deepEqual(configuredLiveProviderKeys(env),['GROQ_API_KEY','GOOGLE_PLACES_API_KEY']);
+ assert.deepEqual(configuredLiveProviderKeys(env),['GROQ_API_KEY','GOOGLE_PLACES_API_KEY','GOOGLE_OAUTH_CLIENT_SECRET']);
  assert.throws(()=>assertLiveProviderAllowed('Groq',env),/disabled in this environment/);
  assert.throws(()=>assertLiveProviderAllowed('Google Places',env),/disabled in this environment/);
 });

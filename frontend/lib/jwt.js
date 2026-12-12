@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { sessionRecordClaims, validSessionRecord, validSessionVersion } from './session-record-binding.mjs';
 
 function jwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -19,9 +20,10 @@ const JWT_ALGORITHM = 'HS256';
 const ACCESS_TOKEN_EXPIRES = '7d';
 const REFRESH_TOKEN_EXPIRES = '30d';
 
-export function signAccessToken(user) {
+export function signAccessToken(user, { bindRecord = false } = {}) {
   return jwt.sign(
-    { sub: user.id, email: user.email, role: user.role, type: 'access', tv: user.tokenVersion || 0 },
+    { sub: user.id, email: user.email, role: user.role, type: 'access', tv: user.tokenVersion || 0,
+      ...sessionRecordClaims(user, bindRecord) },
     jwtSecret(),
     { algorithm: JWT_ALGORITHM, expiresIn: ACCESS_TOKEN_EXPIRES }
   );
@@ -33,9 +35,10 @@ export function signPreviewToken(user,actor) {
     jwtSecret(),{algorithm:JWT_ALGORITHM,expiresIn:'5m'});
 }
 
-export function signRefreshToken(user) {
+export function signRefreshToken(user, { bindRecord = false } = {}) {
   return jwt.sign(
-    { sub: user.id, type: 'refresh', tv: user.tokenVersion || 0 },
+    { sub: user.id, type: 'refresh', tv: user.tokenVersion || 0,
+      ...sessionRecordClaims(user, bindRecord) },
     jwtSecret(),
     { algorithm: JWT_ALGORITHM, expiresIn: REFRESH_TOKEN_EXPIRES }
   );
@@ -73,8 +76,7 @@ export async function getSessionUser(req, db) {
   if((user.status!=null&&user.status!=='active')||!['client','pro','admin','subAdmin','moderator'].includes(user.role))return null;
   if((payload.role!==undefined&&payload.role!==user.role)||(payload.email!==undefined&&payload.email!==user.email))return null;
   // Invalidate sessions when tokenVersion bumps (e.g., after password reset)
-  const version=user.tokenVersion??0,claimed=payload.tv??0;
-  if(!Number.isSafeInteger(version)||version<0||!Number.isSafeInteger(claimed)||claimed!==version)return null;
+  if(!validSessionVersion(payload,row)||!validSessionRecord(payload,row))return null;
   return user;
 }
 

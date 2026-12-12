@@ -64,11 +64,11 @@ class FakeDatabase:
                 'database': self.name,
                 'instance': 'pl-staging-01-v1',
             },
-            'synthetic-readiness-v2': {
+            'synthetic-readiness-v3': {
                 'state': 'completed',
                 'instance': 'pl-staging-01-v1',
                 'planVersion': 1,
-                'readinessVersion': 2,
+                'readinessVersion': 3,
                 'fixtureSet': 'pl-staging-acceptance-v1',
                 'manifestHash': MANIFEST,
             },
@@ -162,7 +162,7 @@ def test_wrong_target_is_rejected_before_client_factory():
 
 def test_mismatched_readiness_manifest_fails_without_mutations():
     client = FakeClient()
-    client.database.infrastructure_checks.docs['synthetic-readiness-v2']['manifestHash'] = '0' * 64
+    client.database.infrastructure_checks.docs['synthetic-readiness-v3']['manifestHash'] = '0' * 64
     output = []
     result = asyncio.run(run_probe(
         ENV,

@@ -43,6 +43,30 @@ export async function getDb() {
   return database;
 }
 
+// Google account creation and unlinking require replica-set transactions.
+// There is deliberately no non-transactional fallback.
+export async function withGoogleRegistrationTransaction(D, operation) {
+  if (typeof operation !== 'function' || !D || typeof cached.client?.startSession !== 'function') {
+    throw new Error('MongoDB transaction unavailable');
+  }
+  if (await getDb() !== D) throw new Error('MongoDB transaction database mismatch');
+  const session = cached.client.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await operation(session);
+      return result;
+    }, {
+      readConcern: { level: 'snapshot' },
+      writeConcern: { w: 'majority' },
+      readPreference: 'primary',
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
 export function haversineMiles(lat1, lon1, lat2, lon2) {
   const R = 3958.8;
   const toRad = (d) => (d * Math.PI) / 180;

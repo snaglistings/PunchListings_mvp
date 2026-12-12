@@ -420,7 +420,8 @@ provider_keys = (
     b"RESEND_API_KEY", b"STRIPE_API_KEY", b"STRIPE_SECRET_KEY",
     b"STRIPE_WEBHOOK_SECRET", b"TWILIO_AUTH_TOKEN", b"TWILIO_ACCOUNT_SID",
     b"OPENAI_API_KEY", b"GROQ_API_KEY", b"GOOGLE_AI_API_KEY",
-    b"GOOGLE_PLACES_API_KEY", b"EMERGENT_LLM_KEY", b"VAPID_PRIVATE_KEY",
+    b"GOOGLE_PLACES_API_KEY", b"GOOGLE_OAUTH_CLIENT_ID",
+    b"GOOGLE_OAUTH_CLIENT_SECRET", b"EMERGENT_LLM_KEY", b"VAPID_PRIVATE_KEY",
 )
 if any(env.get(key) for key in provider_keys):
     raise SystemExit("Provider credential unexpectedly inherited by isolated FastAPI")

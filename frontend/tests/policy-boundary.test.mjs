@@ -9,6 +9,25 @@ test('legal, login, session status and account recovery remain independently acc
   }
 });
 
+test('only login and registration Google OAuth entry points are public', () => {
+  for (const [path, method] of [
+    ['/api/auth/google/status', 'GET'],
+    ['/api/auth/google/start', 'POST'],
+    ['/api/auth/google/callback', 'GET'],
+    ['/api/auth/google/signup/start', 'POST'],
+    ['/api/auth/google/signup/callback', 'GET'],
+  ]) assert.equal(needsPolicySession(path, method), false, `${method} ${path}`);
+  for (const [path, method] of [
+    ['/api/auth/google/start', 'GET'],
+    ['/api/auth/google/callback', 'POST'],
+    ['/api/auth/google/signup/start', 'GET'],
+    ['/api/auth/google/link/start', 'POST'],
+    ['/api/auth/google/link/callback', 'GET'],
+    ['/api/auth/google/unlink', 'POST'],
+    ['/api/auth/google/unknown', 'GET'],
+  ]) assert.equal(needsPolicySession(path, method), true, `${method} ${path}`);
+});
+
 test('legacy private API families and new endpoints still require authentication', () => {
   for (const path of ['/api/chat/rooms','/api/favorites','/api/moodboard','/api/schedule/slots','/api/credits/history','/api/pro/boost','/api/admin/users','/api/new-private-route']) {
     for (const method of ['GET','POST','PATCH','DELETE']) assert.equal(needsPolicySession(path,method),true,`${method} ${path}`);

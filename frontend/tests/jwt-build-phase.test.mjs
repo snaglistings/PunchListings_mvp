@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import jwt from 'jsonwebtoken';
+import * as sessionBinding from '../lib/session-record-binding.mjs';
 
 const source = await readFile(new URL('../lib/jwt.js', import.meta.url), 'utf8');
 
@@ -11,6 +12,11 @@ async function loadJwt(env) {
   const mod = new vm.SourceTextModule(source, { context });
   const dep = new vm.SyntheticModule(['default'], function () { this.setExport('default', jwt); }, { context });
   await mod.link(spec => {
+    if (spec === './session-record-binding.mjs') {
+      return new vm.SyntheticModule(Object.keys(sessionBinding), function () {
+        for (const [key, value] of Object.entries(sessionBinding)) this.setExport(key, value);
+      }, { context });
+    }
     if (spec !== 'jsonwebtoken') throw Error('Unexpected dependency ' + spec);
     return dep;
   });

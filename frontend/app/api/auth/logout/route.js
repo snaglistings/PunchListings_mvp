@@ -1,6 +1,7 @@
 import { db } from '@/lib/api-helpers';
 import { uniqueIdentity } from '@/lib/document-workflow.mjs';
 import { clearAuthCookies, extractToken, verifyToken } from '@/lib/jwt';
+import { validSessionRecord, validSessionVersion } from '@/lib/session-record-binding.mjs';
 import { NextResponse } from 'next/server';
 
 function extractRefreshToken(req) {
@@ -32,7 +33,8 @@ export async function POST(req) {
       const user = await uniqueIdentity(D, 'users', 'id', payload.sub);
       const currentVersion = user?.tokenVersion ?? 0;
       const claimedVersion = payload.tv ?? 0;
-      if (user && Number.isSafeInteger(currentVersion) && currentVersion >= 0 && currentVersion === claimedVersion) {
+      if (user && validSessionVersion(payload, user) && validSessionRecord(payload, user) &&
+          Number.isSafeInteger(currentVersion) && currentVersion >= 0 && currentVersion === claimedVersion) {
         const res = await D.collection('users').updateOne(
           { _id: user._id, id: user.id, tokenVersion: user.tokenVersion ?? null },
           { $inc: { tokenVersion: 1 }, $set: { lastLogoutAt: new Date() } }

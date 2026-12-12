@@ -116,6 +116,34 @@ const appSpecs = {
   financial_review_runs: spec([], {actorId:text,version:number}, [
     idx({createdAt:-1},{name:'financial_review_recent'}),
   ]),
+  google_auth_identities: spec([], {
+    issuer:text,subject:text,userId:text,userRecordId:{bsonType:['objectId','string']},
+    accountTokenVersion:number,status:{enum:['linked','revoked']},revokedAt:{bsonType:['date','null']},
+    linkedAt:dateOrText,revocationReason:text,
+  }, [
+    idx({userId:1},{unique:true,name:'google_identity_one_per_user'}),
+  ]),
+  google_oauth_states: spec([], {
+    purpose:{enum:['login','signup','link','business']},role:{enum:['client','pro']},
+    browserHash:{bsonType:'string',pattern:'^[a-f0-9]{64}$'},
+    nonce:text,verifier:text,expiresAt:{bsonType:'date'},input:{bsonType:'object'},
+    redirect:text,userId:text,userRecordId:{bsonType:['objectId','string']},
+    email:text,tokenVersion:number,profileId:text,profileRecordId:{bsonType:['objectId','string']},
+    placeId:text,publicDisplayApproved:{bsonType:'bool'},expectedRevision:text,
+  }, [
+    idx({expiresAt:1},{expireAfterSeconds:0,name:'google_oauth_state_expiry'}),
+  ]),
+  google_oauth_start_limits: spec([], {
+    attempts:{bsonType:['int','long'],minimum:0},expiresAt:{bsonType:'date'},
+  }, [
+    idx({expiresAt:1},{expireAfterSeconds:0,name:'google_oauth_rate_expiry'}),
+  ]),
+  google_registration_referrals: spec([], {
+    userId:text,profileId:text,userRecordId:{bsonType:['objectId','string']},
+    profileRecordId:{bsonType:['objectId','string']},code:text,
+    status:{enum:['pending','completed']},attempts:{bsonType:['int','long'],minimum:0},
+    completedAt:{bsonType:['date','null']},nextAttemptAt:dateOrText,lastError:text,
+  }, []),
   lead_purchase_claims: spec([], {leadId:text,proId:text,userId:text,state:text,cost:number,bonus:number,mode:text,nextAttemptAt:dateOrText,guaranteeDueAt:dateOrText,communicationEmailIntent:{bsonType:'object'},communicationEmailRecordedAt:dateOrText,communicationEmailNextAt:dateOrText}, [
     idx({'communicationEmailIntent.version':1,communicationEmailRecordedAt:1,communicationEmailNextAt:1,'communicationEmailIntent.at':1},{name:'match_email_recovery'}),
     idx({state:1,nextAttemptAt:1,createdAt:1},{name:'lead_claim_recovery'}),
@@ -348,6 +376,6 @@ export const STAGING_METADATA_COLLECTIONS = Object.freeze([
   'infrastructure_checks',
 ]);
 
-export const STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v2';
-export const STAGING_READINESS_VERSION = 2;
+export const STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v3';
+export const STAGING_READINESS_VERSION = 3;
 export const STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1';

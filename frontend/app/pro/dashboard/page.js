@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Header from '@/components/Header';
 import AccountVerification from '@/components/AccountVerification';
+import GoogleAccountLink from '@/components/GoogleAccountLink';
 import ScheduleCalendar from '@/components/ScheduleCalendar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -897,6 +898,7 @@ export default function ProDashboard() {
           {/* PROFILE EDIT */}
           <TabsContent value="profile" className="mt-4">
             <AccountVerification onVerified={async()=>{try{const r=await fetch('/api/pros/'+profile.id,{cache:'no-store'});if(r.ok){const p=await r.json();setProfile(p);localStorage.setItem('pl_profile',JSON.stringify(p));}}catch{toast.error('Reload your profile to see updated verification status.');}}}/>
+            <GoogleAccountLink />
             <Card className="p-5 card-soft">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-semibold">Public profile</h3>

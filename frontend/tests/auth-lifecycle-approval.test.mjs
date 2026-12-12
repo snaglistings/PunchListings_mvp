@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { profilePatch, pick } from '../lib/core-integrity.mjs';
 import { archivePolicy, policyView } from '../lib/legal-policies.mjs';
+import * as sessionBinding from '../lib/session-record-binding.mjs';
 
 async function loadModule(relPath, deps, extraGlobals = {}) {
   const context = vm.createContext({ Date, Response, Buffer, URL, ...extraGlobals });
@@ -36,6 +37,7 @@ test('FUN-02: logout bumps tokenVersion server-side for access token and clears 
       extractToken: () => 'valid-access',
       verifyToken: (t) => (t === 'valid-access' ? { sub: 'user-1', type: 'access', tv: 2 } : null),
     },
+    '@/lib/session-record-binding.mjs': sessionBinding,
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
   });
 
@@ -67,6 +69,7 @@ test('FUN-02: logout falls back to refresh cookie and ignores stale tokenVersion
       extractToken: () => null,
       verifyToken: (t) => (t === 'good-refresh' ? { sub: 'user-2', type: 'refresh', tv: 4 } : t === 'stale-refresh' ? { sub: 'user-2', type: 'refresh', tv: 3 } : null),
     },
+    '@/lib/session-record-binding.mjs': sessionBinding,
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
   });
 

@@ -7,6 +7,13 @@ const PUBLIC_AUTH = new Set([
   '/api/auth/forgot-password', '/api/auth/reset-password',
   '/api/legal', '/api/tos',
 ]);
+const PUBLIC_GOOGLE_AUTH = new Map([
+  ['/api/auth/google/status', new Set(['GET'])],
+  ['/api/auth/google/start', new Set(['POST'])],
+  ['/api/auth/google/callback', new Set(['GET'])],
+  ['/api/auth/google/signup/start', new Set(['POST'])],
+  ['/api/auth/google/signup/callback', new Set(['GET'])],
+]);
 const PUBLIC_READS = [
   /^\/api\/(?:health|ready|stats|cms|settings|industries|services|skills|trades|search|landing-media|leads|jobs|reviews|forum\/posts|pros|pro\/spotlight|map\/jobs|credits\/packages)$/,
   /^\/api\/(?:industries|services|skills|jobs|pros|forum\/posts)\/[^/]+$/,
@@ -18,7 +25,8 @@ const PUBLIC_READS = [
 export function needsPolicySession(path, method = 'GET',guestEnabled=false) {
   path = path.replace(/\/+$/, '') || '/';
   if (!path.startsWith('/api/')) return false;
-  if (method === 'OPTIONS' || PUBLIC_AUTH.has(path)) return false;
+  if (method === 'OPTIONS' || PUBLIC_AUTH.has(path) ||
+      PUBLIC_GOOGLE_AUTH.get(path)?.has(method)) return false;
   // Stripe authenticates this callback independently using its signature.
   if (path === '/api/webhook/stripe' && method === 'POST') return false;
   // Guest submission and verification authenticate by a gated, expiring email capability.
