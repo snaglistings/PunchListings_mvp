@@ -1093,11 +1093,36 @@ try{
    const verifiedUser=await D.collection('users').findOne({_id:proUser._id});
    const verifiedProfile=await D.collection('pro_profiles').findOne({_id:proProfile._id});
    assert.equal(verifiedUser?.phone,personalPhone);
+    assert.equal(verifiedUser?.verifiedPhone,true);
+    assert.equal(verifiedUser?.verifiedPhoneDestination,personalPhone);
    assert.equal(verifiedProfile?.phone,personalPhone);
+    assert.equal(verifiedProfile?.verifiedPhone,true);
+    assert.equal(verifiedProfile?.verifiedPhoneDestination,personalPhone);
    assert.equal(verifiedProfile?.businessPhone,businessContacts.businessPhone);
    assert.equal(verifiedProfile?.businessEmail,businessContacts.businessEmail);
+    const ownerProfileResponse=await page.evaluate(async id=>{
+     const response=await fetch(`/api/pros/${encodeURIComponent(id)}`);
+     return {status:response.status,body:await response.json()};
+    },proProfile.id);
+    assert.equal(ownerProfileResponse.status,200);
+    assert.equal(ownerProfileResponse.body.phone,personalPhone);
+    assert.equal(ownerProfileResponse.body.verifiedPhone,true);
+    assert.equal(ownerProfileResponse.body.verifiedPhoneDestination,personalPhone);
+    const anonymousContext=await browser.newContext();
+    try{
+     const publicResponse=await anonymousContext.request.get(`${base}/api/pros/${encodeURIComponent(proProfile.id)}`);
+     assert.equal(publicResponse.status(),200);
+     const publicBody=await publicResponse.json();
+     assert.equal(Object.hasOwn(publicBody,'phone'),false);
+     assert.equal(Object.hasOwn(publicBody,'verifiedPhoneAt'),false);
+     assert.equal(Object.hasOwn(publicBody,'verifiedPhoneDestination'),false);
+     assert.equal(JSON.stringify(publicBody).includes(personalPhone),false);
+    }finally{
+     await anonymousContext.close();
+    }
    checks.push('professional verifies the sign-in email with mocked delivery while keeping the business email unchanged');
    checks.push('professional verifies a personal phone, sees its status, and keeps separate business phone and email contacts unchanged without SMS delivery');
+    checks.push('anonymous professional profile response omits the personal phone and verification destination while the owner can still view phone status');
   }finally{
    if(verificationRouteInstalled)await page.unroute('**/api/auth/verification');
    await D.collection('account_verifications').deleteOne({_id:emailChallengeId});

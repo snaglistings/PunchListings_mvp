@@ -5,6 +5,18 @@ const u={id:'u',role:'pro'},p={id:'p',userId:'u'},l={clientId:'c',revealedBy:['p
 test('role and ownership boundaries',()=>{assert.equal(ownsPro(u,p),true);assert.equal(ownsPro({...u,id:'other'},p),false);assert.equal(ownsJob(u,{clientId:'u'}),false);assert.equal(isAdmin({role:'moderator'}),false)});
 test('profile patch rejects protected fields',()=>assert.deepEqual(profilePatch({businessName:'A',credits:999,rating:5,verifiedEmail:true,userId:'other','credits.x':1}),{businessName:'A'}));
 test('public projections omit private fields',()=>{assert.deepEqual(publicLead(l),{});assert.deepEqual(publicJob({id:'j',address:'private',clientId:'c'}),{id:'j'});assert.deepEqual(publicProfile({id:'p',credits:10,street:'private'}),{id:'p',portfolio:[]})});
+test('public professional profile keeps phone verification private while retaining its status',()=>{
+ const phone='+14045550177',verifiedAt=new Date('2026-12-12T00:00:00Z');
+ const result=publicProfile({
+  id:'p',businessName:'Pro',phone,verifiedPhone:true,verifiedPhoneAt:verifiedAt,
+  verifiedPhoneDestination:phone,businessPhone:'+14045550199',
+ });
+ assert.equal(result.verifiedPhone,true);
+ assert.equal(Object.hasOwn(result,'phone'),false);
+ assert.equal(Object.hasOwn(result,'verifiedPhoneAt'),false);
+ assert.equal(Object.hasOwn(result,'verifiedPhoneDestination'),false);
+ assert.equal(JSON.stringify(result).includes(phone),false);
+});
 test('lead contact only for owner or actual buyer',()=>{assert.equal(canSeeLead(u,l,p),true);assert.equal(canSeeLead({...u,id:'other'},l,p),false);assert.equal(canSeeLead({id:'c',role:'client'},l,null),true);assert.equal(canSeeLead(null,l,null),false)});
 test('profile lookup binds exact document and rejects ambiguous identities and injected IDs',async()=>{
  const profile={_id:'db-p',...p};let rows=[profile],reads=0;
