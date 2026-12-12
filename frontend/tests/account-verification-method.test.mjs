@@ -17,7 +17,7 @@ async function fixture({replacement=false,duplicate=false,legacy=false,stale=fal
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/auth/verification/route.js',import.meta.url),'utf8'),{context:ctx});await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context:ctx}));await m.evaluate();
  return {writes,user:u,profile:p,confirm:()=>m.namespace.POST({json:async()=>({channel:'email',action:'confirm',code:challenge.code})})};
 }
-test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,0);if(!options.stale)assert.equal(f.writes.length,0);}});
+test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));if(options.stale){assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,2,'a stale account write should roll back the pre-claimed profile update');}else assert.equal(f.writes.length,0);}});
 test('verification updates only exact account and professional documents',async()=>{const f=await fixture();assert.equal((await f.confirm()).status,200);const user=f.writes.find(w=>w.n==='users'),profile=f.writes.find(w=>w.n==='pro_profiles');assert.equal(user.q._id,'user-doc');assert.equal(user.q.tokenVersion,2);assert.equal(profile.q._id,'p-doc');assert.equal(profile.q.userId,'u');});
 test('email confirmation rejects an account change before the user write without changing verification fields',async()=>{
  const f=await fixture({changeAccountBeforeUserWrite:true});
@@ -26,10 +26,107 @@ test('email confirmation rejects an account change before the user write without
  const userUpdate=f.writes.find(write=>write.n==='users'&&write.v.$set?.verifiedEmail===true);
  assert.ok(userUpdate,'the route should attempt its conditional user update');
  assert.equal(userUpdate.q.tokenVersion,2,'the user update must remain conditional on the validated token version');
- assert.equal(f.writes.some(write=>write.n==='pro_profiles'),false,'the professional profile must not be updated after the user update fails');
+ const profileWrites=f.writes.filter(write=>write.n==='pro_profiles');
+ assert.equal(profileWrites.length,2,'the temporary profile update must be rolled back when the user update fails');
+ assert.equal(profileWrites[0].v.$set.verifiedEmail,true,'the professional profile must be updated before the user');
+ assert.equal(profileWrites[1].v.$set.verifiedEmail,false,'the professional profile must be restored after the stale user write');
+ assert.equal(profileWrites[1].v.$set.verifiedEmailAt.getTime(),new Date('2024-01-01T00:00:00.000Z').getTime(),'the profile rollback must preserve its prior timestamp');
  assert.equal(f.user.tokenVersion,3,'the concurrent account change should be retained');
  assert.deepEqual([f.user.verifiedEmail,f.user.verifiedEmailAt,f.user.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
  assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
+});
+
+async function professionalFixture(channel,{failProfileWrites=0}={}){
+ const secret='professional-fixture-secret',field=channel==='email'?'verifiedEmail':'verifiedPhone';
+ const destination=channel==='email'?'pro@example.test':'+14155550124';
+ const originalDestination=channel==='email'?'previous@example.test':'+14155550123';
+ const previousVerifiedAt=new Date('2024-01-01T00:00:00.000Z');
+ const user={_id:'pro-user-doc',id:'pro-u',role:'pro',email:'pro@example.test',tokenVersion:4,status:'active',phone:originalDestination,verifiedEmail:false,verifiedEmailAt:previousVerifiedAt,verifiedEmailDestination:'previous@example.test',verifiedPhone:false,verifiedPhoneAt:previousVerifiedAt,verifiedPhoneDestination:originalDestination};
+ const actor={...user},profile={_id:'pro-profile-doc',id:'pro-p',userId:user.id,email:'previous@example.test',phone:originalDestination,verifiedEmail:false,verifiedEmailAt:previousVerifiedAt,verifiedEmailDestination:'previous@example.test',verifiedPhone:false,verifiedPhoneAt:previousVerifiedAt,verifiedPhoneDestination:originalDestination};
+ const challengeId='pro:pro-u:'+channel,records=new Map(),writes=[],sentMessages=[];
+ const matches=(query,document)=>{
+  if(!document)return false;
+  return Object.entries(query).every(([key,expected])=>{
+   if(key==='$or')return expected.some(branch=>matches(branch,document));
+   const actual=document[key];
+   if(expected&&typeof expected==='object'&&!Array.isArray(expected)){
+    if('$ne'in expected)return actual!==expected.$ne;
+    if('$gt'in expected)return actual>expected.$gt;
+   }
+   return expected===null?actual==null:actual===expected;
+  });
+ };
+ const D={collection:name=>({
+  findOne:async query=>{
+   if(name==='users')return matches(query,user)?user:null;
+   if(name==='pro_profiles')return matches(query,profile)?profile:null;
+   if(name==='account_verifications'){
+    const record=records.get(query._id);
+    return record&&matches(query,record)?structuredClone(record):null;
+   }
+   return null;
+  },
+  insertOne:async document=>{
+   if(records.has(document._id))throw Object.assign(Error('duplicate verification id'),{code:11000});
+   records.set(document._id,structuredClone(document));
+   return {insertedId:document._id};
+  },
+  updateOne:async(query,update)=>{
+   const document=name==='users'?user:name==='pro_profiles'?profile:name==='account_verifications'?records.get(query._id):null;
+   if(!matches(query,document))return {matchedCount:0};
+   writes.push({name,query,update});
+   if(name==='pro_profiles'&&update.$set?.[field]===true&&failProfileWrites>0){
+    failProfileWrites--;
+    throw new Error('simulated professional profile write failure');
+   }
+   if(update.$set)Object.assign(document,update.$set);
+   if(update.$unset)for(const key of Object.keys(update.$unset))delete document[key];
+   return {matchedCount:1};
+  },
+ })};
+ const ctx=vm.createContext({Date,Response,process:{env:{JWT_SECRET:secret}}});
+ const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status})},'@/lib/jwt':{getUserFromRequest:async()=>actor},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/core-integrity.mjs':{uniqueProfile},'@/lib/account-verification.mjs':av,'@/lib/email':{sendEmail:async message=>{sentMessages.push(message);return {status:'sent',msgId:'mock-email-message'};}},'@/lib/sms':{sendSms:async message=>{sentMessages.push(message);return {status:'sent',sid:'mock-sms-message'};}}};
+ const route=new vm.SourceTextModule(await readFile(new URL('../app/api/auth/verification/route.js',import.meta.url),'utf8'),{context:ctx});
+ await route.link(specifier=>new vm.SyntheticModule(Object.keys(deps[specifier]),function(){for(const [key,value] of Object.entries(deps[specifier]))this.setExport(key,value);},{context:ctx}));
+ await route.evaluate();
+ const post=body=>route.namespace.POST({json:async()=>body});
+ return {user,profile,writes,sentMessages,records,post,channel,field,destination,originalDestination,challengeId,previousVerifiedAt};
+}
+
+test('professional profile outage preserves each code for one successful retry only',async()=>{
+ for(const channel of ['email','phone']){
+  const f=await professionalFixture(channel,{failProfileWrites:1});
+  const issued=await f.post({channel,action:'send',...(channel==='phone'?{phone:f.destination}:{})});
+  assert.equal(issued.status,200,`${channel}: mocked provider should accept the challenge`);
+  assert.equal(f.sentMessages.length,1,`${channel}: only the mocked provider should receive the code`);
+  const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+  assert.ok(code,`${channel}: mocked provider should capture the challenge code`);
+
+  const failed=await f.post({channel,action:'confirm',code});
+  assert.equal(failed.status,503,`${channel}: profile outage should be retryable`);
+  assert.match((await failed.json()).error,/code is still valid; retry with the same code/i);
+  assert.equal(f.records.get(f.challengeId).state,'ready',`${channel}: failed profile save must not consume the challenge`);
+  assert.ok(f.records.get(f.challengeId).hash,`${channel}: failed profile save must retain the code hash`);
+  assert.equal(f.writes.some(write=>write.name==='users'&&write.update.$set?.[f.field]===true),false,`${channel}: user must not update before the profile save`);
+  assert.deepEqual([f.user[f.field],f.user[f.field+'At'],f.user[f.field+'Destination']],[false,f.previousVerifiedAt,f.originalDestination],`${channel}: user verification must stay unchanged`);
+  assert.deepEqual([f.profile[f.field],f.profile[f.field+'At'],f.profile[f.field+'Destination']],[false,f.previousVerifiedAt,f.originalDestination],`${channel}: failed profile write must leave profile unchanged`);
+
+  const recovered=await f.post({channel,action:'confirm',code});
+  assert.equal(recovered.status,200,`${channel}: retry should complete verification`);
+  assert.equal(f.user[f.field],true);
+  assert.equal(f.user[f.field+'Destination'],f.destination);
+  assert.equal(f.profile[f.field],true);
+  assert.equal(f.profile[f.field+'Destination'],f.destination);
+  assert.equal(f.user[f.field+'At'].getTime(),f.profile[f.field+'At'].getTime(),`${channel}: both records should use the same verification timestamp`);
+  assert.equal(f.records.get(f.challengeId).state,'used');
+  assert.equal(f.records.get(f.challengeId).hash,undefined,`${channel}: completed verification must erase the code hash`);
+
+  const writesAfterSuccess=f.writes.length;
+  const reused=await f.post({channel,action:'confirm',code});
+  assert.notEqual(reused.status,200,`${channel}: a consumed code cannot verify twice`);
+  assert.equal(f.writes.length,writesAfterSuccess,`${channel}: reusing a consumed code must not update either profile`);
+  assert.equal(f.sentMessages.length,1,`${channel}: retrying confirmation must not send another code`);
+ }
 });
 
 async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=false,changeAccountBeforeUserWrite=false,loseVerificationClaim=false,previous=null,simultaneousReads=0,expireDuring=''}={}){
