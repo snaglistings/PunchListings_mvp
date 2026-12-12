@@ -19,3 +19,4 @@
 - [Google storage UUID patch](google-storage-uuid-patch.md) — retain the post-install crypto.randomUUID patch for gaxios and teeny-request until upstream drops UUID 9.
 - [React Day Picker API alignment](react-day-picker-api.md) — keep the shared calendar component and react-day-picker on the same major version.
 - [Client name synchronization](client-name-synchronization.md) — name edits must persist the complete merged first/last pair to both client profile and account.
+- [Canonical Google callback origins](next-request-origin.md) — proxied Next.js handlers may see an internal localhost URL; validate callbacks against the trusted public request origin.

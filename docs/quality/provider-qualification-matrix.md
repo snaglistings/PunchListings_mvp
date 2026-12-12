@@ -3,9 +3,9 @@
 Status: **HOLD (Owner Authorization Required)**.
 This document records the current candidate’s source coverage and owner holds for all eight provider integrations. No external provider call is authorized by this document. Exact configuration names and shared production runtime checks are listed in `docs/quality/production-configuration-matrix.md`.
 
-## Current-candidate status — tested source `e66ed7c`
+## Current-candidate status — tested source `4ccb1f1`
 
-Package 03 local qualification passed the production build, frontend suite, isolated backend and HTTP suites, local media/wallet checks, and cumulative browser/runtime acceptance. No external provider was called. Production activation remains unauthorized.
+The current candidate contains the Google OAuth/OIDC, Places and Business Profile implementation, with an isolated callback correction in `4ccb1f1`. Production activation remains unauthorized. Current-source cumulative verification is recorded in `PL-PROD-EXEC-001-execution-register.md`; no external provider was called.
 
 | Integration | Current source and offline evidence | External qualification | Production activation |
 |---|---|---|---|
@@ -14,11 +14,11 @@ Package 03 local qualification passed the production build, frontend suite, isol
 | Replit Object Storage | Current-source local image/video upload, validation, playback/ranges, replacement, access control and cleanup passed against isolated local storage. No bucket was used. | Not run. | Not authorized. |
 | Groq classification | Staging remains guarded off; mock/disabled classification and current isolated admin usage checks passed without a provider call. Both dedicated secret-name spellings remain accepted. | Not run. | Not authorized. |
 | Twilio SMS | Mock transport and provider-denial checks passed; no SMS was sent. | Not run. | Not authorized. |
-| Google OAuth/OIDC | Routes and configuration are absent from this candidate. A separate release branch contains an implementation, but its tests and evidence belong only to that branch. | Not run. | Not authorized. |
-| Google Places | Current code has a direct Google review-import route only; quota reservation, provider adapter, and candidate-specific quota/failure qualification are absent. | Not run. | Not authorized. |
-| Google Business Profile | Routes and configuration are absent from this candidate. A separate branch’s implementation is not integrated or qualified here. | Not run. | Not authorized. |
+| Google OAuth/OIDC | Purpose-separated login, signup and account linking; state/nonce validation; verified-email identity binding; mock-provider isolation; legal consent remains required for signup. Isolated unit, disposable MongoDB and browser flows passed. | No Google request; external OAuth/client qualification not run. | Not authorized. |
+| Google Places | Guarded address/business search, atomic bounded usage reservations, refund of unused reservations, quota exhaustion behavior, and synthetic review preview. The import route cannot persist provider reviews into the native review ledger. Unit, disposable MongoDB and browser flows passed. | No Google request; API-key restrictions and billed API qualification not run. | Not authorized. |
+| Google Business Profile | Separate OAuth purpose and `business.manage` consent, encrypted refresh-token association bound to account/profile, location selection, preview/revoke lifecycle, and same-origin protected reads. Isolated unit, disposable MongoDB and browser flows passed. | No Google request; provider access, scopes and live token-storage qualification not run. | Not authorized. |
 
-The separate `origin/release/google-integrated-beta-candidate` ref remains unmerged. From common base `344f26f1ad6cb3c6261b0dacd93a0c4a5a35981d`, this candidate is 148 commits ahead and the Google branch is 161 commits ahead. A structural inventory found 24 paths changed on both sides with different contents, including auth/session, database configuration/schema, provider safety, and review-import surfaces. This is not a semantic review; no implementation or test evidence transfers between branches. Do not merge the branch wholesale or copy credentials/flags. The next engineering step is a focused semantic reconciliation and candidate-specific disposable tests for OAuth, Places quota/failure handling, and Business Profile.
+The separate `origin/release/google-integrated-beta-candidate` ref remains unmerged. The historical comparison at the pre-integration candidate found 24 overlapping source paths with different contents; their semantic dispositions are recorded in the current execution register. The current refs each contain 161 commits after common base `344f26f1ad6cb3c6261b0dacd93a0c4a5a35981d`; 59 paths are now changed on both sides. This path count is not evidence that all 59 are equivalent. The current candidate integrates the required Google flows without merging the separate branch wholesale, while retaining its own stricter database, session, policy, provider and local-media safeguards. No branch-specific test result transfers to this candidate.
 
 No provider calls, live Object Storage uploads, inbox deliveries, SMS sends, Google requests, production database access, or spend-record queries occurred in this qualification. The media checks used isolated local storage only.
 

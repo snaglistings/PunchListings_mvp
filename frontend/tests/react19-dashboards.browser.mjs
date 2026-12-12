@@ -132,14 +132,8 @@ try {
   }));
   await page.goto(`${base}/pro/dashboard?tab=profile`);
   await page.getByTestId('google-reviews-card').waitFor({ timeout: 30000 });
-  const placeIdLink = page.getByRole('link', {
-    name: "Google's Place ID Finder (opens in a new tab)",
-    exact: true,
-  });
-  await placeIdLink.waitFor({ timeout: 30000 });
-  assert.equal(await placeIdLink.getAttribute('target'), '_blank');
-  assert.match(await placeIdLink.getAttribute('rel'), /\bnoopener\b/);
-  assert.match(await placeIdLink.getAttribute('rel'), /\bnoreferrer\b/);
+  await page.getByTestId('google-place-search').waitFor({ timeout: 30000 });
+  await page.getByTestId('google-preview-btn').waitFor({ timeout: 30000 });
   await page.getByTestId('share-btn').click();
   const shareLink = page.getByRole('link', {
     name: 'X / Twitter (opens in a new tab)',
@@ -149,7 +143,7 @@ try {
   assert.equal(await shareLink.getAttribute('target'), '_blank');
   assert.match(await shareLink.getAttribute('rel'), /\bnoopener\b/);
   assert.match(await shareLink.getAttribute('rel'), /\bnoreferrer\b/);
-  checks.push('review help and social share links announce new tabs and retain safe link attributes');
+  checks.push('Google review search and preview controls render; social share links retain safe new-tab attributes');
   for (const [tab, content] of [
     ['Estimates'],
     ['Invoices'],
