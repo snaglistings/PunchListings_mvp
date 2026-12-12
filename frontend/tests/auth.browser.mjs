@@ -339,10 +339,17 @@ try{
  await page.locator('#auth-password').fill('staging-password');
  await page.locator('#auth-phone').fill('+14045550123');
 
- for(let failedRetry=1;failedRetry<=2;failedRetry++){
+ for(const [failedRetry,key] of [[1,'Enter'],[2,'Space']]){
   const failedResponse=page.waitForResponse(response=>
    response.url().includes('/api/legal')&&response.status()===503);
-  await page.getByTestId('policy-retry-btn').click();
+  await page.locator('#auth-password').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(
+   await page.getByTestId('policy-retry-btn').evaluate(element=>document.activeElement===element),
+   true,
+   'Retry should be reachable by tabbing from the password field',
+  );
+  await page.keyboard.press(key);
   await failedResponse;
   await page.waitForFunction(()=>{
    const retry=document.querySelector('[data-testid="policy-retry-btn"]');
@@ -358,7 +365,14 @@ try{
  allowPolicyRecovery=true;
  const recoveredResponse=page.waitForResponse(response=>
   response.url().includes('/api/legal')&&response.status()===200);
- await page.getByTestId('policy-retry-btn').click();
+ await page.locator('#auth-password').focus();
+ await page.keyboard.press('Tab');
+ assert.equal(
+  await page.getByTestId('policy-retry-btn').evaluate(element=>document.activeElement===element),
+  true,
+  'Retry should remain reachable by keyboard for recovery',
+ );
+ await page.keyboard.press('Enter');
  await recoveredResponse;
  await page.locator('[data-testid="policy-checks"] input[type="checkbox"]').nth(2).waitFor();
  assert.equal(policyRequests,4);
@@ -370,8 +384,14 @@ try{
  assert.equal(await page.locator('#auth-email').inputValue(),signupEmail);
  assert.equal(await page.locator('#auth-password').inputValue(),'staging-password');
  assert.equal(await page.locator('#auth-phone').inputValue(),'+14045550123');
+ const recoveredKeyboardRetryCheckboxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
+ assert.equal(await recoveredKeyboardRetryCheckboxes.count(),3);
+ assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),true);
+ for(let i=0;i<3;i++)assert.equal(await recoveredKeyboardRetryCheckboxes.nth(i).isChecked(),false);
+ await acceptPolicies();
+ assert.equal(await page.getByTestId('auth-submit-btn').isDisabled(),false);
  await page.unroute('**/api/legal*');
- checks.push('repeated signup policy outages keep signup blocked and Retry usable; recovery loads all three policies and preserves entered details');
+ checks.push('keyboard users can tab to and activate Retry with Enter or Space; recovered policies keep signup disabled until all three are accepted');
 
  let incompletePolicyRequests=0,incompleteSignupRequests=0;
  await page.route('**/api/legal*',async route=>{
