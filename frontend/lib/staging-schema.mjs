@@ -138,6 +138,27 @@ const appSpecs = {
   }, [
     idx({expiresAt:1},{expireAfterSeconds:0,name:'google_oauth_rate_expiry'}),
   ]),
+  google_places_usage: spec([], {
+    _id:{bsonType:'string'},day:{bsonType:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},
+    scope:{enum:['account','global']},accountKey:text,
+    reservedRequests:{bsonType:['int','long'],minimum:0},consumedRequests:{bsonType:['int','long'],minimum:0},
+    reservedMicroUsd:{bsonType:['int','long'],minimum:0},spentMicroUsd:{bsonType:['int','long'],minimum:0},
+    totalRequests:{bsonType:['int','long'],minimum:0},totalMicroUsd:{bsonType:['int','long'],minimum:0},
+  },[
+    idx({scope:1,accountKey:1,day:1},{unique:true,name:'places_usage_scope_account_day'}),
+  ]),
+  google_places_reservations: spec([], {
+    _id:{bsonType:'string'},day:{bsonType:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},
+    accountKey:{bsonType:'string',pattern:'^[a-f0-9]{64}$'},
+    status:{enum:['reserved','settled','failed','expired_recovered']},
+    maxAttempts:{bsonType:['int','long'],minimum:1},attemptsStarted:{bsonType:['int','long'],minimum:0},
+    unitMicroUsd:{bsonType:['int','long'],minimum:1},reservationMicroUsd:{bsonType:['int','long'],minimum:1},
+    leaseUntil:{bsonType:'date'},createdAt:{bsonType:'date'},settledAt:{bsonType:['date','null']},
+    lastAttemptAt:{bsonType:'date'},spentRequests:{bsonType:['int','long'],minimum:0},
+    spentMicroUsd:{bsonType:['int','long'],minimum:0},
+  },[
+    idx({status:1,leaseUntil:1},{name:'places_reservation_expired_lease'}),
+  ]),
   google_registration_referrals: spec([], {
     userId:text,profileId:text,userRecordId:{bsonType:['objectId','string']},
     profileRecordId:{bsonType:['objectId','string']},code:text,
@@ -376,6 +397,6 @@ export const STAGING_METADATA_COLLECTIONS = Object.freeze([
   'infrastructure_checks',
 ]);
 
-export const STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v3';
-export const STAGING_READINESS_VERSION = 3;
+export const STAGING_READINESS_CLAIM_ID = 'synthetic-readiness-v4';
+export const STAGING_READINESS_VERSION = 4;
 export const STAGING_PROVISIONING_ID = 'pl-staging-acceptance-v1';

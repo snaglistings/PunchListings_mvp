@@ -51,6 +51,14 @@ async function route(path,actor,records={},options={}){
  '@/lib/account-verification.mjs':verification,
  // Ownership checks must run even where live providers are permitted.
  '@/lib/provider-safety.mjs':{isLiveProviderAllowed:()=>true,assertLiveProviderAllowed:()=>{}},
+  '@/lib/google-places-provider.mjs':{
+   PlacesError:class PlacesError extends Error {},
+   placesConfig:()=>({mode:'mock'}),
+   fetchPlacesReviews:async()=>({mocked:true,place:{},reviews:[]}),
+   searchPlaces:async()=>({mocked:true,places:[]}),
+   toPlacesErrorResponse:error=>({status:503,body:{code:error?.code||'PLACES_UNAVAILABLE'}}),
+  },
+  '@/lib/google-oauth-state.mjs':{readOAuthJson:async req=>req.json()},
  '@/lib/jwt':{getUserFromRequest:async()=>actor},
  '@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>({body,status}),stripPwd:x=>x,homeProScore:()=>0},
  '@/lib/mongodb':{getDb:async()=>D},
@@ -125,14 +133,39 @@ test('public project omits financial and address details',async()=>{
 });
 
 
-test('Google review import and removal deny guest and cross-account mutations',async()=>{
+test('Google review preview denies guest and cross-account access without deleting legacy rows',async()=>{
  const records={pro_profiles:[{id:'p',userId:'owner'}]};
  for(const actor of [null,{id:'other',role:'pro'},{id:'owner',role:'client'}]){
   const {api,writes}=await route('pros/[id]/google-reviews-import',actor,records);
   assert.equal((await api.POST(req({placeId:'fixture'}),params('p'))).status,404);
-  assert.equal((await api.DELETE(req({}),params('p'))).status,404);
   assert.equal(writes.length,0);
+  assert.equal(api.DELETE,undefined);
  }
+});
+
+test('Google review preview is transient and never changes native reviews or profile aggregates',async()=>{
+ const historical={id:'historical-google',source:'google',comment:'preserve this row',rating:2};
+ const profile={id:'p',userId:'owner',rating:4.5,reviewsCount:7};
+ const records={pro_profiles:[profile],reviews:[historical]};
+ const {api,writes}=await route('pros/[id]/google-reviews-import',{id:'owner',role:'pro'},records);
+ const result=await api.POST(req({placeId:'fixture'}),params('p'));
+ assert.equal(result.status,200);
+ assert.equal(result.body.ok,true);
+ assert.equal(result.body.mocked,true);
+ assert.equal(writes.length,0);
+ assert.deepEqual(records.reviews,[historical]);
+ assert.equal(profile.rating,4.5);
+ assert.equal(profile.reviewsCount,7);
+});
+
+test('authenticated address and business lookup uses the shared synthetic adapter',async()=>{
+ const {api,writes}=await route('google/places/search',{id:'owner',role:'client'});
+ for(const kind of ['address','business']){
+  const response=await api.POST(req({query:'fixture',kind}));
+  assert.equal(response.status,200);
+  assert.equal(response.body.mocked,true);
+ }
+ assert.equal(writes.length,0);
 });
 
 

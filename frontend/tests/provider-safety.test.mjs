@@ -31,12 +31,18 @@ test('dedicated staging Groq secret is accepted only while Groq stays disabled',
  }
 });
 
-test('Google Places route checks environment before database and provider access',()=>{
+test('Google Places routes use the shared guarded adapter and never write native review rows',()=>{
  const route=readFileSync(new URL('../app/api/pros/[id]/google-reviews-import/route.js',import.meta.url),'utf8');
- const guard=route.indexOf('if (!isLiveProviderAllowed())');
+ const guard=route.indexOf('placesConfig()');
  const database=route.indexOf('const D = await db()');
- const provider=route.indexOf('reviews = await fetchGoogleReviews(placeId, apiKey)');
+ const provider=route.indexOf('fetchPlacesReviews(body.placeId');
  assert.ok(guard>=0&&guard<database&&database<provider);
+ assert.match(route,/google-places-provider\.mjs/);
+ assert.doesNotMatch(route,/insertMany|collection\(['"]reviews['"]\)\.insert/);
+ assert.doesNotMatch(route,/export async function DELETE/);
+ const search=readFileSync(new URL('../app/api/google/places/search/route.js',import.meta.url),'utf8');
+ assert.match(search,/searchPlaces/);
+ assert.match(search,/getUserFromRequest/);
 });
 
 test('Twilio and remote object storage require provider permission before client use',()=>{

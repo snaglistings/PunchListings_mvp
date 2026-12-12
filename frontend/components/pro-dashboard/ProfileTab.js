@@ -110,13 +110,13 @@ export default function ProfileTab({ profile, services, analytics, profileEdit, 
           <div>
             <h3 className="font-semibold flex items-center gap-2">
               <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300 font-bold text-xs">G</span>
-              Google reviews
+              Google Maps review preview
             </h3>
-            <p className="text-xs text-muted-foreground">Import existing Google Business reviews to bootstrap your profile credibility.</p>
+            <p className="text-xs text-muted-foreground">Preview public reviews without adding them to your Punchlistings rating.</p>
           </div>
           <ShareButton url={`/pro/${profile.id}`} title={profile.businessName} text={`Check out ${profile.businessName} on Punchlistings`} />
         </div>
-        <GoogleReviewsImporter proId={profile.id} onImported={onRefresh} />
+        <GoogleReviewsImporter proId={profile.id} />
       </Card>
     </>
   );

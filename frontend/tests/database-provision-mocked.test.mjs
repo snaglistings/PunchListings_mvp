@@ -161,13 +161,13 @@ test('isolated mocked provisioning completes deterministic fixtures and remains 
 
   const first = await provisionSynthetic(database, env, {clock: () => new Date('2026-01-01T00:00:00.000Z')});
   assert.equal(first.status, 'completed');
-  assert.equal(first.collectionCount, 63);
+  assert.equal(first.collectionCount, 65);
   assert.ok(database.collections.has('infrastructure_checks'));
   assert.ok(STAGING_COLLECTION_NAMES.every((name) => database.collections.has(name)));
   assert.equal(database.collections.has('categories'), false);
   assert.equal(database.collections.has('demo_initialization'), false);
   assert.equal(database.collections.has('migrations'), false);
-  assert.equal(database.collections.get('infrastructure_checks').documents.get('synthetic-readiness-v3').state, 'completed');
+  assert.equal(database.collections.get('infrastructure_checks').documents.get('synthetic-readiness-v4').state, 'completed');
 
   const writesAfterFirstRun = database.writes;
   const second = await provisionSynthetic(database, env, {clock: () => new Date('2026-01-01T00:00:00.000Z')});

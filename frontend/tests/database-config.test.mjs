@@ -96,13 +96,14 @@ test('production runtime requires exact manifest and completed non-synthetic rea
 });
 test('candidate staging manifest identity is independently reproducible',()=>{
  const c={mode:'staging',name:'punchlistings_staging',host:'pl-staging-01.ygcv3mk.mongodb.net',instance:'pl-staging-01-v1'};
-  assert.equal(expectedManifestHash(c),'8b65d782eabc5938872a3e68f19b7113dc9ade930adb04d0ee246af32d48437c');
+  assert.equal(expectedManifestHash(c),'9a62d8fd02ef3e9d1eb2dd875f0af2eedc880b40e1d2b0ccb1d7e88d147082fa');
 });
 test('frontend staging config refuses each configured live provider credential',()=>{
  const base=cases[0].env;
  for(const key of ['RESEND_API_KEY','STRIPE_API_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
   'TWILIO_AUTH_TOKEN','TWILIO_ACCOUNT_SID','OPENAI_API_KEY','GOOGLE_AI_API_KEY',
   'GOOGLE_PLACES_API_KEY','GOOGLE_OAUTH_CLIENT_ID','GOOGLE_OAUTH_CLIENT_SECRET',
+   'GOOGLE_BUSINESS_CLIENT_ID','GOOGLE_BUSINESS_CLIENT_SECRET','GOOGLE_BUSINESS_TOKEN_ENCRYPTION_KEY',
   'EMERGENT_LLM_KEY','LANDING_MEDIA_BUCKET_ID','NEXT_PUBLIC_STRIPE_PK','VAPID_PRIVATE_KEY']){
   assert.throws(()=>databaseConfig({...base,[key]:'fixture-only'}),undefined,key);
  }
