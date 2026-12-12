@@ -33,7 +33,7 @@ test('email confirmation rejects an account change before the conditional user w
  assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
 });
 
-async function professionalFixture(channel,{failProfileWrites=0}={}){
+async function professionalFixture(channel,{failProfileWrites=0,simultaneousChallengeReads=0}={}){
  const secret='professional-fixture-secret',field=channel==='email'?'verifiedEmail':'verifiedPhone';
  const destination=channel==='email'?'pro@example.test':'+14155550124';
  const originalDestination=channel==='email'?'previous@example.test':'+14155550123';
@@ -46,6 +46,7 @@ async function professionalFixture(channel,{failProfileWrites=0}={}){
   return Object.entries(query).every(([key,expected])=>{
    if(key==='$or')return expected.some(branch=>matches(branch,document));
    const actual=document[key];
+   if(expected instanceof Date)return actual instanceof Date&&actual.getTime()===expected.getTime();
    if(expected&&typeof expected==='object'&&!Array.isArray(expected)){
     if('$ne'in expected)return actual!==expected.$ne;
     if('$gt'in expected)return actual>expected.$gt;
@@ -53,12 +54,19 @@ async function professionalFixture(channel,{failProfileWrites=0}={}){
    return expected===null?actual==null:actual===expected;
   });
  };
+ let challengeReads=0,releaseChallengeReads;
+ const challengeReadBarrier=simultaneousChallengeReads?new Promise(resolve=>{releaseChallengeReads=resolve;}):null;
  const D={collection:name=>({
   findOne:async query=>{
-   if(name==='users')return matches(query,user)?user:null;
-   if(name==='pro_profiles')return matches(query,profile)?profile:null;
+   if(name==='users')return matches(query,user)?structuredClone(user):null;
+   if(name==='pro_profiles')return matches(query,profile)?structuredClone(profile):null;
    if(name==='account_verifications'){
     const record=records.get(query._id);
+    if(record&&challengeReadBarrier){
+     challengeReads++;
+     if(challengeReads===simultaneousChallengeReads)releaseChallengeReads();
+     await challengeReadBarrier;
+    }
     return record&&matches(query,record)?structuredClone(record):null;
    }
    return null;
@@ -129,6 +137,28 @@ test('professional profile outage preserves each code for one successful retry o
   assert.equal(f.writes.length,writesAfterSuccess,`${channel}: reusing a consumed code must not update either profile`);
   assert.equal(f.sentMessages.length,1,`${channel}: retrying confirmation must not send another code`);
  }
+});
+
+test('concurrent professional email confirmations update the account and profile only once',async()=>{
+ const f=await professionalFixture('email',{simultaneousChallengeReads:2});
+ const issued=await f.post({channel:'email',action:'send'});
+ assert.equal(issued.status,200,'the mocked email provider should accept the challenge');
+ const code=f.sentMessages[0].body.match(/\b(\d{6})\b/)?.[1];
+ assert.ok(code,'the mocked sender should capture the confirmation code');
+
+ const responses=await Promise.all([
+  f.post({channel:'email',action:'confirm',code}),
+  f.post({channel:'email',action:'confirm',code}),
+ ]);
+ assert.equal(responses.filter(response=>response.status===200).length,1,'exactly one concurrent confirmation should succeed');
+ assert.equal(f.writes.filter(write=>write.name==='users'&&write.update.$set?.verifiedEmail===true).length,1,'the account should be updated once');
+ assert.equal(f.writes.filter(write=>write.name==='pro_profiles'&&write.update.$set?.verifiedEmail===true).length,1,'the professional profile should be updated once');
+ assert.equal(f.user.verifiedEmail,true);
+ assert.equal(f.profile.verifiedEmail,true);
+ assert.equal(f.user.verifiedEmailDestination,f.destination);
+ assert.equal(f.profile.verifiedEmailDestination,f.destination);
+ assert.equal(f.user.verifiedEmailAt.getTime(),f.profile.verifiedEmailAt.getTime());
+ assert.equal(f.records.get(f.challengeId).state,'used');
 });
 
 async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=false,changeAccountBeforeUserWrite=false,loseVerificationClaim=false,previous=null,simultaneousReads=0,expireDuring=''}={}){
