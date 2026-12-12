@@ -3,9 +3,9 @@
 Status: **HOLD (Owner Authorization Required)**.
 This document records the current candidate’s source coverage and owner holds for all eight provider integrations. No external provider call is authorized by this document. Exact configuration names and shared production runtime checks are listed in `docs/quality/production-configuration-matrix.md`.
 
-## Current-candidate status — tested source `4ccb1f1`
+## Current-candidate status — product source `7a0a381`; Google package `4ccb1f1`
 
-The current candidate contains the Google OAuth/OIDC, Places and Business Profile implementation, with an isolated callback correction in `4ccb1f1`. Production activation remains unauthorized. Current-source cumulative verification is recorded in `PL-PROD-EXEC-001-execution-register.md`; no external provider was called.
+The current candidate contains the Google OAuth/OIDC, Places and Business Profile implementation, with an isolated callback correction in `4ccb1f1`. A separately merged email-verification error-handling update is in current HEAD `7a0a381`; the full frontend regression suite and production build passed on that HEAD. The cumulative browser acceptance was run on Google package source `4ccb1f1`. Production activation remains unauthorized. No external provider was called.
 
 | Integration | Current source and offline evidence | External qualification | Production activation |
 |---|---|---|---|

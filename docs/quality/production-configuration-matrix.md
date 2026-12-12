@@ -2,7 +2,7 @@
 
 Status: **HOLD — owner-controlled configuration and qualification required**. This document records variable names and validation rules only. It contains no configured values, credentials, customer data, or approval to change settings or call providers.
 
-Product source reviewed: `4ccb1f14f828aca82a4726b47ddf6e2516d63be1` (`staging/active-pl-dev-exec-001`), 2026-12-12.
+Product source reviewed: `7a0a381cc98d1307b5cd231dd015066e973c9a2e` (`staging/active-pl-dev-exec-001`); Google integration source `4ccb1f14f828aca82a4726b47ddf6e2516d63be1`, 2026-12-12.
 
 ## Shared production runtime
 
@@ -40,7 +40,7 @@ Product source reviewed: `4ccb1f14f828aca82a4726b47ddf6e2516d63be1` (`staging/ac
 
 ## Current managed-workflow observation
 
-The managed launcher reported `development` mode while its startup log said it was using an external database. The current database guard rejected that mismatch. Later automatic retries attempted the configured external database and failed with a connection timeout; frontend database-backed requests also failed the exact staging-manifest check, and the supervisor exhausted its retries. No successful readiness or data retrieval was recorded, and the intended database was not independently verified. This is not a reason to weaken the guard. The managed workflow was not started, stopped or restarted by this qualification; no agent-issued database probe occurred.
+The managed launcher reported `development` mode while its startup log said it was using an external database. The current database guard rejected that mismatch. Later automatic retries attempted the configured external database and failed with a connection timeout; frontend database-backed requests also failed the exact staging-manifest check, and the supervisor exhausted its retries. No successful readiness or data retrieval was recorded, and the intended database was not independently verified. This is not a reason to weaken the guard. The managed workflow was not started, stopped or restarted by this qualification; no agent-issued database probe occurred. The latest platform snapshot now reports the workflow **FAILED** after a resumed state briefly reported **RUNNING**; current readiness remains unknown.
 
 Correct the managed environment only through owner-controlled settings after confirming the target is staging. A staging start additionally requires the exact staging database identity, expected host, instance ID and manifest hash, disabled providers (including all Google live credentials and flags), completed synthetic readiness claim, and qualified settings/indexes. Do not copy production values into staging or infer a database identity from the startup log. Google mock modes are restricted to the local isolated harness and must not be enabled on managed staging.
 
