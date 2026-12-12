@@ -13,6 +13,7 @@
 - [Workflow ownership](workflow-ownership.md) — a healthy detached app is not a healthy managed workflow; never fix duplicate starts with an early successful exit.
 - [Legal consent rules](legal-consent-rules.md) — all roles must accept three current policies individually; publication requires renewed acceptance without blocking legal or recovery pages.
 - [Policy disclosure keyboard flow](policy-disclosure-keyboard.md) — overflowing policy text can add a tab stop, so browser checks should traverse to the link instead of assuming one Tab.
+- [Policy page signup routes](policy-page-signup-routes.md) — standalone policy pages expose separate client and professional signup links because opened policy tabs do not retain signup role context.
 - [Isolated Python runtime](isolated-python-runtime.md) — preserve the project Python symlink and uv cache; shared tool interpreters are separate unless explicitly supported.
 - [Next 16 bundler compatibility](next16-bundler.md) — explicitly select Webpack for Next 16 until the app's Turbopack development path is qualified.
 - [Google storage UUID patch](google-storage-uuid-patch.md) — retain the post-install crypto.randomUUID patch for gaxios and teeny-request until upstream drops UUID 9.

@@ -10,6 +10,7 @@ python3 - <<'PY'
 import socket
 for port in (5000,8001,42491):
     with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try: s.bind(('127.0.0.1',port))
         except OSError: raise SystemExit(f'Refusing occupied port {port}')
 PY
@@ -92,6 +93,10 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
     set -e
     echo "Marketplace browser exit=$marketplace_browser_status"
     [[ "$marketplace_browser_status" == 0 ]]
+    exit $?
+  fi
+  if [[ "${RUN_POLICY_BROWSER_ONLY:-}" == true ]]; then
+    (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/legal-policy.browser.mjs)
     exit $?
   fi
   set +e

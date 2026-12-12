@@ -12,6 +12,7 @@
  */
 import { useState, useEffect } from 'react';
 import DOMPurify from 'isomorphic-dompurify';
+import Link from 'next/link';
 import Header from '@/components/Header';
 import { Card } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
@@ -55,6 +56,20 @@ export default function CmsPage({ slug }) {
         ) : (
           <Card className="p-8 card-soft">
             <h1 className="text-3xl font-bold mb-6">{page?.title}</h1>
+            <nav aria-label="Return to signup" className="mb-6 flex flex-wrap gap-3">
+              <Link
+                href="/signup"
+                className="inline-flex min-h-10 items-center rounded-md border border-border px-4 py-2 text-sm font-medium text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                Return to client signup
+              </Link>
+              <Link
+                href="/pro/signup"
+                className="inline-flex min-h-10 items-center rounded-md border border-border px-4 py-2 text-sm font-medium text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                Return to professional signup
+              </Link>
+            </nav>
             <div
               className="prose max-w-none text-foreground"
               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(renderMarkdown(page?.content || '')) }}

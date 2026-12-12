@@ -54,6 +54,32 @@ try{
   }
   checks.push('public legal and recovery pages remain accessible');
   await page.context().clearCookies();
+  for(const path of ['/terms','/privacy','/guidelines']){
+    await page.goto(base+path);
+    for(const [name,href,testId] of [
+      ['Return to client signup','/signup','auth-form-client-signup'],
+      ['Return to professional signup','/pro/signup','auth-form-pro-signup'],
+    ]){
+      const link=page.getByRole('link',{name,exact:true});
+      await link.waitFor();
+      assert.equal(await link.getAttribute('href'),href);
+      assert.ok(await link.evaluate(element=>element.tagName==='A'&&element.tabIndex>=0),
+        `${name} must be keyboard focusable`);
+      await page.evaluate(()=>document.activeElement?.blur());
+      let reachedByKeyboard=false;
+      for(let tab=0;tab<40&&!reachedByKeyboard;tab++){
+        await page.keyboard.press('Tab');
+        reachedByKeyboard=await link.evaluate(element=>document.activeElement===element);
+      }
+      assert.equal(reachedByKeyboard,true,`${name} must be reachable by keyboard`);
+      await link.click();
+      await page.getByTestId(testId).waitFor({timeout:30000});
+      assert.equal(new URL(page.url()).pathname,href);
+      await page.goBack();
+      await page.getByRole('link',{name,exact:true}).waitFor();
+    }
+  }
+  checks.push('all full policy pages provide keyboard-focusable client and professional signup routes');
   for(const path of ['/signup','/pro/signup']){
     await page.goto(base+path);
     const boxes=page.locator('[data-testid="policy-checks"] input[type="checkbox"]');
