@@ -5,19 +5,32 @@ import {readFile} from 'node:fs/promises';
 import * as av from '../lib/account-verification.mjs';
 import {uniqueIdentity} from '../lib/document-workflow.mjs';
 import {uniqueProfile} from '../lib/core-integrity.mjs';
-async function fixture({replacement=false,duplicate=false,legacy=false,stale=false}={}){
- const secret='fixture-secret',u={_id:'user-doc',id:'u',role:'pro',email:'u@example.test',tokenVersion:2,status:'active'},p={_id:'p-doc',id:'p',userId:'u'};
+async function fixture({replacement=false,duplicate=false,legacy=false,stale=false,changeAccountBeforeUserWrite=false}={}){
+ const previousEmailVerifiedAt=new Date('2024-01-01T00:00:00.000Z');
+ const secret='fixture-secret',u={_id:'user-doc',id:'u',role:'pro',email:'u@example.test',tokenVersion:2,status:'active',verifiedEmail:false,verifiedEmailAt:previousEmailVerifiedAt,verifiedEmailDestination:'previous@example.test'},p={_id:'p-doc',id:'p',userId:'u',email:'u@example.test',verifiedEmail:false,verifiedEmailAt:previousEmailVerifiedAt,verifiedEmailDestination:'previous@example.test'};
  const id='pro:u:email',challenge=av.newChallenge(secret,id,u.email,Date.now()-1000);
  Object.assign(challenge.record,{state:'ready',...(!legacy?{accountDocumentId:replacement?'old-doc':u._id,accountEmail:u.email,accountRole:u.role,accountTokenVersion:2}:{})});
  const writes=[];
- const D={collection:n=>({findOne:async q=>{if(n==='users')return q._id?.$ne?(duplicate?{_id:'duplicate'}:null):u;if(n==='pro_profiles')return q._id?.$ne?null:p;return challenge.record;},updateOne:async(q,v)=>{writes.push({n,q,v});return {matchedCount:n==='users'&&stale?0:1};}})};
+ const D={collection:n=>({findOne:async q=>{if(n==='users')return q._id?.$ne?(duplicate?{_id:'duplicate'}:null):u;if(n==='pro_profiles')return q._id?.$ne?null:p;return challenge.record;},updateOne:async(q,v)=>{if(n==='users'&&changeAccountBeforeUserWrite&&v.$set?.verifiedEmail===true)u.tokenVersion++;writes.push({n,q,v});return {matchedCount:n==='users'&&(stale||changeAccountBeforeUserWrite)?0:1};}})};
  const ctx=vm.createContext({Date,Response,process:{env:{JWT_SECRET:secret}}});
  const deps={'@/lib/api-helpers':{db:async()=>D,json:(b,status=200)=>Response.json(b,{status})},'@/lib/jwt':{getUserFromRequest:async()=>u},'@/lib/document-workflow.mjs':{uniqueIdentity},'@/lib/core-integrity.mjs':{uniqueProfile},'@/lib/account-verification.mjs':av,'@/lib/email':{sendEmail:async()=>{throw Error('provider must not run');}},'@/lib/sms':{sendSms:async()=>{throw Error('provider must not run');}}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/auth/verification/route.js',import.meta.url),'utf8'),{context:ctx});await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context:ctx}));await m.evaluate();
- return {writes,confirm:()=>m.namespace.POST({json:async()=>({channel:'email',action:'confirm',code:challenge.code})})};
+ return {writes,user:u,profile:p,confirm:()=>m.namespace.POST({json:async()=>({channel:'email',action:'confirm',code:challenge.code})})};
 }
 test('verification denies replaced, unbound, duplicate and stale accounts',async()=>{for(const options of [{replacement:true},{legacy:true},{duplicate:true},{stale:true}]){const f=await fixture(options);const r=await f.confirm();assert.ok([401,409].includes(r.status));assert.equal(f.writes.filter(w=>w.n==='pro_profiles').length,0);if(!options.stale)assert.equal(f.writes.length,0);}});
 test('verification updates only exact account and professional documents',async()=>{const f=await fixture();assert.equal((await f.confirm()).status,200);const user=f.writes.find(w=>w.n==='users'),profile=f.writes.find(w=>w.n==='pro_profiles');assert.equal(user.q._id,'user-doc');assert.equal(user.q.tokenVersion,2);assert.equal(profile.q._id,'p-doc');assert.equal(profile.q.userId,'u');});
+test('email confirmation rejects an account change before the user write without changing verification fields',async()=>{
+ const f=await fixture({changeAccountBeforeUserWrite:true});
+ const response=await f.confirm();
+ assert.equal(response.status,409,'the account change should invalidate the pending confirmation');
+ const userUpdate=f.writes.find(write=>write.n==='users'&&write.v.$set?.verifiedEmail===true);
+ assert.ok(userUpdate,'the route should attempt its conditional user update');
+ assert.equal(userUpdate.q.tokenVersion,2,'the user update must remain conditional on the validated token version');
+ assert.equal(f.writes.some(write=>write.n==='pro_profiles'),false,'the professional profile must not be updated after the user update fails');
+ assert.equal(f.user.tokenVersion,3,'the concurrent account change should be retained');
+ assert.deepEqual([f.user.verifiedEmail,f.user.verifiedEmailAt,f.user.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
+ assert.deepEqual([f.profile.verifiedEmail,f.profile.verifiedEmailAt,f.profile.verifiedEmailDestination],[false,new Date('2024-01-01T00:00:00.000Z'),'previous@example.test']);
+});
 
 async function clientPhoneFixture({failProfilePhoneWrites=0,failUserPhoneWrite=false,changeAccountBeforeUserWrite=false,loseVerificationClaim=false,previous=null,simultaneousReads=0}={}){
  const secret='fixture-secret',originalPhone='+14155550123',requestedPhone='+14155550124';
