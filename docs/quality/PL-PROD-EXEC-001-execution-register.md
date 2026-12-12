@@ -1,7 +1,7 @@
 # PL-PROD-EXEC-001 — Production Readiness Execution Register
 
-Status date: 2026-12-12 (latest workflow log observed: `2026-12-12T05:04:20Z`). Local branch `staging/active-pl-dev-exec-001`; latest product source is `217ca8187a70fe0f6254a54c3703e0a40a44c86f`.
-Latest local source corrections: `c8bc4aee45760c792b4e8e694c25e49bdb14631d` accepts the Replit underscore spelling for the dedicated staging Groq secret; `217ca8187a70fe0f6254a54c3703e0a40a44c86f` aligns the Python and frontend guards and selection helper. The documentation checkpoint is recorded in a following local documentation commit. No remote or preserved backup refs/worktrees were changed.
+Status date: 2026-12-12 (latest managed-workflow failure evidence: `2026-12-12T05:04:20Z`). Local branch `staging/active-pl-dev-exec-001`; current product source is `4ed238444b50e97179b61bd7a9a17dbc8257ffd9`.
+Latest local source corrections: `c8bc4aee45760c792b4e8e694c25e49bdb14631d` accepts the Replit underscore spelling for the dedicated staging Groq secret; `217ca8187a70fe0f6254a54c3703e0a40a44c86f` aligns the Python and frontend guards and selection helper; `2d4444fc3fe3f39d48318d6a3fb86c4f59504dde` adds isolated failed-email browser coverage; `4ed238444b50e97179b61bd7a9a17dbc8257ffd9` separates professional sign-in-email verification from the business contact. Tasks #116 and #120 are merged locally. No remote or preserved backup refs/worktrees were changed.
 Execution-register checkpoint: `PL-PROD-EXEC-001-STAGE-A3-FREE-MODE-01` (local documentation commit; predecessor `PL-PROD-EXEC-001-STAGE-A2-FINAL-FREE-MODE-01`).
 Canonical NCR register: `docs/quality/NCR-2026-12-04.md`.
 Provider qualification matrix: `docs/quality/provider-qualification-matrix.md`.
@@ -11,23 +11,23 @@ Execution status: **STAGE A4 FREE-MODE CORRECTION RECORDED; RELEASE HOLD REMAINS
 
 ## PL-RELEASE-EXEC-001 Deadline Tracker
 
-- **Baseline:** `2026-12-12T04:53:10Z`. **Target window:** 24h `2026-12-13T04:53:10Z` to 48h `2026-12-14T04:53:10Z`.
-- **Last update:** `2026-12-12T06:29Z`; elapsed **1h36m**; remaining to 24h target **22h24m**.
-- **Exact HEAD:** `38ce3309de6ca9a5d5fa88ee9e36100d13ec718c` on `staging/active-pl-dev-exec-001` (local only; no fetch/push/PR/merge).
-- **Forecast:** eligible engineering work is about **5–6 productive hours** and fits the 24h window. **Status: ON TRACK for eligible engineering / AT RISK for release** because R3, R5 and R8 need owner action before they can start.
+- **Baseline clock:** Stage A3 checkpoint `2026-12-12T04:26:23Z`. Current package's explicit deadlines are authoritative: software/provider-independent qualification `2026-12-13T05:07:00Z` (Dec 13, 12:07 AM EST) and production readiness `2026-12-14T05:07:00Z` (Dec 14, 12:07 AM EST).
+- **Last update:** `2026-12-12T06:37Z`; elapsed **2h11m**; remaining to the software target **22h30m** and production target **46h30m**.
+- **Exact product source:** `4ed238444b50e97179b61bd7a9a17dbc8257ffd9`; register and evidence are committed locally after this source. No fetch/push/PR/merge/deploy is authorized.
+- **Forecast:** eligible engineering remains approximately **5–6 productive hours**, within the software target. **Status: ON TRACK for eligible engineering / AT RISK for production readiness** because R3 and R8 remain owner-controlled; actual hosted qualification and external providers remain unauthorized.
 - **Critical-path blocker:** the owner must confirm the managed database target, mode, manifest hash and network allowlist. Minimum corrective action: provide those confirmations and authorize one managed workflow restart with a read-only readiness check.
-- **Next action:** R4: run the full corrected cumulative isolated acceptance on the exact HEAD.
+- **Next action:** rebuild the exact current candidate once, then run the corrected cumulative isolated acceptance; include current-source frontend, backend HTTP/non-HTTP, auth and account verification.
 
 | ID | Requirement | Status | Measured time | Est. remaining | Deadline | Tested commit | Terminal evidence | Blocking dependency | Owner action |
 |---|---|---|---|---|---|---|---|---|---|
-| R1 | Task #115 failed email confirmation browser regression | **DONE** | Rebuild ~3 min; isolated browser run ~1 min | 0 | 24h | `38ce330` | Isolated auth browser exit 0: **19/19 checks**, 0 page errors. The new check confirms a 503 error is shown and the account stays "Not verified" in the UI and database (`verifiedEmail=false`). Email send/confirm were intercepted, so no provider was contacted. Ports were released; no isolated processes remain. | None. The first run failed because the saved production build predated the policy-link change; a sanitized rebuild fixed it. | None |
-| R2 | Confirm latest product/documentation revisions | **DONE** | <1 min | 0 | 24h | `38ce330` | `git status` clean before this register edit | None | None |
+| R1 | Tasks #115/#116 email failure regression | **PASS ON PRIOR SOURCE; RE-VERIFY IN R4** | Auth browser ~1 min | Included in R4 | Dec 13 00:07 EST | `2d4444f` | Auth browser passed **19/19 checks**, including visibly unverified state after a failed email confirmation; task #120 subsequently changed the shared verification UI/test, so cumulative current-source run will requalify both paths. | R4 | None |
+| R2 | Confirm latest product/documentation revisions | **DONE** | <1 min | 0 | Dec 13 00:07 EST | `4ed2384` | Tasks #116 and #120 are merged; worktree was clean; exact source SHA recorded above. | None | None |
 | R3 | Controlled managed staging recovery | **BLOCKED** | — | 30 min after approval | 24h | — | Managed workflow FAILED (external DB connection errors, restart budget exhausted). Not restarted. | Unconfirmed DB target, mode, manifest hash and allowlist | Confirm target/config; authorize restart + read-only readiness |
-| R4 | Corrected cumulative acceptance runner on exact HEAD | **ELIGIBLE — NOT RUN** | — | 45 min | 24h | — | Latest full pass is on older source `959fe79`; not current-source evidence | None (isolated, mock providers) | None |
-| R5 | Payment scheduler and recovery qualification | **HOLD OWNER** | — | 120 min after approval | 48h | — | Runner records `DEFERRED`; isolated mode keeps recovery disabled | Scheduler/recovery authorization | Authorize the scheduler/recovery qualification scope |
-| R6 | Release-blocking security findings | **OPEN** | — | 120–180 min | 24h | — | Free audit: 0 critical / 7 high / 11 moderate (scanner records). Not yet dispositioned. | None for triage; dependency upgrades may need network/package access | Approve any dependency version changes |
-| R7 | Provider-independent integration requirements | **PASS ON OLDER SOURCE / RE-VERIFY VIA R4** | — | Included in R4 | 24h | `959fe79` | Mock acceptance passed for all 8 integrations on `959fe79` | R4 | None |
-| R8 | Exact-candidate hosted acceptance, rollback, production config | **HOLD OWNER** | — | 180 min after approval | 48h | — | Config matrix drafted; no hosted run | R3, R4, owner approvals | Authorize hosted acceptance and rollback test |
+| R4 | Corrected cumulative acceptance runner on exact candidate | **ELIGIBLE — NOT RUN** | — | 60–90 min | Dec 13 00:07 EST | `4ed2384` | Latest full pass is on older source `959fe79`; current candidate has not received a sanitized build or full run. | None (local disposable DB; mock providers) | None |
+| R5 | Isolated payment scheduler and recovery mocks | **ELIGIBLE — PARTIAL EXISTING COVERAGE** | — | 60–90 min | Dec 13 00:07 EST | `4ed2384` | Existing ledger, receipt-outbox, reversal and refund tests are present. Isolated app mode deliberately disables the scheduler/recovery; no guard will be bypassed. Need direct mocked authorization/orchestration checks and document any runtime-only limitation. | Runtime scheduler requires managed staging authorization; tests may use injected mocks only. | None |
+| R6 | Disposition reported dependency findings | **OPEN — TRIAGE IN PROGRESS** | — | 90–150 min | Dec 13 00:07 EST | `4ed2384` | Existing report: 0 critical / 7 high / 11 moderate. Current lockfiles and uv tree show FastAPI 0.140.0, Starlette 1.10.0 and httpx/httpcore (not `httpx2`/`httpcore2`); advisory-level report is not present in workspace. | Exact advisory IDs/paths needed for safe per-finding remediation | None; no forced upgrades or paid scan |
+| R7 | Provider-independent integration requirements | **PASS ON OLDER SOURCE / RE-VERIFY VIA R4** | — | Included in R4 | Dec 13 00:07 EST | `959fe79` | Mock acceptance passed for eight integrations on `959fe79`; current candidate has not been rerun. | R4 | None |
+| R8 | Exact-candidate hosted acceptance, rollback, production config | **HOLD OWNER** | — | 180 min after approval | Dec 14 00:07 EST | — | Config matrix drafted; no hosted run | R3, R4, owner approvals | Authorize hosted acceptance and rollback test |
 
 ## PROD-01 through PROD-12 Disposition Matrix
 
