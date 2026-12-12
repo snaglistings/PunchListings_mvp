@@ -1,13 +1,13 @@
 # PL-PROD-EXEC-001 — Production Readiness Execution Register
 
-Status date: 2026-12-12 (latest managed-workflow failure evidence: `2026-12-12T05:04:20Z`; latest platform snapshot reports the workflow **FAILED**). Local branch `staging/active-pl-dev-exec-001`; current HEAD is `7a0a381cc98d1307b5cd231dd015066e973c9a2e`. Google implementation source is `4ccb1f14f828aca82a4726b47ddf6e2516d63be1`.
+Status date: 2026-12-12 (latest managed-workflow failure log: `2026-12-12T05:04:20Z`; latest platform snapshot reports **RUNNING** after recent snapshots alternated between running and failed). Local branch `staging/active-pl-dev-exec-001`; current HEAD is `7a0a381cc98d1307b5cd231dd015066e973c9a2e`. Google implementation source is `4ccb1f14f828aca82a4726b47ddf6e2516d63be1`.
 Google integration changes: local commits `4186802` (secure OAuth and linking), `daabc86` (guarded Places and review preview), `22ee12e` (separate Business Profile authorization), and `4ccb1f1` (proxy-origin and mock-session corrections). The existing production-readiness branch controls, local database guard, native review history, legal consent and dependency pins were preserved. No source was taken by merging the separate Google branch.
 Execution-register checkpoint: `PL-RELEASE-EXEC-001-PACKAGE-04-01` (Google integration and 24-path semantic reconciliation).
 Canonical NCR register: `docs/quality/NCR-2026-12-04.md`.
 Provider qualification matrix: `docs/quality/provider-qualification-matrix.md`.
 Production configuration matrix: `docs/quality/production-configuration-matrix.md`.
 Release gate status: **HOLD** (`docs/quality/production-release-gates.md`). No production/original DB access, no live/test external provider activation, no remote push/PR/merge, and no deployment occurred.
-Execution status: **GOOGLE FLOWS LOCALLY QUALIFIED; CURRENT-HEAD FRONTEND REGRESSION PASSED; EXTERNAL, MANAGED-STAGING AND RELEASE HOLDS REMAIN**. The managed `Start application` workflow is system-reported **FAILED**; this continuation did not restart it or test database readiness.
+Execution status: **GOOGLE FLOWS LOCALLY QUALIFIED; CURRENT-HEAD FRONTEND REGRESSION PASSED; EXTERNAL, MANAGED-STAGING AND RELEASE HOLDS REMAIN**. The managed `Start application` workflow is currently system-reported **RUNNING**, but recent snapshots have alternated between **RUNNING** and **FAILED**; this continuation did not restart it or test readiness.
 
 ## PL-RELEASE-EXEC-001 Deadline Tracker
 
@@ -273,13 +273,13 @@ The branch comparison at the historical `e66ed7c` checkpoint produced the exact 
 
 ## Package 04 Continuation — Current-Head Status
 
-- **Checkpoint time:** `2026-12-12T20:18:33Z` (3:18 PM EST).
+- **Checkpoint time:** `2026-12-12T21:32:47Z` (4:32 PM EST).
 - **Current HEAD:** `7a0a381cc98d1307b5cd231dd015066e973c9a2e`. Google integration code remains at `4ccb1f14f828aca82a4726b47ddf6e2516d63be1`; the current HEAD also includes the separately merged email-verification error-handling change.
 - **Current-HEAD build:** sanitized Node 22 / Next.js 16 Webpack production build compiled successfully in 54 seconds and generated **126/126** pages. No managed process or workspace build output was changed.
 - **Current-HEAD frontend regression:** **476 passed, 1 gated skip, 0 failed**. The temporary MongoDB replica set was loopback-only and stopped after the suite.
 - **Google package cumulative acceptance:** on source `4ccb1f1`, backend non-HTTP pytest reported **87 passed, 2 gated skips, 46 subtests**; all 15 configured cumulative acceptance groups exited 0 after updating a stale dashboard assertion to check the current Google search/preview controls. Actual payment-scheduler runtime remained **DEFERRED** by the isolated-mode guard. The separate Google browser journey passed login, signup, consent, account link, Places search/quota and preview, and distinct Business Profile attach/preview/revoke flows; native review records remained unchanged.
 - **Other reused evidence:** backend HTTP **57/57** was qualified on the earlier unchanged backend source. The synthetic 393-credit review remains read-only evidence only; no original or production database, credit ledger, provider, spend record, email, SMS, or object-storage bucket was accessed.
-- **Managed workflow:** the latest system snapshot reports **FAILED** after a temporary resumed state reported **RUNNING**. No workflow restart, current readiness check or database probe was performed by this continuation. The configured staging target and current Atlas allowlist remain unverified.
+- **Managed workflow:** the latest system snapshot reports **RUNNING**, but recent snapshots have alternated between **FAILED** and **RUNNING**. This platform status does not prove application/database readiness. No workflow restart, current readiness check or database probe was performed by this continuation. The configured staging target and current Atlas allowlist remain unverified.
 - **Branch and workspace preservation:** current branch has 163 commits and the separate Google branch 161 commits since common base `344f26f1`; 59 paths now overlap, while the historical 24-path reconciliation is recorded above. No Google-branch merge, remote push, hosted dispatch, PR or deployment occurred. The existing port 5000 `exposeLocalhost = true` setting was unchanged.
 - **Release decision:** **HOLD — not safe to clear.** Local Google and regression qualification is complete, but managed staging identity/readiness, hosted rollback, external provider qualification, production provisioning/backup, original-data financial reconciliation and owner promotion approval remain open. Preserve the reported 393-credit discrepancy.
-- **Deadline status:** at checkpoint, approximately **8h48m** remained to the software/provider-independent target (`2026-12-13T05:07:00Z`) and **32h48m** to the production-readiness target (`2026-12-14T05:07:00Z`).
+- **Deadline status:** at checkpoint, approximately **7h34m** remained to the software/provider-independent target (`2026-12-13T05:07:00Z`) and **31h34m** to the production-readiness target (`2026-12-14T05:07:00Z`).
