@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import jwt from 'jsonwebtoken';
 import {uniqueIdentity} from '../lib/document-workflow.mjs';
 import * as sessionBinding from '../lib/session-record-binding.mjs';
+import {normalizePhone} from '../lib/account-verification.mjs';
 async function load(path,deps,extra={}){
  const context=vm.createContext({URL,Response,Date,Buffer,process:{env:{JWT_SECRET:'fixture-only-secret'}},...extra});
  const m=new vm.SourceTextModule(await readFile(new URL('../'+path,import.meta.url),'utf8'),{context});
@@ -16,7 +17,7 @@ async function fixture(path,{role='admin',rows=[],target={id:'target',role:'clie
  let reads=0,filter,projection,limit,signs=0;
  const D={collection:()=>({findOne:async()=>{reads++;return target;},find:(q,o)=>{reads++;filter=q;projection=o?.projection;return {sort:()=>({limit:n=>{limit=n;return {toArray:async()=>rows};},toArray:async()=>rows})};}})};
  const actor={id:'staff',role};
- const deps={'@/lib/api-helpers':{db:async()=>D,json,stripPwd:x=>x},'@/lib/jwt':{getUserFromRequest:async()=>actor,signPreviewToken:()=>{signs++;return 'preview';}},'@/lib/rbac':{requireAdmin:async()=>role==='admin'?actor:null,requireAdminOrSubAdmin:async()=>['admin','subAdmin'].includes(role)?actor:null},'@/lib/audit':{logAudit:async()=>audit?{}:null,ipFromReq:()=>''},'@/lib/legal-policies.mjs':{currentPolicies:async()=>[],acceptanceStatus:()=>[]}};
+  const deps={'@/lib/api-helpers':{db:async()=>D,json,stripPwd:x=>x},'@/lib/jwt':{getUserFromRequest:async()=>actor,signPreviewToken:()=>{signs++;return 'preview';}},'@/lib/rbac':{requireAdmin:async()=>role==='admin'?actor:null,requireAdminOrSubAdmin:async()=>['admin','subAdmin'].includes(role)?actor:null},'@/lib/audit':{logAudit:async()=>audit?{}:null,ipFromReq:()=>''},'@/lib/legal-policies.mjs':{currentPolicies:async()=>[],acceptanceStatus:()=>[]},'@/lib/account-verification.mjs':{normalizePhone}};
  const m=await load(path,deps);return {m,reads:()=>reads,filter:()=>filter,projection:()=>projection,limit:()=>limit,signs:()=>signs};
 }
 test('preview issuance restricts targets, requires audit and redacts user',async()=>{

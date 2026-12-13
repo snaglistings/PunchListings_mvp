@@ -24,12 +24,14 @@ const ROLE_COLORS = { admin: 'default', subAdmin: 'default', moderator: 'seconda
 const STATUS_COLORS = { active: 'default', suspended: 'destructive', pending: 'secondary' };
 const ALL_ROLES = ['client', 'pro', 'moderator', 'subAdmin', 'admin'];
 
-export default function UsersTab({ adminId }) {
+export default function UsersTab({ adminId, canViewPhoneDiagnostics = false }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [expanded, setExpanded] = useState(null);
+  const [phoneDiagnostics, setPhoneDiagnostics] = useState(null);
+  const [phoneDiagnosticsLoading, setPhoneDiagnosticsLoading] = useState(false);
   // Edit dialog
   const [editUser, setEditUser] = useState(null);
   const [editForm, setEditForm] = useState({});
@@ -56,6 +58,40 @@ export default function UsersTab({ adminId }) {
   }, [adminId]);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadPhoneDiagnostics = async ({ after = '', restart = false } = {}) => {
+    if (!canViewPhoneDiagnostics) return;
+    setPhoneDiagnosticsLoading(true);
+    if (restart) setPhoneDiagnostics(null);
+    try {
+      const params = new URLSearchParams({
+        diagnostics: 'phone-mismatches',
+        limit: '200',
+      });
+      if (after) params.set('after', after);
+      const res = await fetch(`/api/admin/users?${params}`, {
+        headers: { 'x-actor-id': adminId },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Phone diagnostic failed');
+        return;
+      }
+      setPhoneDiagnostics((previous) => ({
+        scanned: (restart ? 0 : previous?.scanned || 0) + data.scanned,
+        mismatches: (restart ? [] : previous?.mismatches || []).concat(data.mismatches),
+        mismatchCount: (restart ? 0 : previous?.mismatchCount || 0) + data.mismatchCount,
+        ambiguousAccountCount: (restart ? 0 : previous?.ambiguousAccountCount || 0) + data.ambiguousAccountCount,
+        ambiguousProfileCount: (restart ? 0 : previous?.ambiguousProfileCount || 0) + data.ambiguousProfileCount,
+        hasMore: data.hasMore,
+        nextAfter: data.nextAfter,
+      }));
+    } catch {
+      toast.error('Phone diagnostic failed');
+    } finally {
+      setPhoneDiagnosticsLoading(false);
+    }
+  };
 
   // ── Filtering ──────────────────────────────────────────────────────────────
   const filtered = users.filter(u => {
@@ -192,6 +228,81 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
           </Button>
         </div>
       </div>
+
+      {canViewPhoneDiagnostics && (
+        <Card className="card-soft p-4 space-y-3" data-testid="client-phone-diagnostics">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-sm">Client phone consistency</h3>
+              <p className="text-xs text-muted-foreground">
+                Read-only check. Formatting is normalized; one-sided results mean the other record is missing a valid number. Phone numbers are never shown.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => loadPhoneDiagnostics({ restart: true })}
+              disabled={phoneDiagnosticsLoading}
+              data-testid="phone-mismatch-scan"
+            >
+              {phoneDiagnosticsLoading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
+              Run check
+            </Button>
+          </div>
+
+          {phoneDiagnostics && (
+            <div className="space-y-3" aria-live="polite">
+              <p className="text-sm" data-testid="phone-mismatch-summary">
+                Scanned {phoneDiagnostics.scanned} client accounts; {phoneDiagnostics.mismatchCount} need review.
+              </p>
+              {phoneDiagnostics.mismatchCount === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {phoneDiagnostics.hasMore
+                    ? 'No differences in this batch. More client accounts remain to scan.'
+                    : 'No stored phone differences found.'}
+                </p>
+              )}
+              {(phoneDiagnostics.ambiguousAccountCount > 0 || phoneDiagnostics.ambiguousProfileCount > 0) && (
+                <p className="text-xs text-muted-foreground">
+                  Skipped {phoneDiagnostics.ambiguousAccountCount} duplicate account identities and {phoneDiagnostics.ambiguousProfileCount} duplicate client profiles.
+                </p>
+              )}
+              {phoneDiagnostics.mismatches.length > 0 && (
+                <div className="divide-y rounded-md border" data-testid="phone-mismatch-results">
+                  {phoneDiagnostics.mismatches.map((item) => (
+                    <div key={item.clientId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{item.name || 'Unnamed client'}</div>
+                        <div className="text-xs text-muted-foreground truncate">
+                          {item.email || 'No email'} · <span className="font-mono">{item.clientId}</span>
+                        </div>
+                      </div>
+                      <Badge variant="secondary">
+                        {item.mismatchType === 'different'
+                          ? 'Account and profile differ'
+                          : item.mismatchType === 'account_only'
+                            ? 'Account only; profile missing/invalid'
+                            : 'Profile only; account missing/invalid'}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {phoneDiagnostics.hasMore && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadPhoneDiagnostics({ after: phoneDiagnostics.nextAfter })}
+                  disabled={phoneDiagnosticsLoading}
+                  data-testid="phone-mismatch-next-page"
+                >
+                  {phoneDiagnosticsLoading ? 'Scanning…' : 'Scan next 200 clients'}
+                </Button>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Users list */}
       <Card className="card-soft divide-y overflow-hidden">

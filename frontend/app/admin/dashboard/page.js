@@ -402,7 +402,7 @@ export default function AdminDashboard() {
 
           {/* USERS */}
           <TabsContent value="users" className="mt-4" data-testid="admin-users">
-            <UsersTab adminId={user?.id} />
+            <UsersTab adminId={user?.id} canViewPhoneDiagnostics={user?.role === 'admin'} />
           </TabsContent>
 
           {/* MODERATION */}
