@@ -4,9 +4,10 @@ A nationwide home services marketplace connecting homeowners with vetted local s
 
 ## Architecture
 
-- **Frontend**: Next.js 14.2.3 (App Router, port 5000) — SSR + API routes + UI
+- **Frontend**: Next.js 16.5.1 (App Router, Webpack, port 5000) — SSR + API routes + UI
 - **Backend**: FastAPI Python (port 8001) — LLM job classification, Stripe payments, weekly scheduler
-- **Database**: MongoDB (local, port 27017) — DB name: `punchlistings`
+- **Database**: MongoDB (managed for app runtime; disposable loopback MongoDB for isolated tests)
+- **Runtime**: Node.js 20.20+ or 22.x with npm 10.8+; Python 3.11
 - **Styling**: Tailwind CSS + shadcn/ui
 
 ### Service Flow
@@ -20,10 +21,9 @@ Browser → Next.js (port 5000)
 
 ## Running
 
-The `Start application` workflow starts all three services:
-1. MongoDB on port 27017
-2. FastAPI (uvicorn) on port 8001
-3. Next.js dev server on port 5000 (this is what the Replit preview shows)
+The `Start application` workflow starts FastAPI (uvicorn) on port 8001 and the Next.js development server on port 5000 (the Replit preview). It starts local MongoDB only when `MONGO_URL` explicitly targets loopback; otherwise it uses the configured external database and does not run local recovery.
+
+The frontend regression suite runs on Node.js 22. Node.js 20 is the workspace server runtime; its experimental VM-module test runner has shown intermittent process crashes, so the test runner deliberately selects Node.js 22.
 
 ## Environment Variables
 

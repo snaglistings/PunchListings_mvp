@@ -2,6 +2,10 @@
   "name": "punchlistings-frontend",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.20.0 <23",
+    "npm": ">=10.8.2 <11"
+  },
   "scripts": {
     "dev": "next dev --webpack",
     "build": "node scripts/build.mjs --webpack",

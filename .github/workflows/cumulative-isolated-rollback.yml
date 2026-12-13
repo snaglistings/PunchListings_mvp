@@ -22,7 +22,7 @@ jobs:
           node-version: '22'
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'
       - name: Build candidate and pinned rollback revision
         run: |
           git worktree add --detach "$RUNNER_TEMP/rollback-baseline" 7beb66370af6b8362474116fbf606d688b918a2f
