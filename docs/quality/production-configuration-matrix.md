@@ -2,7 +2,7 @@
 
 Status: **HOLD — owner-controlled configuration and qualification required**. This document records variable names and validation rules only. It contains no configured values, credentials, customer data, or approval to change settings or call providers.
 
-Product source reviewed: `7a0a381cc98d1307b5cd231dd015066e973c9a2e` (`staging/active-pl-dev-exec-001`); Google integration source `4ccb1f14f828aca82a4726b47ddf6e2516d63be1`, 2026-12-12.
+Product source reviewed: `8d045fb7feebda761d712975c78643afb6151ff0` (`staging/active-pl-dev-exec-001`); Google integration source `4ccb1f14f828aca82a4726b47ddf6e2516d63be1`, 2026-12-13. No production values or secret values were read.
 
 ## Shared production runtime
 
@@ -43,4 +43,10 @@ Product source reviewed: `7a0a381cc98d1307b5cd231dd015066e973c9a2e` (`staging/ac
 The managed launcher reported `development` mode while its startup log said it was using an external database. The current database guard rejected that mismatch. Later automatic retries attempted the configured external database and failed with a connection timeout; frontend database-backed requests also failed the exact staging-manifest check, and the supervisor exhausted its retries. No successful readiness or data retrieval was recorded, and the intended database was not independently verified. This is not a reason to weaken the guard. The managed workflow was not started, stopped or restarted by this qualification; no agent-issued database probe occurred. The latest platform snapshot reports **RUNNING** after recent snapshots alternated between **FAILED** and **RUNNING**; current readiness remains unknown.
 
 Correct the managed environment only through owner-controlled settings after confirming the target is staging. A staging start additionally requires the exact staging database identity, expected host, instance ID and manifest hash, disabled providers (including all Google live credentials and flags), completed synthetic readiness claim, and qualified settings/indexes. Do not copy production values into staging or infer a database identity from the startup log. Google mock modes are restricted to the local isolated harness and must not be enabled on managed staging.
+
+## Current Candidate Runtime Qualification — 2026-12-13
+
+On product/source `8d045fb7feebda761d712975c78643afb6151ff0`, the application build passed on Node `v20.20.0` and Node `v22.24.0`; the frontend suite ran on Node 22. Python runtime was `3.11.14`, with FastAPI `0.140.0`, Uvicorn `0.25.0`, Motor `3.7.1`, and PyMongo `4.18.3`. The local disposable database server was MongoDB `7.0.16`; the frontend driver was MongoDB `7.9.0`. The offline isolated HTTP runner passed its dependency preflight and verified identity/readiness only against disposable loopback MongoDB. These results do not qualify the managed database or production configuration.
+
+The latest workflow status available to this task is **FAILED**. It was not restarted; no current managed readiness or database probe was performed. An uncommitted `.replit` change adding `exposeLocalhost = true` for port 5000 was observed and left untouched. The exact target, allowlist, secrets, backup acceptance, and production values remain owner-controlled and unverified.
 

@@ -1,8 +1,8 @@
 # PL-DEV-EXEC-001 — Execution Register (staging, Phases 2–3)
 
-Status date: 2026-12-08. Branch `staging/active-pl-dev-exec-001` (local only; not pushed or merged).
+Historical DLC checkpoint: 2026-12-08. Current candidate addendum: `8d045fb7feebda761d712975c78643afb6151ff0` (2026-12-13), recorded below.
 Canonical NCR register remains `NCR-2026-12-04.md`; release gates remain HOLD (`production-release-gates.md`).
-This register tracks DLC status only and does not close NCRs.
+This register tracks DLC status only and does not close NCRs; the consolidated MVP register is `PL-COMMERCIAL-MVP-001-execution-register.md`.
 
 ## Evidence summary (2026-12-08)
 
@@ -224,3 +224,11 @@ Next gate: DLC-10, evidence for 20 synthetic business workflows. Production and 
   2. Authorize private read-only original/production snapshot review for the historical 393-credit reconciliation (DLC-11 / `production-release-gates.md`).
   3. Authorize controlled test-mode provider qualifications (Stripe, Resend, Object Storage, and optional SMS/Groq) before closing production-gated NCRs in `NCR-2026-12-04.md`.
   4. Authorize branch promotion / merge / deployment only after all gates above are signed off.
+
+## Current Candidate Addendum — 2026-12-13
+
+Product/source HEAD is `8d045fb7feebda761d712975c78643afb6151ff0`. The current full candidate requirements, source/runtime versions, statuses, dependencies, and next actions are recorded in `PL-COMMERCIAL-MVP-001-execution-register.md`.
+
+Current exact-candidate offline evidence: frontend **488/488** on Node 22; backend non-HTTP **87 passed, 2 gated skips, 46 subtests**; isolated backend HTTP **57/57**; Node 20 and Node 22 sanitized production builds **126/126 pages each**; all 15 configured isolated browser/runtime groups passed. Isolated local media and synthetic-wallet checks passed. A local synthetic DB/media backup restore passed. The payment scheduler remains deferred; hosted pinned-baseline rollback, managed staging, providers, original historical data, and production remain owner-held.
+
+The managed `Start application` workflow was not restarted. No managed/current database, provider, financial record, billing record, remote ref, or deployment was accessed or changed. No NCR is closed by this addendum. The release remains **HOLD**.
