@@ -32,6 +32,10 @@ export default function UsersTab({ adminId, canViewPhoneDiagnostics = false }) {
   const [expanded, setExpanded] = useState(null);
   const [phoneDiagnostics, setPhoneDiagnostics] = useState(null);
   const [phoneDiagnosticsLoading, setPhoneDiagnosticsLoading] = useState(false);
+  const [phoneCorrectionTarget, setPhoneCorrectionTarget] = useState(null);
+  const [phoneCorrectionValue, setPhoneCorrectionValue] = useState('');
+  const [phoneIdentityConfirmed, setPhoneIdentityConfirmed] = useState(false);
+  const [phoneCorrectionSaving, setPhoneCorrectionSaving] = useState(false);
   // Edit dialog
   const [editUser, setEditUser] = useState(null);
   const [editForm, setEditForm] = useState({});
@@ -90,6 +94,49 @@ export default function UsersTab({ adminId, canViewPhoneDiagnostics = false }) {
       toast.error('Phone diagnostic failed');
     } finally {
       setPhoneDiagnosticsLoading(false);
+    }
+  };
+
+  const openPhoneCorrection = (item) => {
+    setPhoneCorrectionTarget(item);
+    setPhoneCorrectionValue('');
+    setPhoneIdentityConfirmed(false);
+  };
+
+  const closePhoneCorrection = () => {
+    if (phoneCorrectionSaving) return;
+    setPhoneCorrectionTarget(null);
+    setPhoneCorrectionValue('');
+    setPhoneIdentityConfirmed(false);
+  };
+
+  const savePhoneCorrection = async () => {
+    if (!phoneCorrectionTarget || !phoneIdentityConfirmed || !phoneCorrectionValue.trim()) return;
+    setPhoneCorrectionSaving(true);
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(phoneCorrectionTarget.clientId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-actor-id': adminId },
+        body: JSON.stringify({
+          action: 'correct-client-phone',
+          phone: phoneCorrectionValue,
+          identityConfirmed: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Phone correction failed');
+        return;
+      }
+      toast.success('Client phone records corrected');
+      setPhoneCorrectionTarget(null);
+      setPhoneCorrectionValue('');
+      setPhoneIdentityConfirmed(false);
+      await loadPhoneDiagnostics({ restart: true });
+    } catch {
+      toast.error('Phone correction failed');
+    } finally {
+      setPhoneCorrectionSaving(false);
     }
   };
 
@@ -284,6 +331,14 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
                             ? 'Account only; profile missing/invalid'
                             : 'Profile only; account missing/invalid'}
                       </Badge>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openPhoneCorrection(item)}
+                        data-testid={`phone-correction-${item.clientId}`}
+                      >
+                        Correct records
+                      </Button>
                     </div>
                   ))}
                 </div>
@@ -362,6 +417,66 @@ Bob Wrench,bob@example.com,pro,password123,555-0200`;
           </div>
         ))}
       </Card>
+
+      {phoneCorrectionTarget && (
+        <Dialog
+          open={!!phoneCorrectionTarget}
+          onOpenChange={(open) => !open && closePhoneCorrection()}
+        >
+          <DialogContent data-testid="phone-correction-dialog">
+            <DialogHeader>
+              <DialogTitle>Correct client phone records</DialogTitle>
+              <DialogDescription>
+                This sets the account and client profile to the same number. Verification is reset for any record whose number changes.
+                The change is saved together and recorded in the audit log.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="rounded-md border p-3 text-sm">
+                <div className="font-medium">{phoneCorrectionTarget.name || 'Unnamed client'}</div>
+                <div className="text-xs text-muted-foreground">{phoneCorrectionTarget.email || 'No email'}</div>
+                <div className="font-mono text-xs text-muted-foreground">{phoneCorrectionTarget.clientId}</div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="client-phone-correction-value">Correct phone number</Label>
+                <Input
+                  id="client-phone-correction-value"
+                  type="tel"
+                  autoComplete="off"
+                  value={phoneCorrectionValue}
+                  onChange={(event) => setPhoneCorrectionValue(event.target.value)}
+                  placeholder="Enter the verified number"
+                  data-testid="phone-correction-value"
+                />
+              </div>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={phoneIdentityConfirmed}
+                  onChange={(event) => setPhoneIdentityConfirmed(event.target.checked)}
+                  className="mt-1 h-4 w-4"
+                  data-testid="phone-correction-identity-confirmed"
+                />
+                <span>I verified the client’s identity and that this is the correct number.</span>
+              </label>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={closePhoneCorrection} disabled={phoneCorrectionSaving}>
+                Cancel
+              </Button>
+              <Button
+                className="btn-primary"
+                onClick={savePhoneCorrection}
+                disabled={phoneCorrectionSaving || !phoneIdentityConfirmed || !phoneCorrectionValue.trim()}
+                data-testid="phone-correction-save"
+              >
+                {phoneCorrectionSaving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+                Save correction
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {/* Edit user dialog */}
       {editUser && (

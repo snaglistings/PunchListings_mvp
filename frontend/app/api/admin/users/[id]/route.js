@@ -1,26 +1,40 @@
 import { db, json, stripPwd, homeProScore } from '@/lib/api-helpers';
-import { requireAdminOrSubAdmin } from '@/lib/rbac';
+import { requireAdmin, requireAdminOrSubAdmin } from '@/lib/rbac';
 import { logAudit, ipFromReq } from '@/lib/audit';
 import { v4 as uuidv4 } from 'uuid';
 import {profilePatch as safeProPatch,pick} from '@/lib/core-integrity.mjs';
+import { normalizePhone } from '@/lib/account-verification.mjs';
+import { withDatabaseTransaction } from '@/lib/mongodb';
 
 async function reqAdmin(req, D) { return requireAdminOrSubAdmin(req, D); }
-async function accountRecords(D,id){
+async function accountRecords(D,id,session){
  if(typeof id!=='string'||!id.trim())return {status:404};
- const users=D.collection('users'),user=await users.findOne({id});
+  const users=D.collection('users');
+  const queryOptions=session?{session}:undefined;
+  const user=await users.findOne({id},queryOptions);
  if(!user)return {status:404};
- if(!user._id||await users.findOne({id,_id:{$ne:user._id}},{projection:{_id:1}}))return {status:409};
+  const duplicateOptions={projection:{_id:1},...(session?{session}:{})};
+  if(!user._id||await users.findOne({id,_id:{$ne:user._id}},duplicateOptions))return {status:409};
  const collection=user.role==='pro'?'pro_profiles':user.role==='client'?'client_profiles':null;
  let profile=null;
  if(collection){
   const col=D.collection(collection);
-  profile=await col.findOne({userId:id});
+   profile=await col.findOne({userId:id},queryOptions);
   if(profile&&(!profile._id||typeof profile.id!=='string'||!profile.id.trim()||
-      await col.findOne({$or:[{userId:id},{id:profile.id}],_id:{$ne:profile._id}},{projection:{_id:1}})))return {status:409};
+       await col.findOne({$or:[{userId:id},{id:profile.id}],_id:{$ne:profile._id}},duplicateOptions)))return {status:409};
  }
  return {status:200,user,profile,collection};
 }
 const profileIdentity=profile=>({_id:profile._id,id:profile.id,userId:profile.userId});
+const snapshotField=(record,key)=>{
+ if(!Object.hasOwn(record,key))return {[key]:{$exists:false}};
+ if(record[key]===null)return {[key]:{$type:10}};
+ return {[key]:record[key]};
+};
+
+class PhoneCorrectionConflict extends Error {
+ constructor(){super('Phone correction record changed');this.code='PHONE_CORRECTION_STALE';}
+}
 
 export async function GET(req, { params }) {
   try {
@@ -34,6 +48,128 @@ export async function GET(req, { params }) {
       profile: profile ? { ...stripPwd(profile), ...(user.role === 'pro' ? { homeProScore: homeProScore(profile) } : {}) } : null
     });
   } catch (err) { return json({ error: 'Account operation failed' }, 500); }
+}
+
+// PATCH /api/admin/users/[id] — full-admin-only, transactional client phone correction.
+export async function PATCH(req, { params }) {
+  try {
+    const { id } = await params;
+    const D = await db();
+    const actor = await requireAdmin(req, D);
+    if (!actor) return json({ error: 'forbidden' }, 403);
+
+    let body;
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: 'Invalid JSON request' }, 400);
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)
+      || Object.keys(body).some((key) => !['action', 'phone', 'identityConfirmed'].includes(key))
+      || body.action !== 'correct-client-phone'
+      || body.identityConfirmed !== true
+      || typeof body.phone !== 'string') {
+      return json({ error: 'Confirm the client identity and provide a valid phone number' }, 400);
+    }
+    const correctedPhone = normalizePhone(body.phone);
+    if (!correctedPhone) return json({ error: 'Enter a valid phone number' }, 400);
+
+    const result = await withDatabaseTransaction(D, async (session) => {
+      const records = await accountRecords(D, id, session);
+      if (records.status !== 200) {
+        return {
+          status: records.status,
+          error: records.status === 404 ? 'Client account not found' : 'Account identity requires reconciliation',
+        };
+      }
+      const { user, profile } = records;
+      if (user.role !== 'client') return { status: 404, error: 'Client account not found' };
+      if (!profile) return { status: 409, error: 'Client profile is missing; no records were changed' };
+
+      const previousAccountPhone = normalizePhone(user.phone);
+      const previousProfilePhone = normalizePhone(profile.phone);
+      if (previousAccountPhone === previousProfilePhone) {
+        return { status: 409, error: 'Phone records are already aligned; rerun the diagnostic' };
+      }
+
+      const accountPhoneChanged = previousAccountPhone !== correctedPhone;
+      const profilePhoneChanged = previousProfilePhone !== correctedPhone;
+      const now = new Date();
+      const userPatch = { phone: correctedPhone, updatedAt: now };
+      const profilePatch = { phone: correctedPhone, updatedAt: now };
+      const verificationFields = {
+        verifiedPhone: false,
+        verifiedPhoneAt: null,
+        verifiedPhoneDestination: null,
+      };
+      if (accountPhoneChanged) Object.assign(userPatch, verificationFields);
+      if (profilePhoneChanged) Object.assign(profilePatch, verificationFields);
+
+      const userFilter = {
+        _id: user._id,
+        id,
+        role: 'client',
+        ...snapshotField(user, 'phone'),
+        ...snapshotField(user, 'updatedAt'),
+        ...snapshotField(user, 'tokenVersion'),
+      };
+      const updatedUser = await D.collection('users').updateOne(
+        userFilter,
+        { $set: userPatch, ...(accountPhoneChanged ? { $inc: { tokenVersion: 1 } } : {}) },
+        { session },
+      );
+      if (updatedUser.matchedCount !== 1) throw new PhoneCorrectionConflict();
+
+      const profileFilter = {
+        ...profileIdentity(profile),
+        ...snapshotField(profile, 'phone'),
+        ...snapshotField(profile, 'updatedAt'),
+      };
+      const updatedProfile = await D.collection('client_profiles').updateOne(
+        profileFilter,
+        { $set: profilePatch },
+        { session },
+      );
+      if (updatedProfile.matchedCount !== 1) throw new PhoneCorrectionConflict();
+
+      await logAudit(D, {
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: 'client.phone.corrected',
+        target: { type: 'client', id },
+        before: {
+          accountHadValidPhone: !!previousAccountPhone,
+          profileHadValidPhone: !!previousProfilePhone,
+        },
+        after: {
+          recordsAligned: true,
+          accountVerificationReset: accountPhoneChanged,
+          profileVerificationReset: profilePhoneChanged,
+        },
+        ip: ipFromReq(req),
+        ua: req.headers.get('user-agent') || null,
+      }, { session, required: true });
+
+      return {
+        status: 200,
+        result: {
+          ok: true,
+          clientId: id,
+          accountVerificationReset: accountPhoneChanged,
+          profileVerificationReset: profilePhoneChanged,
+        },
+      };
+    });
+
+    return result.status === 200
+      ? json(result.result)
+      : json({ error: result.error }, result.status);
+  } catch (error) {
+    if (error?.code === 'PHONE_CORRECTION_STALE') {
+      return json({ error: 'Account changed; rerun the diagnostic before retrying' }, 409);
+    }
+    return json({ error: 'Phone correction could not be safely completed' }, 503);
+  }
 }
 
 // Top-level user fields admin may change

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { profilePatch, pick } from '../lib/core-integrity.mjs';
 import { archivePolicy, policyView } from '../lib/legal-policies.mjs';
 import * as sessionBinding from '../lib/session-record-binding.mjs';
+import { normalizePhone } from '../lib/account-verification.mjs';
 
 async function loadModule(relPath, deps, extraGlobals = {}) {
   const context = vm.createContext({ Date, Response, Buffer, URL, ...extraGlobals });
@@ -96,10 +97,12 @@ test('FUN-01: admin pro approval rejects invalid status, upserts duplicate-safe 
   };
   const { PUT } = await loadModule('../app/api/admin/users/[id]/route.js', {
     '@/lib/api-helpers': { db: async () => D, json: (b, s = 200) => Response.json(b, { status: s }), stripPwd: (x) => x, homeProScore: () => 0 },
-    '@/lib/rbac': { requireAdminOrSubAdmin: async () => ({ id: 'admin-1', role: 'admin' }) },
+    '@/lib/rbac': { requireAdmin: async () => ({ id: 'admin-1', role: 'admin' }), requireAdminOrSubAdmin: async () => ({ id: 'admin-1', role: 'admin' }) },
     '@/lib/audit': { logAudit: async (_d, entry) => { audits.push(entry); }, ipFromReq: () => '127.0.0.1' },
     uuid: { v4: () => 'rev-123' },
     '@/lib/core-integrity.mjs': { profilePatch, pick },
+    '@/lib/account-verification.mjs': { normalizePhone },
+    '@/lib/mongodb': { withDatabaseTransaction: async (_D, operation) => operation({}) },
   });
 
   const badRes = await PUT({ json: async () => ({ status: 'bogus_status' }) }, { params: Promise.resolve({ id: 'pro-1' }) });

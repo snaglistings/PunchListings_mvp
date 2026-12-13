@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {profilePatch,pick} from '../lib/core-integrity.mjs';
+import {normalizePhone} from '../lib/account-verification.mjs';
 async function fixture(actorRole,targetRole='pro',options={}){
  const writes=[],user={_id:'user-db',id:'target',role:targetRole,email:'old@example.test',tokenVersion:0,verifiedEmail:true,status:options.status??'active'};
  const profile={_id:'profile-db',id:'profile',userId:'target',paymentGrants:{x:20},reversalSettlements:{x:{journal:[{version:1}]}}};
@@ -11,7 +12,7 @@ async function fixture(actorRole,targetRole='pro',options={}){
   return name==='users'?(q.id==='target'?user:null):profile;
  },updateOne:async(q,u)=>{writes.push({name,q,u});return {matchedCount:name!=='users'&&options.stale?0:1};}})};
  const context=vm.createContext({Date,Response});
- const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x,homeProScore:()=>0},'@/lib/rbac':{requireAdminOrSubAdmin:async()=>['admin','subAdmin'].includes(actorRole)?{id:'admin-actor',role:actorRole}:null},'@/lib/audit':{logAudit:async()=>{},ipFromReq:()=>''},uuid:{v4:()=>'approval-revision'},'@/lib/core-integrity.mjs':{profilePatch,pick}};
+  const deps={'@/lib/api-helpers':{db:async()=>D,json:(body,status=200)=>Response.json(body,{status}),stripPwd:x=>x,homeProScore:()=>0},'@/lib/rbac':{requireAdmin:async()=>actorRole==='admin'?{id:'admin-actor',role:actorRole}:null,requireAdminOrSubAdmin:async()=>['admin','subAdmin'].includes(actorRole)?{id:'admin-actor',role:actorRole}:null},'@/lib/audit':{logAudit:async()=>{},ipFromReq:()=>''},uuid:{v4:()=>'approval-revision'},'@/lib/core-integrity.mjs':{profilePatch,pick},'@/lib/account-verification.mjs':{normalizePhone},'@/lib/mongodb':{withDatabaseTransaction:async(_D,operation)=>operation({})}};
  const m=new vm.SourceTextModule(await readFile(new URL('../app/api/admin/users/[id]/route.js',import.meta.url),'utf8'),{context});
  await m.link(s=>new vm.SyntheticModule(Object.keys(deps[s]),function(){for(const [k,v] of Object.entries(deps[s]))this.setExport(k,v);},{context}));await m.evaluate();
  return {writes,call:body=>m.namespace.PUT({json:async()=>body},{params:Promise.resolve({id:'target'})})};

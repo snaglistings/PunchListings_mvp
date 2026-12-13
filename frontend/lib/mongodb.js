@@ -43,9 +43,9 @@ export async function getDb() {
   return database;
 }
 
-// Google account creation and unlinking require replica-set transactions.
+// Cross-collection security-sensitive updates require replica-set transactions.
 // There is deliberately no non-transactional fallback.
-export async function withGoogleRegistrationTransaction(D, operation) {
+export async function withDatabaseTransaction(D, operation) {
   if (typeof operation !== 'function' || !D || typeof cached.client?.startSession !== 'function') {
     throw new Error('MongoDB transaction unavailable');
   }
@@ -65,6 +65,10 @@ export async function withGoogleRegistrationTransaction(D, operation) {
   } finally {
     await session.endSession();
   }
+}
+
+export async function withGoogleRegistrationTransaction(D, operation) {
+  return withDatabaseTransaction(D, operation);
 }
 
 export function haversineMiles(lat1, lon1, lat2, lon2) {

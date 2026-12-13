@@ -13,7 +13,7 @@
  */
 import { v4 as uuidv4 } from 'uuid';
 
-export async function logAudit(D, entry) {
+export async function logAudit(D, entry, { session, required = false } = {}) {
   try {
     const doc = {
       id: uuidv4(),
@@ -27,9 +27,13 @@ export async function logAudit(D, entry) {
       ua:        entry.ua        || null,
       at:        new Date(),
     };
-    await D.collection('audit_logs').insertOne(doc);
+    if (session) await D.collection('audit_logs').insertOne(doc, { session });
+    else await D.collection('audit_logs').insertOne(doc);
     return doc;
-  } catch (_) { /* never block business flow on audit failure */ }
+  } catch (error) {
+    if (required) throw error;
+    /* never block business flow on audit failure */
+  }
 }
 
 export function ipFromReq(req) {
