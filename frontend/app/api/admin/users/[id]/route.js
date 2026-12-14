@@ -86,6 +86,18 @@ export async function PATCH(req, { params }) {
       if (user.role !== 'client') return { status: 404, error: 'Client account not found' };
       if (!profile) return { status: 409, error: 'Client profile is missing; no records were changed' };
 
+      const phoneConflict = await D.collection('users').findOne(
+        {
+          id: { $ne: id },
+          verifiedPhone: true,
+          verifiedPhoneDestination: correctedPhone,
+        },
+        { projection: { _id: 1 }, session },
+      );
+      if (phoneConflict) {
+        return { status: 409, error: 'Phone number is already verified on another account' };
+      }
+
       const previousAccountPhone = normalizePhone(user.phone);
       const previousProfilePhone = normalizePhone(profile.phone);
       if (previousAccountPhone === previousProfilePhone) {

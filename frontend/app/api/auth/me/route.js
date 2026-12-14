@@ -1,6 +1,7 @@
 import {professionalVerification} from '@/lib/account-verification.mjs';
 import { db, stripPwd } from '@/lib/api-helpers';
 import { getSessionUser } from '@/lib/jwt';
+import { isDatabaseUnavailable } from '@/lib/mongodb';
 import { NextResponse } from 'next/server';
 
 export async function GET(req) {
@@ -14,6 +15,9 @@ export async function GET(req) {
     if (user.role === 'client') profile = await D.collection('client_profiles').findOne({ userId: user.id });
     return NextResponse.json({ user: stripPwd(user), profile: stripPwd(profile) });
   } catch (err) {
-    return NextResponse.json({ error: 'Authentication check failed' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Authentication check failed' },
+      { status: isDatabaseUnavailable(err) ? 503 : 500 },
+    );
   }
 }

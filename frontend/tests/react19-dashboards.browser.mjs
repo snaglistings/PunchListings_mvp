@@ -20,12 +20,16 @@ const errors = [];
 const checks = [];
 page.on('pageerror', (error) => errors.push(error.message));
 
+async function loginOn(targetPage, account, path, destination) {
+  await targetPage.goto(base + path);
+  await targetPage.locator('#auth-email').fill(account.email);
+  await targetPage.locator('#auth-password').fill(account.password);
+  await targetPage.getByTestId('auth-submit-btn').click();
+  await targetPage.waitForURL((url) => new URL(url).pathname === destination, { timeout: 30000 });
+}
+
 async function login(account, path, destination) {
-  await page.goto(base + path);
-  await page.locator('#auth-email').fill(account.email);
-  await page.locator('#auth-password').fill(account.password);
-  await page.getByTestId('auth-submit-btn').click();
-  await page.waitForURL((url) => new URL(url).pathname === destination, { timeout: 30000 });
+  await loginOn(page, account, path, destination);
 }
 
 async function clearSession() {
@@ -245,6 +249,33 @@ try {
     assert.match(await exportLink.getAttribute('rel'), /\bnoreferrer\b/);
   }
   checks.push('administrator exports announce new tabs and retain safe link attributes');
+
+  await clearSession();
+  let sessionCheckRequests = 0;
+  const failSessionCheckOnce = async (route) => {
+    sessionCheckRequests++;
+    if (sessionCheckRequests === 1) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Authentication check failed' }),
+      });
+      return;
+    }
+    await route.continue();
+  };
+  await page.route('**/api/auth/me', failSessionCheckOnce);
+  await page.goto(`${base}/admin/dashboard`);
+  await page.getByRole('heading', {
+    name: 'Admin dashboard temporarily unavailable',
+    exact: true,
+  }).waitFor({ timeout: 30000 });
+  assert.equal(new URL(page.url()).pathname, '/admin/dashboard');
+  await page.getByRole('button', { name: 'Retry session check', exact: true }).click();
+  await page.waitForURL((url) => new URL(url).pathname === '/admin/login', { timeout: 30000 });
+  assert.equal(sessionCheckRequests, 2);
+  await page.unroute('**/api/auth/me', failSessionCheckOnce);
+  checks.push('admin dashboard shows a retryable error on session-service failure and redirects only after a real 401');
 
   await page.goto(base + '/react19-test');
   await page.getByRole('heading', { name: 'Calendar form test' }).waitFor();

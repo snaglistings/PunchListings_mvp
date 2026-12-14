@@ -4,11 +4,26 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [[ "${CONFIRM_ISOLATED_STAGING:-}" != true ]]; then echo 'Set CONFIRM_ISOLATED_STAGING=true in a disposable checkout' >&2; exit 1; fi
 if [[ "${POLICY_TEST_DB_NAME:-policy_staging_ephemeral}" != policy_staging_* ]]; then echo 'Refusing non-staging database name' >&2; exit 1; fi
+if [[ "${RUN_ADMIN_PHONE_CORRECTION_BROWSER_ONLY:-}" == true && "${RUN_STAGING_ACCEPTANCE:-}" != true ]]; then
+  echo 'Admin phone-correction acceptance requires RUN_STAGING_ACCEPTANCE=true' >&2
+  exit 1
+fi
+if [[ "${RUN_ADMIN_PHONE_CORRECTION_BROWSER_ONLY:-}" == true && "${ISOLATED_MONGO_REPLICA_SET:-}" != true ]]; then
+  echo 'Admin phone-correction acceptance requires ISOLATED_MONGO_REPLICA_SET=true' >&2
+  exit 1
+fi
+APP_PORT="${PUNCHLISTINGS_ISOLATED_APP_PORT:-5000}"
+BACKEND_PORT="${PUNCHLISTINGS_ISOLATED_BACKEND_PORT:-8001}"
+MONGO_PORT=42491
 NIX_PLAYWRIGHT_CHROMIUM=$(find /nix/store -maxdepth 4 -type f -path '*/chrome-linux/chrome' -print -quit 2>/dev/null || true)
-# Refuse even to start if normal application ports or the dedicated Mongo port are in use.
-python3 - <<'PY'
+# Refuse to start if any selected isolated-service port is already in use.
+python3 - "$APP_PORT" "$BACKEND_PORT" "$MONGO_PORT" <<'PY'
 import socket
-for port in (5000,8001,42491):
+import sys
+ports = [int(value) for value in sys.argv[1:]]
+if any(port < 1024 or port > 65535 for port in ports) or len(set(ports)) != len(ports):
+    raise SystemExit('Refusing invalid or duplicate isolated service ports')
+for port in ports:
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try: s.bind(('127.0.0.1',port))
@@ -29,9 +44,9 @@ JWT_SECRET=$(python3 -c 'import secrets;print(secrets.token_hex(48))')
 # Use an explicit environment allowlist: inherited provider, cloud and DB credentials
 # cannot reach either runtime. Do not use the normal supervisor or data directory.
 safe=(env -i "PATH=$PATH" "HOME=$RUN" "TMPDIR=$RUN" "LANG=C.UTF-8"
- "DB_NAME=$DB_NAME" "MONGO_URL=mongodb://127.0.0.1:42491/$DB_NAME"
- "JWT_SECRET=$JWT_SECRET" "APP_ENV=isolated" "APP_ORIGIN=http://127.0.0.1:5000" "BACKEND_URL=http://127.0.0.1:8001"
- "CONFIRM_ISOLATED_STAGING=true" "REACT_APP_BACKEND_URL=http://127.0.0.1:5000" "LANDING_MEDIA_STORAGE_MODE=isolated-local" "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "EMAIL_PROVIDER_ENABLED=false" "GROQ_ENABLED=false" "GROQ_LIVE_APPROVED=false" "GROQ_MODE=mock" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
+ "DB_NAME=$DB_NAME" "MONGO_URL=mongodb://127.0.0.1:$MONGO_PORT/$DB_NAME"
+ "JWT_SECRET=$JWT_SECRET" "APP_ENV=isolated" "APP_ORIGIN=http://127.0.0.1:$APP_PORT" "BACKEND_URL=http://127.0.0.1:$BACKEND_PORT"
+ "CONFIRM_ISOLATED_STAGING=true" "REACT_APP_BACKEND_URL=http://127.0.0.1:$APP_PORT" "LANDING_MEDIA_STORAGE_MODE=isolated-local" "TWILIO_MODE=mock" "SMS_LIVE_APPROVED=false" "EMAIL_PROVIDER_ENABLED=false" "GROQ_ENABLED=false" "GROQ_LIVE_APPROVED=false" "GROQ_MODE=mock" "RESEND_API_KEY=" "STRIPE_API_KEY=" "STRIPE_SECRET_KEY="
  "STRIPE_WEBHOOK_SECRET=" "GROQ_API_KEY=" "OPENAI_API_KEY=" "GOOGLE_AI_API_KEY="
  "ENABLE_REACT19_TEST_HARNESS=true" "PLAYWRIGHT_CHROMIUM_EXECUTABLE=$NIX_PLAYWRIGHT_CHROMIUM")
 PIDS=()
@@ -44,30 +59,41 @@ cleanup(){
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-setsid "${safe[@]}" mongod --bind_ip 127.0.0.1 --port 42491 --dbpath "$RUN/db" --logpath "$RUN/mongo.log" >"$RUN/mongo-console.log" 2>&1 &
+MONGOD_ARGS=(--bind_ip 127.0.0.1 --port "$MONGO_PORT" --dbpath "$RUN/db" --logpath "$RUN/mongo.log")
+if [[ "${ISOLATED_MONGO_REPLICA_SET:-}" == true ]]; then MONGOD_ARGS+=(--replSet pl-isolated); fi
+setsid "${safe[@]}" mongod "${MONGOD_ARGS[@]}" >"$RUN/mongo-console.log" 2>&1 &
 PIDS+=("$!")
 # Confirm our child remains alive as well as checking the dedicated listener.
 for i in $(seq 1 30); do
  kill -0 "${PIDS[0]}" 2>/dev/null || { echo 'Isolated MongoDB exited'; exit 1; }
- if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",42491),.3);s.close()' 2>/dev/null; then break; fi
+ if python3 -c "import socket; s=socket.create_connection(('127.0.0.1',$MONGO_PORT),.3);s.close()" 2>/dev/null; then break; fi
  if [[ "$i" == 30 ]]; then echo 'Isolated MongoDB unavailable'; exit 1; fi
  sleep 1
 done
+if [[ "${ISOLATED_MONGO_REPLICA_SET:-}" == true ]]; then
+  (cd "$ROOT/frontend"; "${safe[@]}" node --experimental-default-type=module scripts/initialize-isolated-replica.mjs)
+fi
 (cd "$ROOT/frontend"; "${safe[@]}" node --experimental-default-type=module scripts/initialize-isolated-demo.mjs)
-(cd "$ROOT/backend"; exec setsid "${safe[@]}" python3 -m uvicorn server:app --host 127.0.0.1 --port 8001) >"$RUN/backend.log" 2>&1 &
+(cd "$ROOT/backend"; exec setsid "${safe[@]}" python3 -m uvicorn server:app --host 127.0.0.1 --port "$BACKEND_PORT") >"$RUN/backend.log" 2>&1 &
 PIDS+=("$!")
-(cd "$ROOT/frontend"; exec setsid "${safe[@]}" npm run start -- -H 127.0.0.1 -p 5000) >"$RUN/frontend.log" 2>&1 &
+(cd "$ROOT/frontend"; exec setsid "${safe[@]}" npm run start -- -H 127.0.0.1 -p "$APP_PORT") >"$RUN/frontend.log" 2>&1 &
 PIDS+=("$!")
 echo "Isolated staging starting: $DB_NAME; logs at $RUN; use preinstalled dependencies and a production build."
 # Stop all isolated services on any child failure; never restart a production service.
 if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
   for i in $(seq 1 90); do
     for pid in "${PIDS[@]}"; do kill -0 "$pid" 2>/dev/null || { echo 'Staging service exited'; exit 1; }; done
-    if curl -fsS --max-time 5 http://127.0.0.1:5000/api/ready >/dev/null && curl -fsS --max-time 5 http://127.0.0.1:8001/openapi.json >/dev/null; then break; fi
+    if curl -fsS --max-time 5 "http://127.0.0.1:$APP_PORT/api/ready" >/dev/null && curl -fsS --max-time 5 "http://127.0.0.1:$BACKEND_PORT/openapi.json" >/dev/null; then break; fi
     if [[ "$i" == 90 ]]; then echo 'Staging readiness timed out'; exit 1; fi
     sleep 2
   done
   (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node --experimental-default-type=module scripts/staging-fixture.mjs)
+  if [[ "${RUN_ADMIN_PHONE_CORRECTION_BROWSER_ONLY:-}" == true ]]; then
+    (cd "$ROOT/frontend"; "${safe[@]}" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node --experimental-default-type=module scripts/admin-phone-correction-fixture.mjs)
+    (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/admin-phone-correction.browser.mjs)
+    echo 'Isolated admin phone-correction browser acceptance passed'
+    exit 0
+  fi
   if [[ "${RUN_REACT19_BROWSER_ONLY:-}" == true ]]; then
     set +e
     (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/react19-dashboards.browser.mjs)
@@ -110,7 +136,8 @@ if [[ "${RUN_STAGING_ACCEPTANCE:-}" == true ]]; then
     BACKEND_TARGETS+=("backend/tests/$(basename "$path")")
   done
   echo 'Running non-HTTP backend suites; isolated HTTP suites run separately on loopback port 5001'
-  (cd "$ROOT"; "${safe[@]}" python3 -m pytest "${BACKEND_TARGETS[@]}" -v)
+  # These non-HTTP suites do not contact the app; retain the conftest's CI sentinel URL.
+  (cd "$ROOT"; "${safe[@]}" "REACT_APP_BACKEND_URL=http://127.0.0.1:5000" python3 -m pytest "${BACKEND_TARGETS[@]}" -v)
   backend_status=$?
   (cd "$ROOT/frontend"; "${safe[@]}" "PLAYWRIGHT_BROWSERS_PATH=$ROOT/.staging-browsers" "STAGING_BROWSER_FIXTURE=$RUN/browser-fixture.json" node tests/auth.browser.mjs)
   auth_browser_status=$?

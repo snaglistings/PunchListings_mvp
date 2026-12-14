@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 import httpx
 
+import sys
+sys.path.insert(0, str(Path(__file__).parents[1]))
 spec = importlib.util.spec_from_file_location("policy_access", Path(__file__).parents[1] / "policy_access.py")
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
@@ -40,7 +42,8 @@ def test_authentication_response_decisions(body, expected):
             pass
         async def get(self, url, headers):
             seen.update(headers)
-            assert url == "http://127.0.0.1:5000/api/auth/session"
+            from proxy_transport import nextjs_origin
+            assert url == nextjs_origin() + "/api/auth/session"
             return httpx.Response(200, json=body)
     result = asyncio.run(policy.policy_session({"authorization": "Bearer fixture", "host":"evil.example"}, Client))
     assert (result[0] if result else None) == expected

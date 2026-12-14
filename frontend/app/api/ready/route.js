@@ -1,6 +1,7 @@
 import {getDb} from '@/lib/mongodb';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
+const backendOrigin=(process.env.BACKEND_URL||'http://127.0.0.1:8001').replace(/\/+$/,'');
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 
 async function databaseStatus(){
@@ -17,7 +18,7 @@ async function databaseStatus(){
 
 async function backendStatus(){
  try{
-  const response=await fetch('http://127.0.0.1:8001/openapi.json',{
+   const response=await fetch(`${backendOrigin}/openapi.json`,{
    signal:AbortSignal.timeout(2500),cache:'no-store',redirect:'error',
   });
   if(!response.ok)return 'unavailable';

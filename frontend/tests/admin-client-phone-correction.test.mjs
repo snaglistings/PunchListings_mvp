@@ -12,6 +12,7 @@ function fixture({
   profile: profileOverrides = {},
   duplicateUser = false,
   duplicateProfile = false,
+  conflictingVerifiedPhone = false,
   staleUserWrite = false,
   staleProfileWrite = false,
   auditFailure = false,
@@ -65,6 +66,9 @@ function fixture({
       return {
         findOne: async (filter) => {
           if (name === 'users') {
+            if (filter.verifiedPhoneDestination) {
+              return conflictingVerifiedPhone ? { _id: 'another-verified-account' } : null;
+            }
             if (filter._id?.$ne) return duplicateUser ? { _id: 'duplicate-user' } : null;
             return filter.id === state.user.id ? copy(state.user) : null;
           }
@@ -252,6 +256,21 @@ test('ambiguous, missing, non-client, or already-aligned records fail without wr
     assert.equal(f.writes.length, 0);
     assert.equal(f.state.audits.length, 0);
   }
+});
+
+test('a phone already verified on another account is rejected without changing either record', async () => {
+  const f = await fixture({ conflictingVerifiedPhone: true });
+  const beforeUser = structuredClone(f.state.user);
+  const beforeProfile = structuredClone(f.state.profile);
+  const response = await f.PATCH(request(correction()), params);
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: 'Phone number is already verified on another account',
+  });
+  assert.deepEqual(f.state.user, beforeUser);
+  assert.deepEqual(f.state.profile, beforeProfile);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.state.audits.length, 0);
 });
 
 test('stale account/profile writes abort the transaction before audit or partial changes', async () => {

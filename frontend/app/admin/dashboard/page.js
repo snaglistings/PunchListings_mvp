@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { checkAdminSession } from '@/lib/admin-session-check.mjs';
 import Header from '@/components/Header';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,8 @@ export default function AdminDashboard() {
   const router = useRouter();
   const { setTheme, theme: currentTheme, refreshSettings } = useTheme();
   const [user, setUser] = useState(null);
+  const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
+  const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0);
   const [stats, setStats] = useState(null);
   const [analytics, setAnalytics] = useState(null);
   const [allLeads, setAllLeads] = useState([]);
@@ -57,37 +60,25 @@ export default function AdminDashboard() {
   useEffect(() => {
     let cancelled = false;
     const verify = async () => {
-      // Verify the actual cookie-based session rather than trusting localStorage alone.
-      // localStorage can be stale (expired cookie, cleared session, etc.) which would
-      // let the page render while every API call returns 403.
-      try {
-        const res = await fetch('/api/auth/me');
-        if (cancelled) return;
-        if (!res.ok) {
-          localStorage.removeItem('pl_user');
-          router.replace('/admin/login');
-          return;
-        }
-        const { user: u } = await res.json();
-        if (cancelled) return;
-        if (!u || !['admin', 'subAdmin', 'moderator'].includes(u.role)) {
-          localStorage.removeItem('pl_user');
-          router.replace('/admin/login');
-          return;
-        }
-        localStorage.setItem('pl_user', JSON.stringify(u)); // keep localStorage in sync
-        setUser(u);
-        loadAll();
-      } catch {
-        if (!cancelled) {
-          localStorage.removeItem('pl_user');
-          router.replace('/admin/login');
-        }
+      setSessionCheckFailed(false);
+      const result = await checkAdminSession();
+      if (cancelled) return;
+      if (result.kind === 'unauthenticated') {
+        localStorage.removeItem('pl_user');
+        router.replace('/admin/login');
+        return;
       }
+      if (result.kind === 'unavailable') {
+        setSessionCheckFailed(true);
+        return;
+      }
+      localStorage.setItem('pl_user', JSON.stringify(result.user));
+      setUser(result.user);
+      loadAll();
     };
     verify();
     return () => { cancelled = true; };
-  }, []);
+  }, [router, sessionCheckAttempt]);
 
   const loadAll = async () => {
     const [s, st, A, L, D] = await Promise.all([
@@ -124,7 +115,23 @@ export default function AdminDashboard() {
     loadAll();
   };
 
-  if (!user) return <div className="p-10 text-center">Loading…</div>;
+  if (!user && sessionCheckFailed) {
+    return (
+      <main className="mx-auto max-w-xl p-10 text-center" role="alert">
+        <h1 className="text-xl font-semibold">Admin dashboard temporarily unavailable</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          We could not verify your admin session. Check your connection and try again.
+        </p>
+        <Button
+          className="mt-5"
+          onClick={() => setSessionCheckAttempt((attempt) => attempt + 1)}
+        >
+          Retry session check
+        </Button>
+      </main>
+    );
+  }
+  if (!user) return <div className="p-10 text-center" role="status">Checking your admin session…</div>;
 
   return (
     <div className="min-h-screen">

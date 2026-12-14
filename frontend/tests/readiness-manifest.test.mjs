@@ -4,11 +4,12 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {needsPolicySession} from '../lib/policy-boundary.mjs';
 
-async function loadRoute(getDb,{backendFailure=false,invalidOpenApi=false}={}){
+async function loadRoute(getDb,{backendFailure=false,invalidOpenApi=false,backendUrl='http://127.0.0.1:8001'}={}){
  const context=vm.createContext({
   Response,Promise,setTimeout,clearTimeout,Error,AbortSignal,
+  process:{env:{BACKEND_URL:backendUrl}},
   fetch:async(url,options)=>{
-   assert.equal(url,'http://127.0.0.1:8001/openapi.json');
+   assert.equal(url,`${backendUrl.replace(/\/+$/,'')}/openapi.json`);
    assert.equal(options.cache,'no-store');
    if(backendFailure)throw Error('private backend fixture');
    return Response.json(invalidOpenApi?{}:{openapi:'3.1.0'});
@@ -50,6 +51,11 @@ test('readiness never exposes database or backend exception details',async()=>{
  const res=await GET();assert.equal(res.status,503);const body=await res.json();
  assert.equal(body.database,'unavailable');assert.equal(body.backend,'unavailable');
  assert.doesNotMatch(JSON.stringify(body),/private credential fixture|private backend fixture/);
+});
+test('readiness uses the configured backend origin and removes a trailing slash',async()=>{
+ const GET=await loadRoute(async()=>({command:async()=>{}}),{backendUrl:'http://127.0.0.1:8002/'});
+ const response=await GET();assert.equal(response.status,200);
+ assert.equal((await response.json()).backend,'available');
 });
 test('manifest references a real local icon',async()=>{
  const source=await readFile(new URL('../app/manifest.js',import.meta.url),'utf8');

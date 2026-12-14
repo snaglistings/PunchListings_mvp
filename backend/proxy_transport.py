@@ -1,10 +1,29 @@
 """Fixed-loopback API proxy; preserves upstream authorization and cookie results."""
+import os
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 import httpx
 from starlette.responses import Response, StreamingResponse
 
-NEXTJS_URL = 'http://127.0.0.1:5000'
+DEFAULT_NEXTJS_URL = 'http://127.0.0.1:5000'
+
+def nextjs_origin(env=None):
+    env = os.environ if env is None else env
+    if env.get('APP_ENV') == 'isolated' and env.get('CONFIRM_ISOLATED_STAGING') == 'true':
+        origin = env.get('APP_ORIGIN', '')
+        try:
+            parsed = urlsplit(origin)
+            if (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'
+                    and parsed.port and parsed.port >= 1024
+                    and not parsed.username and not parsed.password
+                    and parsed.path in ('', '/') and not parsed.query and not parsed.fragment
+                    and origin == f'http://127.0.0.1:{parsed.port}'):
+                return origin
+        except ValueError:
+            pass
+    return DEFAULT_NEXTJS_URL
+
+NEXTJS_URL = nextjs_origin()
 _HOP = {b'connection',b'keep-alive',b'proxy-authenticate',b'proxy-authorization',
         b'te',b'trailer',b'transfer-encoding',b'upgrade'}
 _NATIVE = {'/api/classify-job':'POST','/api/credits/packages':'GET',
@@ -21,7 +40,7 @@ def native_method(path):
 def proxy_target(path,query=b''):
     if not isinstance(path,str) or not path or any(x in ('','.','..') for x in path.split('/')) or '\\' in path or re.search(r'[\x00-\x1f\x7f]|%[a-fA-F0-9]{2}',path):
         raise ValueError('Ambiguous proxy path')
-    return httpx.URL(NEXTJS_URL+'/api/'+quote(path,safe='/')).copy_with(query=query)
+    return httpx.URL(nextjs_origin()+'/api/'+quote(path,safe='/')).copy_with(query=query)
 
 def filtered_headers(raw,extra=()):
     forbidden=_HOP|set(extra)

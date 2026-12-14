@@ -1,5 +1,6 @@
 """Authentication boundary for native FastAPI routes. Consent is registration-only."""
 import httpx
+from proxy_transport import nextjs_origin
 
 
 def protected_native_route(path: str, method: str) -> bool:
@@ -14,7 +15,7 @@ async def policy_session(headers, client_factory=httpx.AsyncClient):
     try:
         async with client_factory(timeout=8.0) as client:
             response = await client.get(
-                "http://127.0.0.1:5000/api/auth/session",
+                nextjs_origin() + "/api/auth/session",
                 headers={key: headers.get(key, "") for key in ("cookie", "authorization")},
             )
         status = response.json() if response.status_code == 200 else None
